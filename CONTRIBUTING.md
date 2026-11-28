@@ -14,7 +14,7 @@
 
 Prerequisites: Node.js 20+, VS Code, and Claude Code signed in.
 
-1. At the repo root: `npm install`, then `npm run compile` (and `npm test` for the unit tests).
+1. At the repo root: `npm install`, then `npm run compile` (and `npm test` for the unit tests), and `npm run demo` once, which fetches the development Electron that sessions run the overlay on.
 2. In VS Code, run **Developer: Install Extension from Location…** and pick the repo's root folder, **once**. VS Code registers the folder in place (nothing is copied), so edits to the prompt, a persona, the overlay or a mascot apply at the next session.
 3. Run **Developer: Reload Window**.
 
@@ -24,9 +24,9 @@ After pulling changes, run `npm install && npm run compile`, then reload the win
 
 - `npm test` compiles and runs the unit tests with Node's built-in runner; no VS Code needed.
   - The tests that draw with Electron (mascot sheets) run once the development Electron is fetched (`npm run demo` fetches it), and skip before that.
-- `npm run package` builds the `.vsix`.
-- `npm version patch`, then `git push --follow-tags`, makes a release: once CI passes on the tag, the `.vsix` is on the repo's Releases page.
-- CI (`.github/workflows/ci.yml`) runs on Windows, macOS and Linux. It runs the tests and packages the extension, renders the overlay, and draws the mascots. On macOS it also checks the window's focus handling on the Electron that Euterpe downloads (`overlay/dev/check-focus.js`).
+- `npm run package` builds the `.vsix` for this computer, with its Electron (`build/package.js`): `-- --target linux-x64` for another platform, `-- --target all` for the six, `-- --out <file or folder>` to put it elsewhere. Electron's zips are kept in `.cache/electron`. On Windows and Linux, the package carries Electron unpacked, with the overlay as its app; on macOS, its zip, which the extension unpacks at its first start (VS Code would install Electron.app's symlinks as plain files). A Linux package has to be made on Linux or macOS, for its executables' modes.
+- `npm version patch`, then `git push --follow-tags`, makes a release: once CI passes on the tag, the six packages are on the repo's Releases page.
+- CI (`.github/workflows/ci.yml`) runs on Windows, macOS and Linux. It runs the tests and packages the extension, renders the overlay, and draws the mascots. On macOS it also checks the window's focus handling on the Electron the package carries (`overlay/dev/check-focus.js --bundled`).
 - In VS Code:
   - **Euterpe: Check Setup** checks a session's requirements;
   - **Euterpe: Show Log** shows the session log;

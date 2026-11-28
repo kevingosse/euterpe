@@ -138,39 +138,33 @@ module.exports = {
         {
             id: "settings-setup-hints",
             title: "Setup, before the first session",
-            summary: "Nothing downloaded or made yet, and no Claude Code to be found.",
-            world: { electron: "missing", claude: null },
+            summary: "Nothing made yet, and no Claude Code to be found.",
+            world: { claude: null },
             async run(t) {
                 await open(t);
                 await t.webview.do("open-setup");
                 await t.webview.do("scroll", "#setup");
                 await t.wait(1500);
-                await t.screen("hints", "What's in use, and what isn't there yet", "Euterpe's home made at the first session, and why no Claude Code was found. (Electron downloads meanwhile: see the next scenario.)");
+                await t.screen("hints", "What's in use, and what isn't there yet", "Euterpe's home made at the first session, and why no Claude Code was found.");
             },
         },
         {
             id: "settings-runtime",
-            title: "The avatar's runtime, downloading",
-            summary: "Electron isn't downloaded yet: opening the window starts its download, shown in a banner at the top. The writer cancels it, it fails, and euterpe.electronPath points nowhere.",
-            world: { electron: "missing", electronDownload: { pauseAt: 0.35 } },
+            title: "No Electron to run",
+            summary: "This copy of Euterpe carries no Electron for this computer, then euterpe.electronPath points nowhere: a banner at the top says so.",
+            world: { electron: "missing" },
             async run(t) {
                 await open(t);
-                await t.webview.do("wait", "#runtime progress");
-                await t.wait(800);
-                await t.screen("downloading", "Downloading", "Opening Euterpe's settings starts the download (so does clicking Euterpe): a banner at the top, with its progress and a way to cancel it. The bench holds the download here.");
-                await t.webview.do("click", '[data-run="cancelRuntime"]');
-                await t.webview.do("wait", '#runtime [data-run="downloadRuntime"]');
-                await t.wait(500);
-                await t.screen("cancelled", "Cancelled", "The banner stays, with a way to download it after all. Opening the window again doesn't start it again; clicking Euterpe does.");
-                t.world.spec.electronDownload = { status: 404 };
-                await t.webview.do("click", '[data-run="downloadRuntime"]');
-                await t.webview.do("wait", "#runtime:not(.banner-runtime)");
-                await t.wait(500);
-                await t.screen("failed", "The download fails", "Why, and a way to try again.");
-                await t.set("electronPath", `${t.world.home}\\tools\\electron\\electron.exe`);
                 await t.webview.do("wait", '#runtime [data-run="electronSetting"]');
                 await t.wait(500);
-                await t.screen("setting", "euterpe.electronPath points nowhere", "A download wouldn't help: the way to the setting, in VS Code's Settings editor (it isn't in this window).");
+                await t.screen("missing", "This copy of Euterpe carries no Electron", "A banner at the top, with the way to euterpe.electronPath, in VS Code's Settings editor (it isn't in this window).");
+                await t.set("electronPath", `${t.world.home}\\tools\\electron\\electron.exe`);
+                for (let i = 0; !/electronPath points to/.test(await t.webview.do("text", "#runtime")); i++) {
+                    if (i > 50) { throw new t.ScenarioError("the banner should say where euterpe.electronPath points"); }
+                    await t.wait(200);
+                }
+                await t.wait(500);
+                await t.screen("setting", "euterpe.electronPath points nowhere", "The writer set it to an Electron that isn't there: the same banner says so.");
             },
         },
         {

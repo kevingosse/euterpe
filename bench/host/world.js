@@ -1,9 +1,9 @@
 // A scenario's world: a writer's machine in a folder of its own. Their home (where ~/.euterpe and
-// ~/.claude are), VS Code's storage for the extension, the extension's own folder, a workspace with
-// a draft, Claude Code where its installer would put it (a stand-in: see fake/claude.js), Electron
-// where Euterpe downloads it (see fake/electron-host.js), and what VS Code would know: the settings,
-// the secrets, the extension's remembered state, whether the folder is trusted, the models GitHub
-// Copilot offers there.
+// ~/.claude are), VS Code's storage for the extension, the extension's own folder (with the Electron
+// its package carries: a stand-in, see fake/electron-host.js), a workspace with a draft, Claude Code
+// where its installer would put it (a stand-in: see fake/claude.js), and what VS Code would know:
+// the settings, the secrets, the extension's remembered state, whether the folder is trusted, the
+// models GitHub Copilot offers there.
 "use strict";
 
 const fs = require("fs");
@@ -12,7 +12,6 @@ const path = require("path");
 const REPO = path.resolve(__dirname, "..", "..");
 const PKG = JSON.parse(fs.readFileSync(path.join(REPO, "package.json"), "utf8"));
 const EXT_ID = `${PKG.publisher}.${PKG.name}`;
-const ELECTRON_VERSION = (fs.readFileSync(path.join(REPO, "src", "electronRuntime.ts"), "utf8").match(/ELECTRON_VERSION = "([^"]+)"/) || [])[1] || "44.4.5";
 const SHIPPED = ["mind", "overlay", "mascots", "media", "docs", "settings"];
 
 /** The draft a writer has open, unless a scenario brings its own. */
@@ -135,12 +134,11 @@ function buildWorld(dir, spec = {}) {
     }
     if (spec.claudeSettings) { fs.writeFileSync(path.join(claudeDir, "settings.json"), JSON.stringify(spec.claudeSettings, null, 2)); }
 
-    // Electron: downloaded before, unless the scenario says otherwise.
-    const target = `${process.platform}-${process.arch}`;
-    const electronDir = path.join(storage, `electron-v${ELECTRON_VERSION}-${target}`);
-    if (spec.electron === undefined || spec.electron === "downloaded") {
-        writeFake(path.join(electronDir, "electron.exe"), { bench: "electron" });
-        fs.writeFileSync(path.join(electronDir, ".euterpe-ready"), `${ELECTRON_VERSION} ${target}\n`);
+    // Electron: where a Windows package carries it (build/package.js), unless the scenario says
+    // otherwise ("missing": a package that carries none; { at }: an Electron of the writer's own,
+    // for euterpe.electronPath).
+    if (spec.electron === undefined) {
+        writeFake(path.join(extRoot, "electron", "electron.exe"), { bench: "electron" });
     } else if (spec.electron && typeof spec.electron === "object" && spec.electron.at) {
         writeFake(where(spec.electron.at), { bench: "electron" });
     }
@@ -162,8 +160,8 @@ function buildWorld(dir, spec = {}) {
     const copilot = { models: spec.copilot === null ? [] : COPILOT_MODELS, access: undefined, error: null, setUp: COPILOT_MODELS, ...(spec.copilot || {}) };
 
     const world = {
-        dir, home, appData, localAppData, temp, storage, userData, extRoot, euterpeHome, claudeDir, bin, workspaceDir: ws, electronDir,
-        repo: REPO, extId: EXT_ID, version: PKG.version, packageJSON: PKG, electronVersion: ELECTRON_VERSION,
+        dir, home, appData, localAppData, temp, storage, userData, extRoot, euterpeHome, claudeDir, bin, workspaceDir: ws,
+        repo: REPO, extId: EXT_ID, version: PKG.version, packageJSON: PKG,
         spec,
         config: { registry: registry(spec.unknownSettings || []), user, workspace },
         globalState, workspaceState: { ...(spec.workspaceState || {}) }, secrets,
@@ -213,4 +211,4 @@ function buildWorld(dir, spec = {}) {
     return world;
 }
 
-module.exports = { buildWorld, REPO, PKG, EXT_ID, ELECTRON_VERSION, DRAFT, COPILOT_MODELS };
+module.exports = { buildWorld, REPO, PKG, EXT_ID, DRAFT, COPILOT_MODELS };

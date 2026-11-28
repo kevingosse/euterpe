@@ -2,9 +2,10 @@
 // chat and, on macOS, makes the app active on purpose (as a click does on macOS 27), probing the
 // window and the app after each step. Pops a real window: for CI or a spare machine, not a desktop
 // someone is working on.
-//   node overlay/dev/check-focus.js [--download]
-// --download runs it on the Electron that Euterpe downloads for writers (src/electronRuntime.ts,
-// compiled to out/ by `npm test`) instead of the development one in node_modules.
+//   node overlay/dev/check-focus.js [--bundled]
+// --bundled runs it on the Electron that Euterpe's package carries for writers, as `npm run package`
+// leaves it in electron/ (on macOS, its zip, unpacked here as the extension does: src/electronRuntime.ts,
+// compiled to out/ by `npm test`), instead of the development one in node_modules.
 const { spawn, execFileSync } = require("child_process");
 const fs = require("fs");
 const os = require("os");
@@ -15,9 +16,11 @@ const isMac = process.platform === "darwin";
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "euterpe-focus-"));
 
 async function electronPath() {
-    if (!process.argv.includes("--download")) return require("electron");
-    const { downloadElectron } = require(path.join(__dirname, "..", "..", "out", "electronRuntime.js"));
-    const exe = await downloadElectron(path.join(work, "storage"), { log: (m) => console.log(m) });
+    if (!process.argv.includes("--bundled")) return require("electron");
+    const { bundledElectron, unpackElectron } = require(path.join(__dirname, "..", "..", "out", "electronRuntime.js"));
+    const bundled = bundledElectron(path.join(__dirname, "..", ".."), path.join(work, "storage"));
+    if (!bundled) throw new Error("no Electron in electron/: run `npm run package` first");
+    const exe = bundled.kind === "zip" ? await unpackElectron(bundled) : bundled.exe;
     console.log(execFileSync(exe, ["--version"], { encoding: "utf8" }).trim(), "runs");
     return exe;
 }

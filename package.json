@@ -409,7 +409,7 @@
             "default": "",
             "scope": "machine",
             "order": 4,
-            "markdownDescription": "An Electron executable for Euterpe's avatar window, for machines that can't download it (offline, managed). Empty: Euterpe downloads Electron 44 once, into its own storage. User settings only."
+            "markdownDescription": "An Electron executable of your own for Euterpe's avatar window. Empty: the Electron 44 that comes with Euterpe. User settings only."
           },
           "euterpe.debugMind": {
             "type": "boolean",
@@ -427,7 +427,7 @@
     "watch": "npm run bundle -- --watch",
     "test": "tsc -p ./ && node --test \"out/test/**/*.test.js\"",
     "vscode:prepublish": "tsc -p ./ && npm run bundle -- --minify",
-    "package": "vsce package --no-dependencies",
+    "package": "node build/package.js",
     "demo": "electron overlay --demo",
     "sheet": "electron overlay/render-sheet.js",
     "screenshot": "electron overlay --screenshot=overlay/preview.png --screenshot-delay=6500",

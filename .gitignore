@@ -2,6 +2,11 @@ node_modules/
 out/
 dist/
 *.vsix
+
+# packaging: each platform's Electron (build/package.js), staged and cached
+/electron/
+/.cache/
+/vsix/
 .DS_Store
 *.log
 .claude/settings.local.json

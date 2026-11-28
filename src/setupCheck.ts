@@ -11,7 +11,7 @@ import { resolveClaude } from "./claudeCli";
 import { buildMindEnv } from "./claudeMind";
 import { COPILOT_SIGNED_OUT, copilotDefault, CopilotModel } from "./copilot";
 import type { RuntimeStatus } from "./avatarRuntime";
-import { ELECTRON_VERSION, findElectron } from "./electronRuntime";
+import { findElectron } from "./electronRuntime";
 import { defaultModel, modelName, sameModel } from "./models";
 import { apiClient } from "./openaiMind";
 import { choosePersona } from "./personas";
@@ -23,9 +23,7 @@ export interface SetupContext {
     extensionRoot: string;
     storageDir: string;
     bundledClaude: string | null;
-    /** Download the avatar runtime (the writer asked for it from here), or wait for the download under way. */
-    downloadElectron(): Thenable<string | null>;
-    /** The avatar runtime: there, downloading, or why not (avatarRuntime.ts). */
+    /** The avatar runtime: there, being unpacked (macOS), or why not (avatarRuntime.ts). */
     runtime(): RuntimeStatus;
     /** The writer's key for an API, if Euterpe has one. */
     apiKey(e: Endpoint): Promise<string | undefined>;
@@ -44,7 +42,6 @@ export async function checkSetup(ctx: SetupContext): Promise<void> {
     const lines: Line[] = [];
     const add = (ok: boolean, text: string) => { lines.push({ ok, text }); };
     const cfg = vscode.workspace.getConfiguration("euterpe");
-    let missingElectron = false;
 
     await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: "Checking Euterpe's setup" }, async () => {
         if (vscode.env.remoteName) {
@@ -70,11 +67,10 @@ export async function checkSetup(ctx: SetupContext): Promise<void> {
                 add(true, `Avatar runtime: ${electron}`);
             } else if (run.kind === "problem") {
                 add(false, run.message);
+            } else if (run.kind === "failed") {
+                add(false, `Euterpe's avatar couldn't be unpacked: ${run.message}`);
             } else {
-                missingElectron = true;
-                add(false, run.kind === "downloading" || run.kind === "unpacking"
-                    ? `Avatar runtime downloading (Electron ${ELECTRON_VERSION}, once)${run.kind === "downloading" && run.total ? `: ${Math.round(run.received / 1_048_576)} of ${Math.round(run.total / 1_048_576)} MB` : ""}.`
-                    : `Avatar runtime not downloaded yet (Electron ${ELECTRON_VERSION}, about 150 MB, once)${run.kind === "failed" ? `: the last download failed (${run.message})` : ""}. Clicking Euterpe downloads it, and so does opening its settings.`);
+                add(true, "Avatar runtime: unpacking Electron (once)");
             }
         } catch (err) {
             add(false, (err as Error).message);
@@ -99,16 +95,13 @@ export async function checkSetup(ctx: SetupContext): Promise<void> {
     ctx.output.appendLine(`Euterpe setup check (${new Date().toLocaleString()}):`);
     for (const l of lines) { ctx.output.appendLine(`  ${l.ok ? "✓" : "✗"} ${l.text}`); }
 
-    const actions = ["Show Details", ...(missingElectron && problems.length === 1 ? ["Download Now"] : [])];
     const verdict = problems.length === 0 ? "Euterpe is all set to write with you."
-        : missingElectron && problems.length === 1 ? "Euterpe is all set, except for its avatar runtime, which downloads when you click Euterpe."
         : `Euterpe's setup has ${problems.length === 1 ? "a problem" : `${problems.length} problems`}: ${problems[0].text}`;
-    const show = problems.length === 0 || (missingElectron && problems.length === 1)
-        ? vscode.window.showInformationMessage(verdict, ...actions)
-        : vscode.window.showWarningMessage(verdict, ...actions);
+    const show = problems.length === 0
+        ? vscode.window.showInformationMessage(verdict, "Show Details")
+        : vscode.window.showWarningMessage(verdict, "Show Details");
     const pick = await show;
     if (pick === "Show Details") { ctx.output.show(true); }
-    if (pick === "Download Now") { await ctx.downloadElectron(); }
 }
 
 type Add = (ok: boolean, text: string) => void;

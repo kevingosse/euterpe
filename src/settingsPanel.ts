@@ -33,11 +33,10 @@ import {
 
 export interface SettingsHost extends MascotHost, PersonaHost, ModelHost {
     sessionState(): SettingsState["session"];
-    /** The avatar's runtime (Electron): there, downloading, or why not (avatarRuntime.ts). */
+    /** The avatar's runtime (Electron): there, being unpacked (macOS), or why not (avatarRuntime.ts). */
     runtime(): RuntimeStatus;
-    /** Begin its download if it's missing (`again`: also after one failed or was cancelled). */
+    /** Unpack it again, after an unpacking that failed. */
     prepareRuntime(again?: boolean): void;
-    cancelRuntime(): void;
     /** The CLI inside the Claude Code VS Code extension, if it's installed. */
     bundledClaude(): string | null;
     /** The writer's key for an API (from VS Code's secret storage), if there's one. */
@@ -103,12 +102,8 @@ export class SettingsPanel implements vscode.Disposable {
     /** The models the ChatGPT plan offers, as last listed for its account. */
     private plan: { account: string; at: number; models: Promise<PlanModel[]> } | undefined;
 
-    /**
-     * Open the window (or bring it forward), at `section` if one is named. The avatar's runtime
-     * starts downloading if it's missing: a writer here is setting Euterpe up for a session.
-     */
+    /** Open the window (or bring it forward), at `section` if one is named. */
     static show(host: SettingsHost, section?: unknown): void {
-        host.prepareRuntime();
         const at = typeof section === "string" && SECTIONS.includes(section) ? section : undefined;
         if (SettingsPanel.current) {
             SettingsPanel.current.panel.reveal();
@@ -132,7 +127,7 @@ export class SettingsPanel implements vscode.Disposable {
         SettingsPanel.current?.scheduleRefresh();
     }
 
-    /** The avatar's runtime moved on (a download's progress, its end): the banner alone follows, not the whole window. */
+    /** The avatar's runtime moved on (an unpacking began or ended): the banner alone follows, not the whole window. */
     static runtime(status: RuntimeStatus): void {
         void SettingsPanel.current?.panel.webview.postMessage({ type: "runtime", runtime: status });
     }
@@ -284,8 +279,7 @@ export class SettingsPanel implements vscode.Disposable {
             case "listModels": void this.listModels(); break;
             case "setUpCopilot": await host.setUpCopilot(); break;
             case "installClaude": await vscode.env.openExternal(vscode.Uri.parse(CLAUDE_SETUP_URL)); break;
-            case "downloadRuntime": host.prepareRuntime(true); break;
-            case "cancelRuntime": host.cancelRuntime(); break;
+            case "retryRuntime": host.prepareRuntime(true); break;
             case "electronSetting": await vscode.commands.executeCommand("workbench.action.openSettings", "euterpe.electronPath"); break;
             case "manageAccounts": await manageAccounts(); break;
             case "startSession": await host.startSession(); break;

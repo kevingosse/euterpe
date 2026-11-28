@@ -19,10 +19,7 @@ Euterpe needs a mind, one of:
 
 For the others, switch *Mind* in **Euterpe: Open Settings**: to **OpenAI & others**, then sign in or set your key; or to **GitHub Copilot**, and allow Euterpe when VS Code asks. A local model must support tool calls, with a context of 16K tokens or more.
 
-Then:
-
-1. Click **Euterpe** in the status bar (or run **Euterpe: Start Writing Session**). If something's missing (Claude Code, a sign-in, a key), Euterpe opens its settings where that's shown instead.
-2. The first time, Euterpe offers to download its avatar's window runtime (Electron, about 150 MB, once).
+Then click **Euterpe** in the status bar (or run **Euterpe: Start Writing Session**). If something's missing (Claude Code, a sign-in, a key), Euterpe opens its settings where that's shown instead.
 
 Euterpe walks onto your screen, reads its memory and the document you're on (Markdown, plain text, anything), then says hello. With no document open yet, it reads the first one you open. **Euterpe: Check Setup** checks everything a session needs, without starting one.
 
@@ -95,7 +92,7 @@ Euterpe takes a short look whenever you pause, mostly served from the prompt cac
 | `euterpe.claudeConfigDir` | *(inherited)* | Claude Code config folder for the mind (`CLAUDE_CONFIG_DIR`): which login pays, which settings it reads. Useful if you keep several Claude Code setups, say a personal subscription and a work API key. |
 | `euterpe.homeDir` | `~/.euterpe` | Euterpe's home: memory, your personas and mascots, the mind's working directory. A synced folder shares them between machines. User settings only. |
 | `euterpe.claudePath` | *(automatic)* | The `claude` executable. Found by default on PATH, where the native installer, Homebrew, WinGet and npm put it, or inside the Claude Code VS Code extension. |
-| `euterpe.electronPath` | *(downloaded)* | An Electron executable for the avatar's window, for machines that can't download it. |
+| `euterpe.electronPath` | *(bundled)* | An Electron executable of your own for the avatar's window. |
 | `euterpe.debugMind` | `false` | Opens an **Euterpe Mind** terminal with a live transcript (perceptions, replies, tool calls, token usage) and logs the raw traffic. |
 
 ## Building from source

@@ -247,17 +247,12 @@ async function start(init) {
     bench.network = net;   // (GitHub Copilot's turns, through vscode.lm, are answered there too)
     globalThis.fetch = net.fetch;
     const cp = createChildProcess(world, { spawned: (kind, file, args) => log(`runs ${kind === "claude" ? "Claude Code" : "Electron"}: ${file} ${args.join(" ").slice(0, 200)}`) });
-    const zip = init.electronZip && fs.existsSync(init.electronZip) ? fs.readFileSync(init.electronZip) : Buffer.alloc(0);
-    const https = net.createHttps(zip);
 
     const bundle = init.bundle;
     const load = Module._load;
     Module._load = function (request, parent, isMain) {
         if (request === "vscode") { return wb.api; }
-        if (parent && parent.filename === bundle) {
-            if (request === "child_process") { return cp; }
-            if (request === "https") { return https; }
-        }
+        if (parent && parent.filename === bundle && request === "child_process") { return cp; }
         return load.apply(this, arguments);
     };
 

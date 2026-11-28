@@ -35,28 +35,9 @@ module.exports = {
         {
             id: "check-claude-ok",
             title: "All good, on Claude",
-            summary: "Claude Code installed and signed in (a Claude Max subscription), Electron downloaded, the model set to Opus.",
+            summary: "Claude Code installed and signed in (a Claude Max subscription), the model set to Opus.",
             world: { settings: { model: "opus" } },
             async run(t) { await check(t, "ok", "All set", "An information message when there's nothing to fix."); },
-        },
-        {
-            id: "check-electron-only",
-            title: "All good but the avatar's runtime",
-            summary: "Electron isn't downloaded yet: clicking Euterpe would download it. Check Setup can download it now.",
-            world: { electron: "missing" },
-            async run(t) {
-                t.run("euterpe.checkSetup");
-                const n = await t.notification({ text: /except for its avatar runtime/, timeout: 40_000 });
-                await t.screen("verdict", "All set, except for Electron", "With a button to download it now.");
-                n.click("Show Details");
-                await t.wait(700);
-                await t.screen("report", "All set, except for Electron: the report", "");
-                t.run("euterpe.checkSetup");
-                const again = await t.notification({ text: /except for its avatar runtime/, timeout: 40_000 });
-                again.click("Download Now");
-                await t.progress({ title: /Getting Euterpe's avatar ready/ });
-                await t.screen("downloading", "Downloading from Check Setup", "");
-            },
         },
         {
             id: "check-claude-problems",

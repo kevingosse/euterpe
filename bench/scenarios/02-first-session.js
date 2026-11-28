@@ -13,16 +13,11 @@ module.exports = {
         {
             id: "first-session",
             title: "The very first session",
-            summary: "The avatar's window downloading, and Euterpe arriving.",
-            world: { electron: "missing", electronDownload: { pauseAt: 0.45 } },
+            summary: "The first click on Euterpe, and Euterpe arriving.",
+            world: {},
             async run(t) {
                 const first = t.mind.turn({ kind: "session_start" });
                 t.run("euterpe.startSession");
-                await t.progress({ title: /Getting Euterpe's avatar ready/ });
-                await t.wait(2200);
-                await t.screen("downloading", "Getting Euterpe's avatar ready", "Euterpe's window runs on Electron, downloaded once (and kept across updates) from the first click, with no question asked: a progress notification while the session waits for it, with how much has come (the bench's download is smaller than the real 150 MB), and a Cancel button.");
-                await t.screen("on-the-way", "Euterpe is on the way", "Meanwhile, the status bar item spins, and says so on hover.", { focus: "status-tooltip", settle: 200 });
-                t.release("download");
                 const turn = await first;
                 await t.overlay.ready();
                 await t.wait(1500);
@@ -63,25 +58,17 @@ module.exports = {
         {
             id: "no-claude",
             title: "Without Claude Code",
-            summary: "A fresh install, without Claude Code (Euterpe's default mind): the first click opens Euterpe's settings at the choice of mind while the avatar's runtime downloads, and the first session runs on GitHub Copilot.",
-            world: { claude: null, electron: "missing", electronDownload: { pauseAt: 0.4 } },
+            summary: "A fresh install, without Claude Code (Euterpe's default mind): the first click opens Euterpe's settings at the choice of mind, and the first session runs on GitHub Copilot.",
+            world: { claude: null },
             async run(t) {
                 t.run("euterpe.startSession");
                 await t.webview.do("wait", '[data-run="installClaude"]');
-                await t.webview.do("wait", "#runtime progress");
                 await t.wait(800);
-                await t.screen("choose", "The minds, and the download", "Claude is only one of Euterpe's minds: with Claude Code missing, the status bar's click opens Euterpe's settings at the choice of mind. Claude says what's missing, with the way to install it; the other minds are one click away. Meanwhile, at the top, the avatar's runtime downloads (held here by the bench).");
+                await t.screen("choose", "The minds", "Claude is only one of Euterpe's minds: with Claude Code missing, the status bar's click opens Euterpe's settings at the choice of mind. Claude says what's missing, with the way to install it; the other minds are one click away.");
                 await t.webview.do("click", '[data-set="provider"][data-value="copilot"]');
                 await t.wait(1000);
                 await t.webview.do("top");
                 await t.screen("copilot", "GitHub Copilot", "The writer is signed in to GitHub Copilot in VS Code: nothing more to set up.");
-                t.release("download");
-                for (let i = 0; await t.webview.do("exists", "#runtime"); i++) {
-                    if (i > 100) { throw new t.ScenarioError("the download banner should go once the runtime is there"); }
-                    await t.wait(300);
-                }
-                await t.wait(500);
-                await t.screen("ready", "Ready", "Downloaded while the writer chose a mind: the banner goes.");
                 const first = t.mind.turn({ kind: "session_start" });
                 t.run("euterpe.startSession");
                 const consent = await t.modal({ text: CONSENT });

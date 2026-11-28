@@ -23,7 +23,7 @@ export interface SheetRequest {
 
 export async function renderMascotSheet(r: SheetRequest): Promise<SheetResult> {
     const first = await draw(r, false);
-    // Chromium's sandbox may be unusable for a downloaded Electron on Linux (see overlayBridge.ts)
+    // Chromium's sandbox may be unusable for Euterpe's Electron on Linux (see overlayBridge.ts)
     return !first.ok && first.sandbox ? draw(r, true) : first;
 }
 

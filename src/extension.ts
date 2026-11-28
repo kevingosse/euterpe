@@ -8,7 +8,7 @@ import {
 import { ClaudeInstall, resolveClaude } from "./claudeCli";
 import { COPILOT_VENDOR, copilotApi, copilotDefault, CopilotModel, copilotModelsOf } from "./copilot";
 import { AvatarRuntime } from "./avatarRuntime";
-import { downloadElectron, electronTarget, findElectron } from "./electronRuntime";
+import { bundledElectron, findElectron, sweepStorage, unpackElectron } from "./electronRuntime";
 import { chooseMascotCommand, installMascot, previewMascot } from "./mascotCommands";
 import { chooseModelCommand } from "./modelCommands";
 import { defaultModel, modelName, rememberCopilotModels, sameModel } from "./models";
@@ -33,7 +33,7 @@ const TRUST_WAIT_MS = 5 * 60_000;
 let trustTimer: NodeJS.Timeout | undefined;
 /** The last document the writer was on, for a session started from elsewhere (Euterpe's settings, say). */
 let lastDocument: vscode.TextDocument | undefined;
-/** Electron, for the avatar's window: found, or downloaded in the background (avatarRuntime.ts). */
+/** Electron, for the avatar's window: the one Euterpe carries (unpacked in the background on macOS: avatarRuntime.ts). */
 let runtime: AvatarRuntime;
 let statusItem: vscode.StatusBarItem;
 let output: vscode.OutputChannel;
@@ -83,7 +83,6 @@ const host: SettingsHost = {
     obtainElectron: () => obtainElectron(),
     runtime: () => runtime.status(),
     prepareRuntime: (again) => runtime.prepare(again),
-    cancelRuntime: () => runtime.cancel(),
     session: () => session,
     sessionRunning: () => session !== null,
     sessionState: () => (starting ? "starting" : session ? "active" : "none"),
@@ -118,14 +117,25 @@ export function activate(context: vscode.ExtensionContext): EuterpeApi {
     languageModelAccess = context.languageModelAccessInformation;
     output = vscode.window.createOutputChannel("Euterpe");
     statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
+    const packed = () => { const b = bundledElectron(root, storage); return b?.kind === "zip" ? b : null; };
     runtime = new AvatarRuntime({
         find: () => findElectron({ override: vscode.workspace.getConfiguration("euterpe").get<string>("electronPath") || "", extensionRoot: root, storageDir: storage }),
-        unbuildable: () => (electronTarget() ? null : `Euterpe's avatar runs on Electron, which has no build for ${process.platform}-${process.arch}.`),
-        download: (hooks) => downloadElectron(storage, { ...hooks, log }),
+        packed,
+        unpack: unpackElectron,
+        missing: `Euterpe's avatar runs on Electron, which this copy of Euterpe doesn't carry for ${process.platform}-${process.arch}: install the one made for this computer, or point euterpe.electronPath at an Electron.`,
         log,
     });
-    // The settings window's banner follows the download.
+    // The settings window's banner follows the unpacking (macOS), which begins now: it's done by the first click.
     context.subscriptions.push(runtime.onChange(() => SettingsPanel.runtime(runtime.status())));
+    runtime.prepare();
+    // Builds no longer in use: what earlier versions of Euterpe downloaded, and a macOS build of an
+    // earlier Electron. Once the window has settled.
+    const sweep = setTimeout(() => {
+        void sweepStorage(storage, packed() ? path.basename(packed()!.dir) : null).then(
+            (removed) => { if (removed.length) { log(`removed from storage: ${removed.join(", ")}`); } },
+            (err: Error) => log(`clearing storage: ${err.message}`));
+    }, 30_000);
+    context.subscriptions.push({ dispose: () => clearTimeout(sweep) });
 
     context.subscriptions.push(
         output,
@@ -139,7 +149,7 @@ export function activate(context: vscode.ExtensionContext): EuterpeApi {
         vscode.commands.registerCommand("euterpe.showLog", () => output.show()),
         vscode.commands.registerCommand("euterpe.openMemory", openMemory),
         vscode.commands.registerCommand("euterpe.checkSetup", () => checkSetup({
-            output, extensionRoot: root, storageDir: storage, bundledClaude: bundledClaude(), downloadElectron: obtainElectron, runtime: () => runtime.status(), apiKey,
+            output, extensionRoot: root, storageDir: storage, bundledClaude: bundledClaude(), runtime: () => runtime.status(), apiKey,
             chatgptLogin: () => loginStore.load(), chatgptEnded: endedSignIn, planModels: listPlanModels,
             copilotModels: listCopilotModels, copilotAccess,
         })),
@@ -192,7 +202,6 @@ export function activate(context: vscode.ExtensionContext): EuterpeApi {
 
 export function deactivate(): void {
     clearTimeout(trustTimer);
-    runtime?.cancel();   // (what it left behind is swept at the next download)
     session?.dispose();
     session = null;
 }
@@ -267,9 +276,7 @@ async function startSession(document?: vscode.TextDocument): Promise<void> {
         void vscode.window.showWarningMessage("Euterpe only supports local folders, not remote windows.");
         return;
     }
-    // The avatar's runtime, in the background from now on: while the writer sets up the mind, if
-    // that's what's missing, or alongside finding it. (Asking for a session asks for it again, after
-    // a download that failed or was cancelled.)
+    // (Asking for a session unpacks the avatar's runtime again, after an unpacking that failed.)
     runtime.prepare(true);
     const doc = document ?? writingDocument();
     if (!vscode.workspace.isTrusted) {
@@ -279,8 +286,8 @@ async function startSession(document?: vscode.TextDocument): Promise<void> {
     starting = true;
     try {
         const provider = providerFor(vscode.workspace.getConfiguration("euterpe").get("provider"));
-        setStatus("starting");   // the avatar's runtime may have to finish downloading first
-        // The mind first: one that can't run sends the writer to the settings, the download going on meanwhile.
+        setStatus("starting");   // the avatar's runtime may have to finish unpacking first (macOS)
+        // The mind first: one that can't run sends the writer to the settings.
         const mind = await obtainMind(provider);
         if (!mind) { return; }
         const electron = await obtainElectron();
@@ -686,9 +693,8 @@ function bundledClaude(): string | null {
 }
 
 /**
- * The Electron the overlay runs on: one that's already there, or once its download is done (begun
- * in the background when the writer clicked Euterpe or opened its settings; kept across updates).
- * Its progress shows while something waits for it. Null if there's none to use (and the writer is told why).
+ * The Electron the overlay runs on: the one Euterpe carries, once it's unpacked on macOS (begun at
+ * the extension's start). Null if there's none to use (and the writer is told why).
  */
 async function obtainElectron(): Promise<string | null> {
     const now = runtime.status();
@@ -696,41 +702,13 @@ async function obtainElectron(): Promise<string | null> {
         void vscode.window.showErrorMessage(now.message);
         return null;
     }
-    if (now.kind === "ready") { return runtime.obtain(); }
-    const exe = await vscode.window.withProgress(
-        { location: vscode.ProgressLocation.Notification, title: "Getting Euterpe's avatar ready", cancellable: true },
-        async (progress, token) => {
-            token.onCancellationRequested(() => runtime.cancel());
-            let shown = 0;
-            const report = () => {
-                const s = runtime.status();
-                if (s.kind === "downloading" && s.total) {
-                    const pct = Math.floor((s.received / s.total) * 100);
-                    if (pct > shown) {
-                        progress.report({ increment: pct - shown, message: `Electron, once: ${mb(s.received)} of ${mb(s.total)} MB` });
-                        shown = pct;
-                    }
-                } else if (s.kind === "unpacking") {
-                    progress.report({ message: "unpacking Electron…" });
-                }
-            };
-            const sub = runtime.onChange(report);
-            try {
-                const done = runtime.obtain();
-                report();
-                return await done;
-            } finally {
-                sub.dispose();
-            }
-        });
+    const exe = await runtime.obtain();
     const after = runtime.status();
     if (!exe && after.kind === "failed") {
-        void vscode.window.showErrorMessage(`${after.message} (Or point euterpe.electronPath at an Electron you already have.)`);
+        void vscode.window.showErrorMessage(`Euterpe's avatar couldn't be unpacked: ${after.message}`);
     }
     return exe;
 }
-
-const mb = (bytes: number) => Math.round(bytes / 1_048_576);
 
 async function endSession(): Promise<void> {
     if (!session) {

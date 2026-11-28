@@ -21,6 +21,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      # The package carries this platform's Electron, downloaded from its release (build/package.js).
+      - uses: actions/cache@v6
+        with:
+          path: .cache/electron
+          key: electron-${{ runner.os }}-${{ hashFiles('build/package.js') }}
       - name: Package the extension
         run: npm run package
       # Electron's sandbox helper has to be setuid root on Linux. (The electron package fetches its
@@ -37,45 +42,50 @@ jobs:
       # Electron's own zip unpacked inside Electron, whose fs takes .asar files for archives.
       - name: Run the tests that need Electron
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}node --test out/test/sheet.test.js out/test/electronRuntime.test.js
-      # The window's focus handling, on the Electron Euterpe downloads for writers (a real window:
+      # The window's focus handling, on the Electron the package carries for writers (a real window:
       # macOS is the platform nobody here can try by hand).
       - name: Check the overlay's focus handling (macOS)
         if: runner.os == 'macOS'
-        run: node overlay/dev/check-focus.js --download
+        run: node overlay/dev/check-focus.js --bundled
       - uses: actions/upload-artifact@v7
         with:
           name: overlay-${{ matrix.os }}
           path: overlay/preview.png
           if-no-files-found: error
-      - uses: actions/upload-artifact@v7
-        if: runner.os == 'Linux'
-        with:
-          name: vsix
-          path: "*.vsix"
 
-  # A version tag (`npm version patch`, then `git push --follow-tags`) puts the .vsix that passed on
-  # all three platforms on the repo's Releases page.
+  # A version tag (`npm version patch`, then `git push --follow-tags`) puts a package for each
+  # platform, each with its Electron, on the repo's Releases page, once the build passed everywhere.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          name: vsix
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/cache@v6
+        with:
+          path: .cache/electron
+          key: electron-all-${{ hashFiles('build/package.js') }}
+      # (on Linux: the Linux packages' executables keep their modes)
+      - name: Package for every platform
+        run: npm run package -- --target all --out vsix
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           tag="$GITHUB_REF_NAME"
-          vsix="euterpe-${tag#v}.vsix"
-          if [ ! -f "$vsix" ]; then
-            echo "::error::The tag $tag doesn't match package.json's version (the build made $(ls *.vsix))."
+          version="${tag#v}"
+          if [ ! -f "vsix/euterpe-win32-x64-$version.vsix" ]; then
+            echo "::error::The tag $tag doesn't match package.json's version (the build made $(ls vsix))."
             exit 1
           fi
-          gh release create "$tag" "$vsix" --verify-tag --title "Euterpe ${tag#v}" --generate-notes \
-            --notes "To install: in VS Code's Extensions view, **⋯** → **Install from VSIX…**, then pick \`$vsix\`."
+          gh release create "$tag" vsix/*.vsix --verify-tag --title "Euterpe $version" --generate-notes \
+            --notes "To install: download the file for your computer (\`win32\` for Windows, \`darwin-arm64\` for a Mac with Apple silicon, \`darwin-x64\` for an Intel Mac, \`linux\` for Linux; \`arm64\` or \`x64\` for the processor), then in VS Code's Extensions view, **⋯** → **Install from VSIX…**, and pick it."

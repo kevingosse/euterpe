@@ -200,7 +200,7 @@ p { margin: 0; }
     box-shadow: inset 3px 0 0 var(--warn);
 }
 .banner p { flex: 1; }
-/* The avatar's runtime on its way: news, not a warning, in the mind's colour. */
+/* The avatar's runtime being unpacked: news, not a warning, in the mind's colour. */
 .banner-runtime {
     background: var(--chosen);
     box-shadow: inset 3px 0 0 var(--accent);

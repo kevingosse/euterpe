@@ -1,12 +1,11 @@
-// The Electron build the overlay runs on. A .vsix can't reasonably carry it (117–151 MiB
-// per platform, and every update would carry it again), so it is downloaded once from
-// Electron's GitHub release, checked against the checksums pinned below, and kept in the
-// extension's global storage across updates. Pure node, vscode-free, so it can be
-// unit-tested; the prompts and progress live in extension.ts.
+// The Electron build the overlay runs on. Each platform's .vsix carries its own (build/package.js),
+// in the extension's electron/ folder: unpacked on Windows and Linux, with the overlay as its app;
+// as Electron's zip on macOS, since VS Code installs an extension's symlinks as plain files, and
+// Electron.app is made of them. That zip is unpacked once into the extension's global storage, at
+// the first start. Pure node, vscode-free, so it can be unit-tested.
 
 import * as crypto from "crypto";
 import * as nodeFs from "fs";
-import * as https from "https";
 import * as path from "path";
 import { pipeline } from "stream/promises";
 import * as yauzl from "yauzl";
@@ -22,59 +21,54 @@ const fs: typeof nodeFs = (() => {
     try { return require("original-fs"); } catch { return nodeFs; }
 })();
 
-export const ELECTRON_VERSION = "44.4.5";
+/** The extension's folder that carries Electron. */
+export const BUNDLE_DIR = "electron";
 
-/** SHA-256 of the official zips, from the release's SHASUMS256.txt. */
-const SHA256: Record<string, string> = {
-    "darwin-arm64": "a212eee63ba2f45fd83bd28f77a3e3313a336ad17a4c25adf617942eef5e0e2c",
-    "darwin-x64": "778350cc572c36484dd56c130cae96ad1a9a5b695ba22dd06abd23ba0a46c9de",
-    "linux-arm64": "3bf0acab49c4ea3c9283cdb86bf3dd7204bd52a6fba6c8ae51101bdba2adae0e",
-    "linux-x64": "04586a0ec46c3283fbdaef85530f561f71f0b5e136ad0cb9ef63683615609780",
-    "win32-arm64": "92c19d550a80a8bd62fc801325b8135d4c45733a7d7fac2b5d6b95f2eed71b5f",
-    "win32-x64": "11c395820a5aaa8ebcc0686b476d0ac98a730274ebfbdc8cf5538a7c2815cb5d",
-};
-
-/** Written last into an install directory: its presence means the build is complete. */
+/** Written last into an unpacked build: its presence means the build is complete. */
 const READY = ".euterpe-ready";
-const MAX_REDIRECTS = 5;
-const STALL_MS = 60_000;
 
-/** The release asset suffix for this machine ("darwin-arm64"…), or null if Electron has no build for it. */
-export function electronTarget(platform: string = process.platform, arch: string = process.arch): string | null {
-    const target = `${platform}-${arch}`;
-    return target in SHA256 ? target : null;
-}
-
-export function downloadUrl(target: string, version = ELECTRON_VERSION): string {
-    return `https://github.com/electron/electron/releases/download/v${version}/electron-v${version}-${target}.zip`;
-}
-
-/** The executable inside an extracted Electron zip (or a dev checkout's node_modules/electron/dist). */
+/** The executable inside an Electron build (unpacked, or a dev checkout's node_modules/electron/dist). */
 export function executableIn(dir: string, platform: string = process.platform): string {
     if (platform === "win32") { return path.join(dir, "electron.exe"); }
     if (platform === "darwin") { return path.join(dir, "Electron.app", "Contents", "MacOS", "Electron"); }
     return path.join(dir, "electron");
 }
 
-/** Where a downloaded build lives in the extension's storage. */
-export function installDir(storageDir: string, target: string, version = ELECTRON_VERSION): string {
-    return path.join(storageDir, `electron-v${version}-${target}`);
+/** Electron's zip, carried by the extension, and where it's unpacked to (macOS). */
+export interface Packed {
+    zip: string;
+    /** In the extension's global storage, named after the zip ("electron-v44.4.5-darwin-arm64"). */
+    dir: string;
+    exe: string;
+}
+
+/** What the extension carries: Electron ready to run, its zip to unpack first, or nothing (a package made for no platform). */
+export type Bundled = { kind: "exe"; exe: string } | ({ kind: "zip" } & Packed) | null;
+
+export function bundledElectron(extensionRoot: string, storageDir: string, platform: string = process.platform): Bundled {
+    const dir = path.join(extensionRoot, BUNDLE_DIR);
+    const exe = executableIn(dir, platform);
+    if (fs.existsSync(exe)) { return { kind: "exe", exe }; }
+    let zip: string | undefined;
+    try { zip = fs.readdirSync(dir).find((n) => /^electron-v.+\.zip$/.test(n)); } catch { /* none */ }
+    if (!zip) { return null; }
+    const into = path.join(storageDir, zip.replace(/\.zip$/, ""));
+    return { kind: "zip", zip: path.join(dir, zip), dir: into, exe: executableIn(into, platform) };
 }
 
 export interface ElectronSources {
     /** euterpe.electronPath: an Electron executable the writer points at ("" = none). */
     override: string;
-    /** The extension's directory: a development checkout has Electron in node_modules. */
+    /** The extension's directory: the Electron it carries, or a development checkout's in node_modules. */
     extensionRoot: string;
-    /** The extension's global storage, where downloaded builds live. */
+    /** The extension's global storage, where the macOS build is unpacked. */
     storageDir: string;
     platform?: string;
-    arch?: string;
 }
 
 /**
- * An Electron that is already there: the writer's own, a development checkout's, or one
- * downloaded before. Null when one has to be downloaded.
+ * The Electron to run: the writer's own, a development checkout's, or the one the extension
+ * carries. Null when there's none, or the carried zip isn't unpacked yet.
  */
 export function findElectron(s: ElectronSources): string | null {
     const platform = s.platform ?? process.platform;
@@ -87,112 +81,32 @@ export function findElectron(s: ElectronSources): string | null {
     }
     const dev = executableIn(path.join(s.extensionRoot, "node_modules", "electron", "dist"), platform);
     if (fs.existsSync(dev)) { return dev; }
-    const target = electronTarget(platform, s.arch ?? process.arch);
-    if (target) {
-        const dir = installDir(s.storageDir, target);
-        if (fs.existsSync(path.join(dir, READY))) { return executableIn(dir, platform); }
-    }
+    const bundled = bundledElectron(s.extensionRoot, s.storageDir, platform);
+    if (bundled?.kind === "exe") { return bundled.exe; }
+    if (bundled?.kind === "zip" && fs.existsSync(path.join(bundled.dir, READY))) { return bundled.exe; }
     return null;
 }
 
-export interface DownloadHooks {
-    log(msg: string): void;
-    /** Bytes received so far, and the total when the server says it. */
-    progress?(received: number, total: number | null): void;
-    /** Aborts the download when it fires (a vscode.CancellationToken fits). */
-    cancellation?: { isCancellationRequested: boolean; onCancellationRequested(cb: () => void): { dispose(): void } };
-}
-
 /**
- * Download, verify and unpack the pinned Electron build into storageDir; returns its
- * executable. Safe against two windows doing it at once: each works in its own temp
- * files, and whoever finishes second keeps the first one's build.
+ * Unpack the carried zip into storage; returns its executable. Safe against two windows doing it
+ * at once: each works in its own folder, and whoever finishes second keeps the first one's build.
  */
-export async function downloadElectron(storageDir: string, hooks: DownloadHooks): Promise<string> {
-    const target = electronTarget();
-    if (!target) {
-        throw new Error(`Electron has no build for ${process.platform}-${process.arch}.`);
-    }
+export async function unpackElectron(p: Packed): Promise<string> {
+    const storageDir = path.dirname(p.dir);
     fs.mkdirSync(storageDir, { recursive: true });
-    const tag = `${process.pid}-${crypto.randomBytes(4).toString("hex")}`;
-    const zip = path.join(storageDir, `download-${tag}.zip`);
-    const staging = path.join(storageDir, `unpack-${tag}`);
-    const dir = installDir(storageDir, target);
+    const staging = path.join(storageDir, `unpack-${process.pid}-${crypto.randomBytes(4).toString("hex")}`);
     try {
-        const url = downloadUrl(target);
-        hooks.log(`downloading ${url}`);
-        const sha = await fetchTo(url, zip, hooks);
-        if (sha !== SHA256[target]) {
-            throw new Error(`The Electron download is corrupt (its checksum doesn't match). Try again.`);
+        await unzip(p.zip, staging);
+        fs.writeFileSync(path.join(staging, READY), `${path.basename(p.zip)}\n`);
+        if (!fs.existsSync(path.join(p.dir, READY))) {
+            fs.rmSync(p.dir, { recursive: true, force: true });
+            await renameWithRetry(staging, p.dir);
         }
-        hooks.log(`checksum ok, unpacking into ${dir}`);
-        await unzip(zip, staging);
-        fs.writeFileSync(path.join(staging, READY), `${ELECTRON_VERSION} ${target}\n`);
-        if (!fs.existsSync(path.join(dir, READY))) {
-            fs.rmSync(dir, { recursive: true, force: true });
-            await renameWithRetry(staging, dir);
-        }
-        removeOtherBuilds(storageDir, path.basename(dir));
-        return executableIn(dir);
+        return p.exe;
     } finally {
-        // A handle still closing can hold these on Windows; removeOtherBuilds sweeps them later.
-        try { fs.rmSync(zip, { force: true }); } catch { /* next time */ }
+        // A handle still closing can hold it on Windows; sweepStorage removes it later.
         try { fs.rmSync(staging, { recursive: true, force: true }); } catch { /* next time */ }
     }
-}
-
-/** Stream url (following redirects) into file; resolves with the content's SHA-256. */
-function fetchTo(url: string, file: string, hooks: DownloadHooks, redirects = 0): Promise<string> {
-    return new Promise((resolve, reject) => {
-        let settled = false;
-        let out: nodeFs.WriteStream | null = null;
-        const settle = () => { settled = true; sub.dispose(); };
-        const fail = (err: Error) => {
-            if (settled) { return; }
-            settle();
-            out?.destroy();   // release the file, so the caller can delete it
-            reject(err);
-        };
-        const req = https.get(url, { headers: { "User-Agent": "euterpe-vscode" } }, (res) => {
-            const status = res.statusCode ?? 0;
-            if (status >= 300 && status < 400 && res.headers.location) {
-                res.resume();
-                if (redirects >= MAX_REDIRECTS) { fail(new Error("Too many redirects downloading Electron.")); return; }
-                settle();
-                fetchTo(new URL(res.headers.location, url).toString(), file, hooks, redirects + 1).then(resolve, reject);
-                return;
-            }
-            if (status !== 200) {
-                res.resume();
-                fail(new Error(`Downloading Electron failed: HTTP ${status}.`));
-                return;
-            }
-            const total = Number(res.headers["content-length"]) || null;
-            const hash = crypto.createHash("sha256");
-            const stream = fs.createWriteStream(file);
-            out = stream;
-            let received = 0;
-            res.on("data", (chunk: Buffer) => {
-                hash.update(chunk);
-                received += chunk.length;
-                hooks.progress?.(received, total);
-            });
-            res.on("error", fail);
-            stream.on("error", fail);
-            stream.on("finish", () => {
-                if (settled) { return; }
-                if (total !== null && received !== total) { fail(new Error("The Electron download was cut short. Try again.")); return; }
-                settle();
-                resolve(hash.digest("hex"));
-            });
-            res.pipe(stream);
-        });
-        req.setTimeout(STALL_MS, () => req.destroy(new Error("The Electron download stalled. Check your connection and try again.")));
-        req.on("error", fail);
-        const sub = hooks.cancellation?.onCancellationRequested(() => req.destroy(new Error("Download cancelled.")))
-            ?? { dispose() { /* nothing to cancel */ } };
-        if (hooks.cancellation?.isCancellationRequested) { req.destroy(new Error("Download cancelled.")); }
-    });
 }
 
 /**
@@ -251,19 +165,27 @@ async function renameWithRetry(from: string, to: string): Promise<void> {
 }
 
 /**
- * Earlier Electron builds, and leftovers of interrupted downloads. A download or unpack
- * less than an hour old may be another window's, still running.
+ * Clear the storage of the Electron builds not in use: `keep` (the unpacked macOS build) stays.
+ * Earlier versions of Euterpe downloaded Electron there. An unpacking (or a download) less than an
+ * hour old may be another window's, still running.
  */
-function removeOtherBuilds(storageDir: string, keep: string): void {
+export async function sweepStorage(storageDir: string, keep: string | null): Promise<string[]> {
+    let names: string[];
+    try { names = fs.readdirSync(storageDir); } catch { return []; }
+    const removed: string[] = [];
     const now = Date.now();
-    for (const name of fs.readdirSync(storageDir)) {
+    for (const name of names) {
         const full = path.join(storageDir, name);
         try {
             const stale = /^electron-v/.test(name) ? name !== keep
                 : /^(download|unpack)-/.test(name) && now - fs.statSync(full).mtimeMs > 3_600_000;
-            if (stale) { fs.rmSync(full, { recursive: true, force: true }); }
+            if (stale) {
+                await fs.promises.rm(full, { recursive: true, force: true });
+                removed.push(name);
+            }
         } catch { /* in use: next time */ }
     }
+    return removed;
 }
 
 /**
@@ -276,7 +198,7 @@ export function linuxSwitches(noSandbox: boolean, platform = process.platform): 
 }
 
 /**
- * Electron refused to start because Chromium's sandbox isn't usable: a downloaded Electron's
+ * Electron refused to start because Chromium's sandbox isn't usable: Euterpe's Electron's
  * chrome-sandbox helper isn't setuid root (only root can make it so), and the distribution
  * restricts the user namespaces that would stand in for it (Ubuntu 24.04 and later).
  */

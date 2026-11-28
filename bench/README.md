@@ -30,7 +30,7 @@ Nothing on screen is a copy of Euterpe's text: the bench runs the real extension
 - While a screen is under review, Euterpe's bubble stays up (as when the pointer rests on it), and so does the browser's bubble for a value a field refuses (Chromium's fades after a few seconds).
 - To show what's on screen while Euterpe waits on the network (Choose Model listing a plan's models, Check Setup), the bench holds the answer at that screen.
 - The mind's words are the scenario's (or yours, from its panel), not a model's. Euterpe's own words around them are real.
-- Electron's download is smaller (24 MB) and faster than the real one; minutes Euterpe would wait for (a stalled download, a stuck turn) pass in seconds.
+- Minutes Euterpe would wait for (a stuck turn) pass in seconds.
 - Reloading the bench's page during a scenario loses the overlay's window: restart the scenario (R).
 
 ## Writing a scenario
@@ -51,6 +51,6 @@ Scenarios are in `scenarios/`, a file per chapter (`scenarios/index.js` lists th
 }
 ```
 
-`t.screen()` stops for review. Other waits (`t.modal`, `t.quickPick`, `t.input`, `t.progress`, `t.dialog`, `t.mind.turn`, `t.browser.next`, `t.session.started`…) give handles to act with (`click`, `pick`, `type`, `accept`, `reply`, `answer`…). `scenarios/lib.js` has the common steps (start a session, chat). Things that happen on their own while a screen is reviewed (a download, a sign-in) can be held: see `pauseAt` and `t.release()`; an API request, with `network: { hold: ["/models"] }` in the world and `t.release("network")`. GitHub Copilot's models, VS Code's answer to Euterpe and a refusal for every request are the world's `copilot` (see `host/world.js`), and change mid-scenario with `t.copilot({...})`; a turn on Copilot fails as a reply says (`{ error: { code: "Blocked", message } }`).
+`t.screen()` stops for review. Other waits (`t.modal`, `t.quickPick`, `t.input`, `t.progress`, `t.dialog`, `t.mind.turn`, `t.browser.next`, `t.session.started`…) give handles to act with (`click`, `pick`, `type`, `accept`, `reply`, `answer`…). `scenarios/lib.js` has the common steps (start a session, chat). An API request that would be answered while a screen is reviewed can be held: `network: { hold: ["/models"] }` in the world, until `t.release("network")`. GitHub Copilot's models, VS Code's answer to Euterpe and a refusal for every request are the world's `copilot` (see `host/world.js`), and change mid-scenario with `t.copilot({...})`; a turn on Copilot fails as a reply says (`{ error: { code: "Blocked", message } }`).
 
 `node bench/dev/run-all.js [chapter or scenario ids] --shots=<dir>` plays scenarios in a headless Chrome (`dev/chrome.js`), passing every screen and saving a screenshot of each, and reports what broke. (It marks the screens it passes as reviewed: delete `bench/review.json` afterwards, or keep a copy.)

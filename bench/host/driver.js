@@ -303,7 +303,7 @@ function createDriver(ctx) {
             for (const ch of text) { wb.terminalInput(id, ch); await wait(25); }
             wb.terminalInput(id, "\r");
         },
-        /** Something the world holds back until the scenario says (see world specs: "pauseAt"). */
+        /** Something the world holds back until the scenario says: "network", an API request the world's `network.hold` names. */
         release(name) { world.gates = { ...(world.gates || {}), [name]: true }; },
         /** A file in the world, as it is now (a path in the world: "ws/…", "~/…"). */
         read(file) { try { return require("fs").readFileSync(world.where(file), "utf8"); } catch { return null; } },

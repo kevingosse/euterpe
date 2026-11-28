@@ -116,29 +116,21 @@
     }
 
     /**
-     * The avatar's runtime (Electron), until it's there: its download, under way in the background
-     * from the moment the writer clicked Euterpe or opened this window, or what stands in its way.
+     * The avatar's runtime (Electron), until it's there: on macOS, unpacked once in the background
+     * from the extension's start; or what stands in its way.
      */
     function runtimeBanner() {
         const r = state.runtime;
         if (!r || r.kind === "ready") return "";
-        const mb = (n) => Math.round(n / 1048576);
-        const body = r.kind === "downloading" ? h`<div class="runtime-text">
-                    <p><strong>Getting Euterpe's avatar ready</strong> <span class="muted">· Electron, once${r.total ? `: ${mb(r.received)} of ${mb(r.total)} MB` : `: ${mb(r.received)} MB`}</span></p>
-                    <progress max="${r.total || 1}" value="${r.total ? r.received : 0}" aria-label="Downloading Electron"></progress>
-                </div>
-                <button class="link" data-run="cancelRuntime">Cancel</button>`
-            : r.kind === "unpacking" ? h`<div class="runtime-text">
+        const body = r.kind === "unpacking" ? h`<div class="runtime-text">
                     <p><strong>Getting Euterpe's avatar ready</strong> <span class="muted">· unpacking Electron…</span></p>
                     <progress max="1" value="1" aria-label="Unpacking Electron"></progress>
                 </div>`
-            : r.kind === "failed" ? h`<p class="runtime-text"><strong>Euterpe's avatar couldn't be downloaded.</strong> ${r.message}</p>
-                <button class="btn btn-primary" data-run="downloadRuntime">Try Again</button>`
-            : r.kind === "problem" ? h`<p class="runtime-text">${r.message}</p>
-                ${r.setting ? h`<button class="btn" data-run="electronSetting">Open the Setting</button>` : ""}`
-            // missing, or cancelled
-            : h`<p class="runtime-text"><strong>Euterpe's avatar runs on Electron, which isn't downloaded yet</strong> <span class="muted">(about 150 MB, once).</span></p>
-                <button class="btn btn-primary" data-run="downloadRuntime">Download</button>`;
+            : r.kind === "failed" ? h`<p class="runtime-text"><strong>Euterpe's avatar couldn't be unpacked.</strong> ${r.message}</p>
+                <button class="btn btn-primary" data-run="retryRuntime">Try Again</button>`
+            // problem
+            : h`<p class="runtime-text">${r.message}</p>
+                ${r.setting ? h`<button class="btn" data-run="electronSetting">Open the Setting</button>` : ""}`;
         const trouble = r.kind === "failed" || r.kind === "problem";
         return h`<div id="runtime" class="banner${trouble ? "" : " banner-runtime"}" role="status">${body}</div>`;
     }
@@ -592,7 +584,7 @@
             send({ type: "detect" });
         }
         const target = document.getElementById(id);
-        // The choice of mind is at the top: the page's top, so the banner above it (the avatar's download) shows too.
+        // The choice of mind is at the top: the page's top, so the banner above it (the avatar's runtime) shows too.
         if (id === "provider") window.scrollTo({ top: 0, behavior: reduced() ? "auto" : "smooth" });
         else target.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" });
         target.classList.remove("flash");

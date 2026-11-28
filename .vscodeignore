@@ -1,6 +1,6 @@
 # The package ships the bundled extension, the mind's prompts, the bundled mascots, the mascot
-# guide, the overlay's own files and the settings window's. Electron itself is downloaded on
-# first use (see src/electronRuntime.ts).
+# guide, the overlay's own files, the settings window's, and the platform's Electron, which
+# build/package.js puts in electron/.
 **
 !package.json
 !README.md
@@ -20,3 +20,4 @@
 !overlay/renderer/**
 !settings/settings.js
 !settings/settings.css
+!electron/**

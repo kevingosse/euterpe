@@ -25,7 +25,6 @@ const TYPES = {
 };
 
 function startServer({ port = 7317, open = false } = {}) {
-    const ELECTRON_VERSION = (fs.readFileSync(path.join(REPO, "src", "electronRuntime.ts"), "utf8").match(/ELECTRON_VERSION = "([^"]+)"/) || [])[1] || "44.4.5";
     let build = null, buildError = null, building = null;
     let strings = null;
     const uis = new Set();
@@ -39,7 +38,7 @@ function startServer({ port = 7317, open = false } = {}) {
         if (building) { return building; }
         building = (async () => {
             try {
-                build = await buildExtension({ electronVersion: ELECTRON_VERSION, onLog: benchLog });
+                build = await buildExtension({ onLog: benchLog });
                 buildError = null;
             } catch (err) {
                 buildError = err.message;
@@ -205,7 +204,7 @@ function startServer({ port = 7317, open = false } = {}) {
             r.hostSocket = ws;
             ws.on("message", (data) => fromRunSocket(r, ws, "host", data));
             ws.on("close", () => { if (r.hostSocket === ws) { r.hostSocket = null; } });
-            ws.send(JSON.stringify({ msg: { type: "init", scenario: r.scenario, worldDir: r.worldDir, bundle: build.bundle, electronZip: build.electronZip, free: !!r.opts.free, reload: !!r.opts.reload } }));
+            ws.send(JSON.stringify({ msg: { type: "init", scenario: r.scenario, worldDir: r.worldDir, bundle: build.bundle, free: !!r.opts.free, reload: !!r.opts.reload } }));
             return;
         }
         if (role === "proc") {

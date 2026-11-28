@@ -6,27 +6,13 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import * as zlib from "node:zlib";
-import { downloadUrl, ELECTRON_VERSION, electronTarget, executableIn, findElectron, installDir, linuxSwitches, needsNoSandbox, unzip } from "../electronRuntime";
+import { bundledElectron, executableIn, findElectron, linuxSwitches, needsNoSandbox, sweepStorage, unpackElectron, unzip } from "../electronRuntime";
 import { devElectron, needsElectron } from "./devElectron";
 
-test("Electron builds exist for the desktop platforms, not the rest", () => {
-    for (const t of ["win32-x64", "win32-arm64", "darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64"]) {
-        const [platform, arch] = t.split("-");
-        assert.equal(electronTarget(platform, arch), t);
-    }
-    assert.equal(electronTarget("win32", "ia32"), null);
-    assert.equal(electronTarget("freebsd", "x64"), null);
-});
-
-test("the executable's place inside an Electron zip, per platform", () => {
+test("the executable's place inside an Electron build, per platform", () => {
     assert.equal(executableIn("d", "win32"), path.join("d", "electron.exe"));
     assert.equal(executableIn("d", "darwin"), path.join("d", "Electron.app", "Contents", "MacOS", "Electron"));
     assert.equal(executableIn("d", "linux"), path.join("d", "electron"));
-});
-
-test("the download URL is the pinned GitHub release asset", () => {
-    assert.equal(downloadUrl("darwin-arm64"),
-        `https://github.com/electron/electron/releases/download/v${ELECTRON_VERSION}/electron-v${ELECTRON_VERSION}-darwin-arm64.zip`);
 });
 
 function scratch(): string {
@@ -41,23 +27,40 @@ test("findElectron: the writer's override wins, and a missing one is an error", 
     assert.throws(() => findElectron({ override: path.join(dir, "nope"), extensionRoot: dir, storageDir: dir }), /doesn't exist/);
 });
 
-test("findElectron: a development checkout's node_modules, then a complete download, else null", () => {
+test("findElectron: a development checkout's node_modules first, then the Electron the package carries", () => {
     const root = scratch(), storage = scratch();
-    const sources = { override: "", extensionRoot: root, storageDir: storage, platform: "linux", arch: "x64" };
+    const sources = { override: "", extensionRoot: root, storageDir: storage, platform: "linux" };
     assert.equal(findElectron(sources), null);
+    assert.equal(bundledElectron(root, storage, "linux"), null);
 
-    // A download that never finished (no ready marker) doesn't count.
-    const dir = installDir(storage, "linux-x64");
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, "electron"), "");
-    assert.equal(findElectron(sources), null);
-    fs.writeFileSync(path.join(dir, ".euterpe-ready"), "");
-    assert.equal(findElectron(sources), path.join(dir, "electron"));
+    const carried = path.join(root, "electron", "electron");
+    fs.mkdirSync(path.dirname(carried), { recursive: true });
+    fs.writeFileSync(carried, "");
+    assert.deepEqual(bundledElectron(root, storage, "linux"), { kind: "exe", exe: carried });
+    assert.equal(findElectron(sources), carried);
 
     const dev = path.join(root, "node_modules", "electron", "dist");
     fs.mkdirSync(dev, { recursive: true });
     fs.writeFileSync(path.join(dev, "electron"), "");
     assert.equal(findElectron(sources), path.join(dev, "electron"));
+});
+
+test("findElectron: on macOS, the carried zip counts once it's unpacked, completely", () => {
+    const root = scratch(), storage = scratch();
+    const sources = { override: "", extensionRoot: root, storageDir: storage, platform: "darwin" };
+    fs.mkdirSync(path.join(root, "electron"), { recursive: true });
+    fs.writeFileSync(path.join(root, "electron", "electron-v44.4.5-darwin-arm64.zip"), "");
+    const dir = path.join(storage, "electron-v44.4.5-darwin-arm64");
+    const exe = path.join(dir, "Electron.app", "Contents", "MacOS", "Electron");
+    assert.deepEqual(bundledElectron(root, storage, "darwin"), { kind: "zip", zip: path.join(root, "electron", "electron-v44.4.5-darwin-arm64.zip"), dir, exe });
+    assert.equal(findElectron(sources), null);
+
+    // An unpacking that never finished (no ready marker) doesn't count.
+    fs.mkdirSync(path.dirname(exe), { recursive: true });
+    fs.writeFileSync(exe, "");
+    assert.equal(findElectron(sources), null);
+    fs.writeFileSync(path.join(dir, ".euterpe-ready"), "");
+    assert.equal(findElectron(sources), exe);
 });
 
 /** A zip of stored entries, made on Unix: each with its mode (a symlink's data is its target). */
@@ -120,6 +123,38 @@ test("unzip: files with their modes, directories, and symlinks", async () => {
         assert.equal(fs.statSync(path.join(out, "electron")).mode & 0o111, 0o111);
         assert.equal(fs.readlinkSync(path.join(out, "Current")), "resources");
     }
+});
+
+test("unpackElectron: the carried zip into storage, marked complete, its executable returned", async () => {
+    const root = scratch(), storage = path.join(scratch(), "storage");
+    const zip = path.join(root, "electron-v44.4.5-linux-x64.zip");
+    makeZip(zip, [
+        { name: "electron", mode: 0o100755, data: "exe" },
+        { name: "resources/default_app.asar", mode: 0o100644, data: "asar" },
+    ]);
+    const dir = path.join(storage, "electron-v44.4.5-linux-x64");
+    const exe = path.join(dir, "electron");
+    assert.equal(await unpackElectron({ zip, dir, exe }), exe);
+    assert.equal(fs.readFileSync(exe, "utf8"), "exe");
+    assert.ok(fs.existsSync(path.join(dir, ".euterpe-ready")));
+    // A second window doing it too keeps the first one's build, and leaves no staging behind.
+    assert.equal(await unpackElectron({ zip, dir, exe }), exe);
+    assert.deepEqual(fs.readdirSync(storage), ["electron-v44.4.5-linux-x64"]);
+});
+
+test("sweepStorage: Electron builds not in use go, with old leftovers; a fresh unpacking stays", async () => {
+    const storage = scratch();
+    for (const name of ["electron-v44.4.5-win32-x64", "electron-v44.4.5-darwin-arm64", "unpack-1-aaaa", "unpack-2-bbbb", "download-3-cccc.zip", "personas"]) {
+        fs.mkdirSync(path.join(storage, name), { recursive: true });
+    }
+    const old = new Date(Date.now() - 2 * 3_600_000);
+    fs.utimesSync(path.join(storage, "unpack-1-aaaa"), old, old);
+    fs.utimesSync(path.join(storage, "download-3-cccc.zip"), old, old);
+    const removed = await sweepStorage(storage, "electron-v44.4.5-darwin-arm64");
+    assert.deepEqual(removed.sort(), ["download-3-cccc.zip", "electron-v44.4.5-win32-x64", "unpack-1-aaaa"]);
+    assert.deepEqual(fs.readdirSync(storage).sort(), ["electron-v44.4.5-darwin-arm64", "personas", "unpack-2-bbbb"]);
+    assert.deepEqual(await sweepStorage(storage, null), ["electron-v44.4.5-darwin-arm64"]);
+    assert.deepEqual(await sweepStorage(path.join(storage, "nowhere"), null), []);
 });
 
 // Inside Electron, as in VS Code's extension host, fs takes a path ending in .asar for an archive

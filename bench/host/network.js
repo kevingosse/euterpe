@@ -1,14 +1,11 @@
 // The network, as the extension's world sees it: OpenAI's sign-in (Sign in with ChatGPT), OpenAI's
-// API and the ChatGPT plan's catalog, OpenAI-compatible providers, and Electron's download. Nothing
-// leaves the machine: every request is answered here, as the scenario's world says, and the mind's
-// turns go to the host's turn router (the scenario, or the reviewer at the mind's controls). GitHub
-// Copilot's models (through VS Code, vscode.js) answer their turns here too, in Chat Completions.
+// API and the ChatGPT plan's catalog, and OpenAI-compatible providers. Nothing leaves the machine:
+// every request is answered here, as the scenario's world says, and the mind's turns go to the
+// host's turn router (the scenario, or the reviewer at the mind's controls). GitHub Copilot's models
+// (through VS Code, vscode.js) answer their turns here too, in Chat Completions.
 "use strict";
 
 const crypto = require("crypto");
-const { EventEmitter } = require("events");
-const { PassThrough } = require("stream");
-const realHttps = require("https");
 
 const ISSUER = "https://auth.openai.com";
 const PLAN_SCOPE = "chatgpt.tokens.use.direct";
@@ -299,69 +296,7 @@ function createNetwork(world, router, log) {
         throw new TypeError("fetch failed", { cause: Object.assign(new Error(`getaddrinfo ENOTFOUND ${url.hostname}`), { code: "ENOTFOUND" }) });
     }
 
-    // ---------- https, for Electron's download ----------
-
-    function createHttps(electronZip) {
-        function get(url, opts, cb) {
-            if (typeof opts === "function") { cb = opts; opts = {}; }
-            // read at each request: a scenario can make the next download go another way
-            const dl = { status: 200, ...(world.spec.electronDownload || {}) };
-            const href = String(url);
-            if (!/github\.com\/electron\/electron\/releases\/download\//.test(href) && !/objects\.githubusercontent/.test(href)) { return realHttps.get(url, opts, cb); }
-            const req = new EventEmitter();
-            let destroyed = false, stallTimer = null, timer = null;
-            req.setTimeout = (ms, fn) => {
-                // A stall is the bench's to decide, in a couple of seconds rather than a minute.
-                if (dl.stall) { stallTimer = setTimeout(fn, 2500); }
-                return req;
-            };
-            req.destroy = (err) => {
-                if (destroyed) { return req; }
-                destroyed = true;
-                clearTimeout(stallTimer); clearInterval(timer);
-                setImmediate(() => req.emit("error", err || new Error("socket hang up")));
-                return req;
-            };
-            req.end = () => req;
-            setTimeout(() => {
-                if (destroyed) { return; }
-                const res = new PassThrough();
-                if (dl.redirectLoop) {
-                    res.statusCode = 302; res.headers = { location: `https://github.com/electron/electron/releases/download/loop-${Math.random().toString(36).slice(2, 8)}/electron.zip` };
-                    cb(res); res.end();
-                    return;
-                }
-                if (/github\.com/.test(href) && !dl.noRedirect) {
-                    res.statusCode = 302; res.headers = { location: "https://objects.githubusercontent.com/github-production-release-asset/electron.zip" };
-                    cb(res); res.end();
-                    return;
-                }
-                res.statusCode = dl.status;
-                const data = dl.corrupt ? Buffer.concat([electronZip, Buffer.from("x")]) : electronZip;
-                const declared = dl.cutShort ? data.length * 2 : data.length;
-                res.headers = { "content-length": String(declared), "content-type": "application/zip" };
-                cb(res);
-                if (dl.status !== 200) { res.end(); return; }
-                if (dl.stall) { res.write(data.subarray(0, Math.floor(data.length / 5))); return; }
-                // At a pace a writer would see: a few seconds for the lot. (pauseAt: it waits there,
-                // a fraction of the way, until the scenario lets it go on: t.release("download").)
-                const chunk = Math.ceil(data.length / 40);
-                let at = 0;
-                timer = setInterval(() => {
-                    if (destroyed) { clearInterval(timer); return; }
-                    if (dl.pauseAt && at / data.length >= dl.pauseAt && !world.gates?.download) { return; }
-                    const next = Math.min(data.length, at + chunk);
-                    res.write(data.subarray(at, next));
-                    at = next;
-                    if (at >= data.length) { clearInterval(timer); res.end(); }
-                }, dl.slow ? 400 : 90);
-            }, 150);
-            return req;
-        }
-        return { ...realHttps, get, request: realHttps.request };
-    }
-
-    return { fetch, realFetch, authorize, createHttps, chatTurn, PLAN_MODELS, idToken };
+    return { fetch, realFetch, authorize, chatTurn, PLAN_MODELS, idToken };
 }
 
 module.exports = { createNetwork, PLAN_MODELS, API_MODELS };

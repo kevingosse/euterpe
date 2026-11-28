@@ -17,7 +17,7 @@ export const AVATAR_SCALES = [2, 3, 4, 5, 6] as const;
 /** The settings that are paths on this computer (machine-scoped: the writer's own settings only). */
 export const PATH_SETTINGS = ["homeDir", "claudeConfigDir", "claudePath"] as const;
 export type PathSetting = typeof PATH_SETTINGS[number];
-/** Settings the window leaves to VS Code's settings page: an Electron for a computer that can't download it. */
+/** Settings the window leaves to VS Code's settings page: an Electron of the writer's own, instead of Euterpe's. */
 export const OUTSIDE_WINDOW = ["electronPath"] as const;
 /** Settings only the writer's own settings hold: the paths, and where the API key and the writing go. */
 export const MACHINE_SETTINGS = [...PATH_SETTINGS, "openaiBaseUrl"] as const;
@@ -149,7 +149,7 @@ export interface SettingsState {
     /** Workspace Trust: without it, no session starts. */
     trusted: boolean;
     session: "none" | "starting" | "active";
-    /** The avatar's runtime (Electron): the banner says how its download is going, until it's there. */
+    /** The avatar's runtime (Electron): a banner while it's unpacked (macOS), or when there's none to use. */
     runtime: RuntimeStatus;
     /** What the mind runs on, from the next session: the window wears its colours. */
     provider: Provider;

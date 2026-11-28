@@ -60,15 +60,13 @@ module.exports = {
             id: "start-twice",
             title: "Starting twice",
             summary: "The writer clicks again while Euterpe is on the way, and again once it's there.",
-            world: { electron: "missing", electronDownload: { pauseAt: 0.3 } },
+            world: {},
             async run(t) {
+                const first = t.mind.turn({ kind: "session_start" });
                 t.run("euterpe.startSession");
-                await t.progress({ title: /Getting Euterpe's avatar ready/ });
                 t.run("euterpe.startSession");
                 await t.notification({ text: /on the way/ });
                 await t.screen("on-the-way", "Euterpe is on the way", "A second start while the first is under way.");
-                const first = t.mind.turn({ kind: "session_start" });
-                t.release("download");
                 const turn = await first;
                 await t.overlay.ready();
                 turn.reply(HELLO);
@@ -137,40 +135,12 @@ module.exports = {
         {
             id: "electron-no-build",
             title: "No Electron for this computer",
-            summary: "A computer Electron has no build for (here a 32-bit Windows).",
-            world: { arch: "ia32", electron: "missing" },
+            summary: "This copy of Euterpe carries no Electron for this computer (a package made for no platform in particular).",
+            world: { electron: "missing" },
             async run(t) {
                 t.run("euterpe.startSession");
-                await t.notification({ text: /no build/ });
-                await t.screen("error", "Electron has no build for this computer", "");
-            },
-        },
-        {
-            id: "electron-download-fails",
-            title: "The avatar's download fails",
-            summary: "Every way Electron's download can go wrong: the server says no, the file is corrupt, it's cut short, it stalls, the writer cancels it.",
-            world: { electron: "missing", electronDownload: { status: 404 } },
-            async run(t) {
-                // (each click on Euterpe tries the download again)
-                const attempt = async (spec, key, title, notes, expect) => {
-                    t.world.spec.electronDownload = spec;
-                    t.run("euterpe.startSession");
-                    await t.notification({ text: expect, timeout: 30_000 });
-                    await t.screen(key, title, notes);
-                };
-                await attempt({ status: 404 }, "http", "The server refuses", "Each error ends with a way around a download: euterpe.electronPath.", /HTTP 404/);
-                await attempt({ status: 200, corrupt: true }, "corrupt", "The download is corrupt", "Its checksum doesn't match the one Euterpe pins.", /corrupt/);
-                await attempt({ status: 200, cutShort: true }, "cut-short", "The download is cut short", "", /cut short/);
-                await attempt({ status: 200, stall: true }, "stalled", "The download stalls", "Nothing comes for a minute (the bench shortens the wait).", /stalled/);
-                await attempt({ status: 200, redirectLoop: true }, "redirects", "Too many redirects", "", /Too many redirects/);
-                t.world.spec.electronDownload = { status: 200, slow: true };
-                t.run("euterpe.startSession");
-                const p = await t.progress({ title: /Getting Euterpe's avatar ready/ });
-                await t.wait(1500);
-                p.cancel();
-                await p.done;
-                await t.wait(800);
-                await t.screen("cancelled", "Cancelled", "The writer cancels the download: nothing more is said, and the session doesn't start.");
+                await t.notification({ text: /doesn't carry/ });
+                await t.screen("error", "This copy of Euterpe carries no Electron", "");
             },
         },
         {

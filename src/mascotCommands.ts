@@ -14,7 +14,7 @@ export interface MascotHost {
     /** The extension's storage: previews are drawn there. */
     storageDir: string;
     output: vscode.OutputChannel;
-    /** The avatar runtime, downloaded with the writer's go-ahead if need be; null if there's none. */
+    /** The avatar runtime (once it's unpacked, on macOS); null if there's none. */
     obtainElectron(): Promise<string | null>;
     session(): WritingSession | null;
     startSession(): Promise<void>;
