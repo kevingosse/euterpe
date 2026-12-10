@@ -230,4 +230,7 @@ const clipboard = { writeText: (text) => toPage({ op: "clipboard", text: String(
 // (through the extension host, which opens the bench's browser, as for vscode.env.openExternal)
 const shell = { openExternal: async (url) => { toHost({ type: "electron-external", url: String(url) }); } };
 
-module.exports = { app, BrowserWindow, ipcMain, Menu, screen, clipboard, shell, nativeTheme: { shouldUseDarkColors: true, on() { } }, ready };
+// (the bench's computer never sleeps)
+const powerMonitor = new EventEmitter();
+
+module.exports = { app, BrowserWindow, ipcMain, Menu, screen, clipboard, shell, powerMonitor, nativeTheme: { shouldUseDarkColors: true, on() { } }, ready };

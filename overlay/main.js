@@ -2,7 +2,7 @@
 // Spawned by the VS Code extension with --euterpe-port/--euterpe-scale, and the connection's token
 // in EUTERPE_OVERLAY_TOKEN (the environment, since other users can read a command line);
 // `npm run demo` runs a scripted tour without VS Code.
-const { app, BrowserWindow, Menu, clipboard, ipcMain, screen, shell } = require("electron");
+const { app, BrowserWindow, Menu, clipboard, ipcMain, powerMonitor, screen, shell } = require("electron");
 const fs = require("fs");
 const path = require("path");
 
@@ -11,6 +11,11 @@ if (process.argv.some((a) => a.startsWith("--euterpe-sheet="))) {
     require("./render-sheet.js");
     return;
 }
+
+// What this process prints goes to the extension's log. Once the extension host is gone, the pipe
+// is broken, and printing must not fail (an error in this process would be a dialog on screen).
+process.stdout.on("error", () => { });
+process.stderr.on("error", () => { });
 
 function argValue(name) {
     const arg = process.argv.find((a) => a.startsWith(`--${name}=`));
@@ -75,6 +80,36 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 let win = null;
 const alive = () => !!win && !win.isDestroyed();
+
+// Quitting on purpose (sent off by the extension, or the computer shutting down), as opposed to
+// the window being closed under the writer's hand.
+let quitting = false;
+app.on("before-quit", () => { quitting = true; });
+
+// Walk off, then quit; a page that can't (gone, or stuck) doesn't hold the process.
+function leave() {
+    if (alive()) win.webContents.send("leave");
+    else app.quit();
+    setTimeout(() => app.exit(0), 5000);
+}
+
+// The extension host that spawned this window. Its line to the page can drop while it's still
+// there (the computer slept, say), and the page keeps calling it back; it's once the extension host
+// is gone (VS Code closed or crashed without a word) that Euterpe leaves. (On Windows, the extension
+// host's job object takes this process down with it anyway; on macOS and Linux, it would linger.)
+const hostPid = Number(process.env.EUTERPE_HOST_PID) || 0;
+function hostAlive() {
+    try { process.kill(hostPid, 0); return true; } catch (err) { return err.code === "EPERM"; }
+}
+function watchHost() {
+    if (!hostPid) return;
+    const timer = setInterval(() => {
+        if (hostAlive()) return;
+        clearInterval(timer);
+        console.log("VS Code's extension host is gone: leaving");
+        leave();
+    }, 2000);
+}
 
 // ---------- remembered position and size ----------
 const stateFile = () => path.join(app.getPath("userData"), "window-state.json");
@@ -280,6 +315,14 @@ function createWindow() {
     // may not hear about the pointer, trackPointer.
     const timer = offscreen ? null : isWindows ? setInterval(keepOnTop, 1000) : setInterval(trackPointer, 16);
     win.on("closed", () => { clearInterval(timer); win = null; });
+    // Closing the window (Alt+F4, Task Manager's End task) sends Euterpe off, as its menu's "End
+    // writing session" does: a window that merely went away would be opened again by the extension.
+    win.on("close", (e) => {
+        if (quitting || !port) return;
+        e.preventDefault();
+        win.webContents.send("menu", "close");
+    });
+    win.on("query-session-end", () => { quitting = true; });   // Windows is shutting down: let it
 
     const query = { scale: String(scale) };
     if (theme) query.theme = theme;
@@ -488,6 +531,11 @@ ipcMain.on("blur-window", () => {
 });
 
 ipcMain.on("quit", () => app.quit());
+// What the page has to say for the extension's log (its line to VS Code dropping and coming back).
+ipcMain.on("log", (_ev, text) => { if (typeof text === "string") console.log(text.slice(0, 500)); });
+
+// For the log, when a window goes away: what the computer and Chromium did around it.
+app.on("child-process-gone", (_e, d) => { if (d.reason !== "clean-exit") console.error(`overlay ${d.type} process gone: ${d.reason} (${d.exitCode})`); });
 
 app.whenReady().then(() => {
     // No application menu: its default accelerators (Ctrl+W, Ctrl+R, Ctrl+M, F11...) would
@@ -496,6 +544,9 @@ app.whenReady().then(() => {
     // icon has no menu bar).
     Menu.setApplicationMenu(isMac ? Menu.buildFromTemplate([{ role: "editMenu" }]) : null);
     createWindow();
+    watchHost();
+    powerMonitor.on("suspend", () => console.log("the computer is going to sleep"));
+    powerMonitor.on("resume", () => console.log("the computer woke up"));
 });
 app.on("window-all-closed", () => app.quit());
 // Wait for the click's release: if it opened the chat, the app keeps the keyboard.

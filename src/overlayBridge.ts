@@ -3,7 +3,16 @@ import * as crypto from "crypto";
 import { EventEmitter } from "events";
 import { WebSocket, WebSocketServer } from "ws";
 import { linuxSwitches, needsNoSandbox } from "./electronRuntime";
-import { FromOverlay, ToOverlay } from "./protocol";
+import { Expression, FromOverlay, HistoryRow, ToOverlay } from "./protocol";
+
+/**
+ * A window that went away unasked opens again after these waits (a computer waking up can take a
+ * few seconds to settle its display); one more within RESPAWN_WINDOW_MS, and the session ends.
+ */
+const RESPAWN_DELAYS_MS = [1_000, 4_000, 15_000];
+const RESPAWN_WINDOW_MS = 120_000;
+/** The chat rows a new window gets back. */
+const HISTORY_ROWS = 200;
 
 export interface OverlayOptions {
     overlayDir: string;
@@ -18,14 +27,76 @@ export interface OverlayOptions {
     /** The colours of the chat and its buttons, the mind's provider's: Claude's clay, OpenAI's blue, Copilot's purple. */
     theme?: "claude" | "openai" | "copilot";
     log: (msg: string) => void;
+    /** Waits before opening a new window (tests); RESPAWN_DELAYS_MS by default. */
+    respawnDelaysMs?: number[];
+}
+
+type ProposalRow = Extract<HistoryRow, { kind: "proposal" }>;
+
+/**
+ * What the window shows that a new one should show too: the chat's rows, the notes badge, the
+ * mood the mind last asked for, the thinking dots.
+ */
+class Scene {
+    private rows: HistoryRow[] = [];
+    private notes = 0;
+    private expression: Expression | null = null;
+    private thinking = false;
+
+    record(msg: ToOverlay): void {
+        switch (msg.type) {
+            case "mind":
+                this.thinking = false;
+                this.expression = msg.expression;
+                this.notes = msg.notes;
+                if (msg.say) { this.add({ kind: "euterpe", text: msg.say }); }
+                break;
+            case "status":
+                this.thinking = msg.state === "thinking";
+                break;
+            case "user-echo":
+                this.add({ kind: "user", text: msg.text });
+                break;
+            case "error":
+                this.thinking = false;
+                this.add({ kind: "error", text: msg.text });
+                break;
+            case "proposal": {
+                const row = this.rows.find((r): r is ProposalRow => r.kind === "proposal" && r.id === msg.id);
+                if (row) { row.state = msg.state; }
+                else if (msg.state === "pending") { this.add({ kind: "proposal", id: msg.id, file: msg.file, state: msg.state }); }
+                break;
+            }
+        }
+    }
+
+    snapshot(): ToOverlay {
+        return { type: "history", rows: this.rows.map((r) => ({ ...r })), notes: this.notes, expression: this.expression, thinking: this.thinking };
+    }
+
+    private add(row: HistoryRow): void {
+        this.rows.push(row);
+        if (this.rows.length > HISTORY_ROWS) { this.rows.splice(0, this.rows.length - HISTORY_ROWS); }
+    }
+}
+
+/** A page connecting for the first time since it loaded (it says so), rather than one connecting again. */
+function freshPage(url: string | undefined): boolean {
+    try {
+        return new URL(url ?? "/", "http://127.0.0.1").searchParams.get("fresh") === "1";
+    } catch {
+        return false;
+    }
 }
 
 /**
- * Hosts a localhost WebSocket server and spawns the Electron overlay that
- * connects to it. Pure plumbing: forwards messages both ways.
+ * Hosts a localhost WebSocket server and spawns the Electron overlay that connects to it, and
+ * forwards messages both ways. A window that goes away unasked (it crashed, or the computer's sleep
+ * took it down) is opened again, and shown what the last one showed: the session is the mind's, and
+ * outlives its window.
  *
- * Events: "message" (FromOverlay), "died" (the overlay is gone, unasked; with the reason when it
- * couldn't be started at all).
+ * Events: "message" (FromOverlay), "died" (the overlay is gone for good, unasked: with the reason
+ * when it couldn't be started at all, and `again` when it kept going away).
  */
 export class OverlayBridge extends EventEmitter {
     private server: WebSocketServer | null = null;
@@ -34,6 +105,12 @@ export class OverlayBridge extends EventEmitter {
     private exited: Promise<void> = Promise.resolve();
     private pending: ToOverlay[] = [];
     private closing = false;
+    private readonly scene = new Scene();
+    /** A window has come up this session. */
+    private connected = false;
+    /** When windows went away unasked, lately. */
+    private deaths: number[] = [];
+    private respawnTimer: NodeJS.Timeout | null = null;
     // Any local process can reach a localhost port; only the overlay we
     // spawned knows this.
     private readonly token = crypto.randomBytes(24).toString("hex");
@@ -59,22 +136,41 @@ export class OverlayBridge extends EventEmitter {
             this.server.on("error", reject);
         });
 
-        this.server!.on("connection", (socket) => {
+        this.server!.on("connection", (socket, req) => {
             this.opts.log("overlay connected");
+            // A page that just loaded, after the session's first (a new window, or the page reloaded
+            // after a crash), is blank: it gets what the last one showed, not what it missed (but
+            // still a new body, or the end, if they came meanwhile).
+            const replay = this.connected && freshPage(req.url);
+            this.connected = true;
             this.socket = socket;
-            for (const msg of this.pending.splice(0)) {
-                socket.send(JSON.stringify(msg));
+            if (replay) {
+                this.opts.log("a new window: showing it the session so far");
+                const still = this.pending.filter((m) => m.type === "mascot" || m.type === "shutdown");
+                this.pending = [];
+                socket.send(JSON.stringify(this.scene.snapshot()));
+                for (const msg of still) {
+                    socket.send(JSON.stringify(msg));
+                }
+            } else {
+                for (const msg of this.pending.splice(0)) {
+                    socket.send(JSON.stringify(msg));
+                }
             }
             socket.on("message", (data) => {
                 try {
                     const msg = JSON.parse(data.toString()) as FromOverlay;
+                    // The writer sent Euterpe off: a window that goes away now stays gone.
+                    if (msg.type === "close") { this.closing = true; }
                     this.emit("message", msg);
                 } catch {
                     this.opts.log(`bad overlay message: ${data.toString().slice(0, 100)}`);
                 }
             });
-            socket.on("close", () => {
-                if (this.socket === socket) { this.socket = null; }
+            socket.on("close", (code) => {
+                if (this.socket !== socket) { return; }
+                this.socket = null;
+                if (!this.closing) { this.opts.log(`overlay disconnected (${code})`); }
             });
         });
 
@@ -82,6 +178,7 @@ export class OverlayBridge extends EventEmitter {
     }
 
     send(msg: ToOverlay): void {
+        this.scene.record(msg);
         if (this.socket && this.socket.readyState === WebSocket.OPEN) {
             this.socket.send(JSON.stringify(msg));
         } else {
@@ -89,9 +186,15 @@ export class OverlayBridge extends EventEmitter {
         }
     }
 
+    /** The body a new window wears (the writer changed it during the session). */
+    wear(mascotFile: string | null): void {
+        this.opts.mascotFile = mascotFile;
+    }
+
     /** Ask the overlay to play its exit and quit; kill it if it lingers. */
     async shutdown(timeoutMs = 4000): Promise<void> {
         this.closing = true;
+        this.cancelRespawn();
         const proc = this.proc;
         if (proc) {
             this.send({ type: "shutdown" });
@@ -109,6 +212,7 @@ export class OverlayBridge extends EventEmitter {
     /** Immediate teardown (VS Code is shutting down). */
     dispose(): void {
         this.closing = true;
+        this.cancelRespawn();
         try { this.proc?.kill(); } catch { /* ignore */ }
         this.proc = null;
         this.server?.close();
@@ -121,6 +225,11 @@ export class OverlayBridge extends EventEmitter {
         } catch {
             return false;
         }
+    }
+
+    private cancelRespawn(): void {
+        if (this.respawnTimer) { clearTimeout(this.respawnTimer); }
+        this.respawnTimer = null;
     }
 
     /** spawn, saying what couldn't be run: a file that isn't a program fails there and then on Windows ("spawn UNKNOWN"). */
@@ -138,8 +247,9 @@ export class OverlayBridge extends EventEmitter {
         // overlay binary runs as plain Node and require("electron") breaks.
         // The token travels in the environment, not on the command line: on macOS and Linux
         // every user of the computer can read the command lines of the others' processes, and
-        // whoever holds the token can talk to the mind as the writer.
-        const env: NodeJS.ProcessEnv = { ...process.env, EUTERPE_OVERLAY_TOKEN: this.token };
+        // whoever holds the token can talk to the mind as the writer. The overlay leaves once
+        // this process (the extension host) is gone.
+        const env: NodeJS.ProcessEnv = { ...process.env, EUTERPE_OVERLAY_TOKEN: this.token, EUTERPE_HOST_PID: String(process.pid) };
         delete env.ELECTRON_RUN_AS_NODE;
         const proc = this.run(bin, [
             this.opts.overlayDir,
@@ -181,8 +291,37 @@ export class OverlayBridge extends EventEmitter {
                 this.spawnOverlay(bin, port, true);
                 return;
             }
-            this.emit("died");
+            this.respawn(bin, port, noSandbox);
         });
     }
-}
 
+    /**
+     * The window went away unasked. The session goes on in a new one, unless the first never came
+     * up (a second won't either), or they keep going away.
+     */
+    private respawn(bin: string, port: number, noSandbox: boolean): void {
+        if (!this.connected) {
+            this.emit("died");
+            return;
+        }
+        const now = Date.now();
+        this.deaths = this.deaths.filter((t) => now - t < RESPAWN_WINDOW_MS);
+        this.deaths.push(now);
+        const delays = this.opts.respawnDelaysMs ?? RESPAWN_DELAYS_MS;
+        if (this.deaths.length > delays.length) {
+            this.emit("died", undefined, true);
+            return;
+        }
+        const delay = delays[this.deaths.length - 1];
+        this.opts.log(`opening a new window in ${delay / 1000} s (${this.deaths.length} of ${delays.length})`);
+        this.respawnTimer = setTimeout(() => {
+            this.respawnTimer = null;
+            if (this.closing) { return; }
+            try {
+                this.spawnOverlay(bin, port, noSandbox);
+            } catch (err) {
+                this.emit("died", (err as Error).message);
+            }
+        }, delay);
+    }
+}

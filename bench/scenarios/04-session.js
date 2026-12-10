@@ -207,7 +207,7 @@ module.exports = {
                 await t.overlay.do("cut");
                 await t.overlay.do("type", "Are you still there?");
                 await t.overlay.chat("Not connected");
-                await t.screen("not-connected", "Not connected", "What the writer types now can't reach Euterpe's mind; after a few tries, the window leaves on its own.", { settle: 200 });
+                await t.screen("not-connected", "Not connected", "What the writer types now can't reach Euterpe's mind. The window keeps calling VS Code back, and leaves once VS Code's extension host is gone.", { settle: 200 });
             },
         },
         {

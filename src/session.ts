@@ -362,9 +362,11 @@ export class WritingSession implements vscode.Disposable {
                 else if (msg.decision === "show") { void proposals.show(msg.id); }
             }
         });
-        overlay.on("died", (why?: string) => {
+        // (a window that went away once is opened again: see OverlayBridge)
+        overlay.on("died", (why?: string, again?: boolean) => {
             if (!this.ending) {
                 if (why) { void vscode.window.showErrorMessage(`Euterpe's window couldn't start (${why}): ending the session.`); }
+                else if (again) { void vscode.window.showWarningMessage("Euterpe's window keeps closing — ending the session."); }
                 else { void vscode.window.showInformationMessage("Euterpe's window closed — ending the session."); }
                 void this.end(false);
             }
@@ -558,6 +560,7 @@ export class WritingSession implements vscode.Disposable {
         if (!this.overlay || this.ending || m.id === this.mascot.id) { return; }
         this.mascot = m;
         this.overlay.send({ type: "mascot", id: m.id, pack: m.pack });
+        this.overlay.wear(m.file);
         this.events.push(`you have a new body: ${m.name}, ${m.body}.`);
         this.hooks.log(`mascot: ${m.name}${m.file ? ` (${m.file})` : ""}`);
     }

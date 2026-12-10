@@ -211,6 +211,12 @@ export function pickMenu(label) {
 }
 export const menuShown = () => !!openMenu;
 
+// A process that's gone takes its windows with it (Euterpe's window crashed, or was stopped).
+net.on("proc", (m) => {
+    if (m.op !== "gone" || m.kind !== "electron") { return; }
+    for (const [id, w] of wins) { if (w.proc === m.proc) { w.el?.remove(); wins.delete(id); } }
+});
+
 export function resetElectron() {
     for (const w of wins.values()) { w.el?.remove(); }
     wins.clear();

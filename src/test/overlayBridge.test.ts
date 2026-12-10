@@ -1,0 +1,166 @@
+import * as assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { test } from "node:test";
+import { OverlayBridge } from "../overlayBridge";
+import { FromOverlay, ToOverlay } from "../protocol";
+
+// A stand-in for Euterpe's window, run by Node as Electron would run the overlay: it connects as
+// the page does, prints what it gets, and acts on a few cues. Typing activity: it crashes; a mascot
+// named "reconnect": its line drops and it calls back; one named "close": the writer closes it.
+const WINDOW = `
+const WebSocket = require(${JSON.stringify(require.resolve("ws"))});
+const arg = (n) => (process.argv.find((a) => a.startsWith("--" + n + "=")) || "").split("=").slice(1).join("=");
+console.log("mascot " + (arg("euterpe-mascot") || "none"));
+if (process.env.FAKE_WINDOW_BROKEN === "1") { process.exit(3); }
+let everOpen = false;
+function connect() {
+    const ws = new WebSocket("ws://127.0.0.1:" + arg("euterpe-port") + "/?token=" + process.env.EUTERPE_OVERLAY_TOKEN + (everOpen ? "" : "&fresh=1"));
+    ws.on("open", () => { everOpen = true; });
+    ws.on("message", (data) => {
+        const m = JSON.parse(String(data));
+        console.log("got " + JSON.stringify(m));
+        if (m.type === "activity") { process.exit(1); }
+        if (m.type === "shutdown") { process.exit(0); }
+        if (m.type === "mascot" && m.id === "reconnect") { ws.close(); setTimeout(connect, 300); }
+        // (and crashes during the goodbye)
+        if (m.type === "mascot" && m.id === "close") { ws.send(JSON.stringify({ type: "close" })); setTimeout(() => process.exit(1), 100); }
+    });
+}
+connect();
+`;
+
+function harness(t: { after: (fn: () => void) => void }) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "euterpe-window-"));
+    fs.writeFileSync(path.join(dir, "index.js"), WINDOW);
+    const logs: string[] = [];
+    const died: Array<[string | undefined, boolean | undefined]> = [];
+    const messages: FromOverlay[] = [];
+    const bridge = new OverlayBridge({
+        overlayDir: dir,
+        electronPath: process.execPath,
+        scale: 4,
+        log: (m) => { logs.push(m); },
+        respawnDelaysMs: [10, 10, 10],
+    });
+    bridge.on("died", (why?: string, again?: boolean) => { died.push([why, again]); });
+    bridge.on("message", (m: FromOverlay) => { messages.push(m); });
+    t.after(() => {
+        bridge.dispose();
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+    const lines = () => logs.flatMap((l) => l.split("\n")).map((l) => l.replace(/^\[overlay\] /, ""));
+    const count = (re: RegExp) => lines().filter((l) => re.test(l)).length;
+    const until = async (what: string, ok: () => boolean, timeout = 15_000) => {
+        const start = Date.now();
+        while (!ok()) {
+            if (Date.now() - start > timeout) { throw new Error(`timed out waiting for ${what}\n${lines().join("\n")}`); }
+            await new Promise((r) => setTimeout(r, 20));
+        }
+    };
+    /** What the windows got, in order. */
+    const got = () => lines().filter((l) => l.startsWith("got ")).flatMap((l) => {
+        try { return [JSON.parse(l.slice(4)) as ToOverlay]; } catch { return []; }
+    });
+    return { bridge, logs, lines, count, until, got, died, messages };
+}
+
+const crash: ToOverlay = { type: "activity", typing: true };
+
+test("a window that goes away is opened again, showing the session so far, in the body worn now", async (t) => {
+    const h = harness(t);
+    await h.bridge.start();
+    await h.until("the window", () => h.count(/^overlay connected$/) === 1);
+    h.bridge.send({ type: "mind", expression: "happy", action: "wave", say: "Hello there.", notes: 0 });
+    h.bridge.send({ type: "user-echo", text: "Is the intro too long?" });
+    h.bridge.send({ type: "mind", expression: "laugh", action: null, say: "A little.", notes: 2 });
+    h.bridge.send({ type: "proposal", id: "p1", file: "draft.md", state: "pending" });
+    h.bridge.send({ type: "proposal", id: "p1", file: "draft.md", state: "accepted" });
+    h.bridge.send({ type: "proposal", id: "p2", file: "draft.md", state: "pending" });
+    h.bridge.send({ type: "error", text: "Euterpe lost the thread." });
+    h.bridge.send({ type: "status", state: "thinking" });
+    await h.until("the window to get it all", () => h.got().some((m) => m.type === "status"));
+    h.bridge.wear("/mascots/inky.json");
+
+    h.bridge.send(crash);
+    await h.until("the window to go", () => h.count(/^overlay exited/) === 1);
+    // (while no window is there)
+    h.bridge.send({ type: "user-echo", text: "Hello?" });
+    h.bridge.send({ type: "activity", typing: false });
+    h.bridge.send({ type: "mascot", id: "boo", pack: null });
+    await h.until("a new window", () => h.count(/^overlay connected$/) === 2);
+    await h.until("the new body", () => h.got().some((m) => m.type === "mascot" && m.id === "boo"));
+
+    const after = h.got().slice(h.got().findIndex((m) => m.type === "history"));
+    assert.deepEqual(after, [{
+        type: "history",
+        rows: [
+            { kind: "euterpe", text: "Hello there." },
+            { kind: "user", text: "Is the intro too long?" },
+            { kind: "euterpe", text: "A little." },
+            { kind: "proposal", id: "p1", file: "draft.md", state: "accepted" },
+            { kind: "proposal", id: "p2", file: "draft.md", state: "pending" },
+            { kind: "error", text: "Euterpe lost the thread." },
+            { kind: "user", text: "Hello?" },
+        ],
+        notes: 2,
+        expression: "laugh",
+        thinking: true,
+    }, { type: "mascot", id: "boo", pack: null }]);
+    assert.ok(h.lines().includes("mascot /mascots/inky.json"), h.lines().join("\n"));
+    assert.deepEqual(h.died, []);
+
+    // ...and it goes on as the old one did.
+    h.bridge.send({ type: "user-echo", text: "Still there?" });
+    await h.until("the next message", () => h.got().some((m) => m.type === "user-echo" && m.text === "Still there?"));
+});
+
+test("a window whose line drops and comes back gets what it missed, not the history", async (t) => {
+    const h = harness(t);
+    await h.bridge.start();
+    await h.until("the window", () => h.count(/^overlay connected$/) === 1);
+    h.bridge.send({ type: "mascot", id: "reconnect", pack: null });
+    await h.until("the line to drop", () => h.count(/^overlay disconnected/) === 1);
+    h.bridge.send({ type: "user-echo", text: "Missed this?" });
+    await h.until("the window to call back", () => h.count(/^overlay connected$/) === 2);
+    await h.until("what it missed", () => h.got().some((m) => m.type === "user-echo" && m.text === "Missed this?"));
+    assert.ok(!h.got().some((m) => m.type === "history"));
+    assert.ok(!h.lines().some((l) => /overlay exited/.test(l)));
+});
+
+test("windows that keep going away end the session", async (t) => {
+    const h = harness(t);
+    await h.bridge.start();
+    for (let n = 1; n <= 3; n++) {
+        await h.until(`window ${n}`, () => h.count(/^overlay connected$/) === n);
+        h.bridge.send(crash);
+    }
+    await h.until("window 4", () => h.count(/^overlay connected$/) === 4);
+    h.bridge.send(crash);
+    await h.until("the end", () => h.died.length > 0);
+    assert.deepEqual(h.died, [[undefined, true]]);
+    assert.equal(h.count(/^spawning overlay/), 4);
+});
+
+test("a first window that never comes up isn't opened again", async (t) => {
+    process.env.FAKE_WINDOW_BROKEN = "1";
+    t.after(() => { delete process.env.FAKE_WINDOW_BROKEN; });
+    const h = harness(t);
+    await h.bridge.start();
+    await h.until("the end", () => h.died.length > 0);
+    assert.deepEqual(h.died, [[undefined, undefined]]);
+    assert.equal(h.count(/^spawning overlay/), 1);
+});
+
+test("a window the writer closes stays closed", async (t) => {
+    const h = harness(t);
+    await h.bridge.start();
+    await h.until("the window", () => h.count(/^overlay connected$/) === 1);
+    h.bridge.send({ type: "mascot", id: "close", pack: null });
+    await h.until("it to go", () => h.count(/^overlay exited/) === 1);
+    await new Promise((r) => setTimeout(r, 200));
+    assert.deepEqual(h.messages, [{ type: "close" }]);
+    assert.equal(h.count(/^spawning overlay/), 1);
+    assert.deepEqual(h.died, []);
+});

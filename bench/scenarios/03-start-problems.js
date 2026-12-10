@@ -1,7 +1,7 @@
 // Chapter 3: what can stand between the writer and a session.
 "use strict";
 
-const { HELLO, startSession, settingsInstead } = require("./lib");
+const { HELLO, chat, startSession, settingsInstead } = require("./lib");
 
 module.exports = {
     id: "start-problems",
@@ -216,15 +216,38 @@ module.exports = {
         },
         {
             id: "overlay-closes",
-            title: "Euterpe's window closes",
-            summary: "The overlay's window goes away during a session (it crashed, or something closed it).",
+            title: "Euterpe's window goes away",
+            summary: "The overlay's window goes away during a session (it crashed, or the computer's sleep took it down).",
             world: {},
             async run(t) {
                 await startSession(t);
+                await chat(t, "Is the intro too long?", { expression: "thinking", action: null, notes: 1, say: "A little. The second paragraph says again what the first one already did." });
+                const windows = () => (t.output().match(/\] overlay connected$/gm) || []).length;
+                const before = windows();
                 t.kill("electron", 1);
-                await t.notification({ text: /window closed/ });
+                await t.until(() => windows() > before, { what: "a new window", timeout: 30_000 });
+                await t.overlay.do("openChat");
+                await t.overlay.chat("says again what the first one");
+                await t.screen("back", "Euterpe's window comes back", "A new window opens where the old one was, with the chat as it was, and the session goes on.");
+            },
+        },
+        {
+            id: "overlay-keeps-closing",
+            title: "Euterpe's window keeps going away",
+            summary: "Each new window goes away too.",
+            world: {},
+            async run(t) {
+                await startSession(t);
+                const windows = () => (t.output().match(/\] overlay connected$/gm) || []).length;
+                for (let n = 1; n <= 3; n++) {
+                    const before = windows();
+                    t.kill("electron", 1);
+                    await t.until(() => windows() > before, { what: `new window ${n}`, timeout: 30_000 });
+                }
+                t.kill("electron", 1);
+                await t.notification({ text: /keeps closing/ });
                 await t.wait(1000);
-                await t.screen("info", "Euterpe's window closed", "The session ends with it.");
+                await t.screen("warning", "Euterpe's window keeps closing", "Three new windows in two minutes went away too: the session ends.");
             },
         },
     ],

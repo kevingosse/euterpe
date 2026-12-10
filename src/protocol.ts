@@ -92,8 +92,15 @@ export type ToOverlay =
     | { type: "proposal"; id: string; file: string; state: ProposalState }
     /** A new body: a mascot pack (see mascots.ts), or null for Clawd. The old one walks off, the new one in. */
     | { type: "mascot"; id: string; pack: object | null }
+    /** A new window for the session (the last one went away): what the old one showed, without acting it out again. */
+    | { type: "history"; rows: HistoryRow[]; notes: number; expression: Expression | null; thinking: boolean }
     /** Session over: play the exit animation, then quit. The extension kills the process if it lingers. */
     | { type: "shutdown" };
+
+/** A row of the chat log, as a new window gets it back. */
+export type HistoryRow =
+    | { kind: "user" | "euterpe" | "error"; text: string }
+    | { kind: "proposal"; id: string; file: string; state: ProposalState };
 
 /** Overlay -> extension */
 export type FromOverlay =
@@ -101,7 +108,7 @@ export type FromOverlay =
     | { type: "chat"; text: string }
     /** The writer clicked the notes badge: deliver the held notes. */
     | { type: "notes" }
-    /** The writer asked to end the session from the overlay (context menu). */
+    /** The writer asked to end the session from the overlay (its menu, or closing its window). */
     | { type: "close" }
     /** The writer clicked a button on a proposed edit in the chat. */
     | { type: "proposal"; id: string; decision: "accept" | "reject" | "show" };

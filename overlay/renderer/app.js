@@ -48,7 +48,7 @@
     const panel = $("chat-panel"), log = $("chat-log"), input = $("chat-input");
     const badge = $("notes-badge"), badgeCount = $("notes-count");
 
-    let ws = null, wsRetries = 0, leaving = false;
+    let ws = null, wsRetries = 0, wsEverOpen = false, leaving = false;
     let thinkingRow = null;
 
     // ---------- layout ----------
@@ -327,10 +327,33 @@
             case "mascot":
                 changeBody(msg);
                 break;
+            case "history":
+                replay(msg);
+                break;
             case "shutdown":
                 leave();
                 break;
         }
+    }
+
+    // A new window for the session (the last one went away): the chat as it was, the notes, the
+    // mood the last one settled into. Nothing is said or acted out again.
+    function replay(h) {
+        for (const r of h.rows || []) {
+            if (r.kind === "user" || r.kind === "euterpe") appendChat(r.kind, r.text);
+            else if (r.kind === "error") appendSystem(r.text, true);
+            else if (r.kind === "proposal") {
+                showProposal({ id: r.id, file: r.file, state: "pending" });
+                if (r.state !== "pending") showProposal(r);
+            }
+        }
+        setNotes(Math.max(0, h.notes | 0));
+        if (h.expression) {
+            let mood = h.expression;
+            for (let s = C.settleOf(mood), n = 0; s && n < 8; s = C.settleOf(mood), n++) mood = s[1];
+            director.setExpression(mood, now());   // instead of reading, as if waiting for a first answer
+        }
+        if (h.thinking) setThinking(true);
     }
 
     // A new body mid-session: the old one walks off, the new one walks in.
@@ -358,17 +381,28 @@
         appendSystem("Not connected to VS Code — the session may have ended.", true);
     }
 
+    // The line to VS Code. It can drop while VS Code is still there (the computer slept, say): call
+    // it back, more and more patiently, for as long as VS Code is there (main.js sends Euterpe off
+    // once it's gone). A page's first call says so (fresh): the extension shows a new window the
+    // session so far.
+    const WS_RETRIES = 60;   // about five minutes: a VS Code still there would have answered
     function connect() {
         if (!PORT || PORT === "0") return;
-        ws = new WebSocket(`ws://127.0.0.1:${PORT}/?token=${encodeURIComponent(TOKEN)}`);
-        ws.onopen = () => { wsRetries = 0; };
+        ws = new WebSocket(`ws://127.0.0.1:${PORT}/?token=${encodeURIComponent(TOKEN)}${wsEverOpen ? "" : "&fresh=1"}`);
+        ws.onopen = () => {
+            if (wsRetries && wsEverOpen) E.log(`back in touch with VS Code (after ${wsRetries} ${wsRetries === 1 ? "try" : "tries"})`);
+            wsRetries = 0;
+            wsEverOpen = true;
+        };
         ws.onmessage = (ev) => { try { onMessage(JSON.parse(ev.data)); } catch (err) { console.error(err); } };
         ws.onclose = () => {
             if (leaving) return;
-            if (++wsRetries > 5) { leave(); return; }
-            setTimeout(connect, 1000);
+            if (wsRetries === 0 && wsEverOpen) E.log("lost the line to VS Code: calling it back");
+            if (++wsRetries > WS_RETRIES) { E.log("VS Code doesn't answer: leaving"); leave(); return; }
+            setTimeout(connect, Math.min(5000, 1000 * wsRetries));
         };
     }
+    E.onLeave(leave);
 
     // Walk off, then quit.
     function leave() {

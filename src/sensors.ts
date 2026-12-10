@@ -1,6 +1,7 @@
 import * as path from "path";
 import * as vscode from "vscode";
 import { Attention, ATTENTION } from "./attention";
+import { IdleMarks } from "./idle";
 import { DocSnapshot, NoDocument, PerceptionReason, Position, REASON_PRIORITY, SensorState } from "./perception";
 
 // These constants, and the cadence in attention.ts, are cost/latency throttles for how often the
@@ -71,7 +72,7 @@ export class Sensors implements vscode.Disposable {
     private pauseTimer: NodeJS.Timeout | undefined;
     private typingTimer: NodeJS.Timeout | undefined;
     private switchTimer: NodeJS.Timeout | undefined;
-    private idleTimers: NodeJS.Timeout[] = [];
+    private readonly idle = new IdleMarks(IDLE_MARKS_MS, () => this.request("idle"));
     private subscriptions: vscode.Disposable[] = [];
     private running = false;
     private ownEdits = 0;
@@ -135,8 +136,7 @@ export class Sensors implements vscode.Disposable {
         clearTimeout(this.pauseTimer);
         clearTimeout(this.typingTimer);
         clearTimeout(this.switchTimer);
-        this.idleTimers.forEach(clearTimeout);
-        this.idleTimers = [];
+        this.idle.stop();
         this.subscriptions.forEach((s) => s.dispose());
         this.subscriptions = [];
         if (this.typing) {
@@ -297,8 +297,7 @@ export class Sensors implements vscode.Disposable {
 
     /** One wake-up at each idle mark; any edit or cursor move starts the count again. */
     private armIdle(): void {
-        this.idleTimers.forEach(clearTimeout);
-        this.idleTimers = IDLE_MARKS_MS.map((ms) => setTimeout(() => this.request("idle"), ms));
+        this.idle.arm();
     }
 
     /** Wake the mind now, or as soon as the minimum gap allows (keeping the most significant reason). */
