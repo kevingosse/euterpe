@@ -13,7 +13,7 @@ export interface ClaudeMindOptions extends MindOptions {
     settingsFile: string;
     memoryDir: string;
     workspaceDir: string;
-    /** --mcp-config file for the extension's own tools (propose_edit); "" = none. */
+    /** --mcp-config file for the extension's own tools (propose_edit, offer_edit, the mascot tools); "" = none. */
     mcpConfigFile: string;
     /** Claude Code's auto-compact window (Attention.compactWindow); default: the closest attention's. */
     compactWindow?: number;

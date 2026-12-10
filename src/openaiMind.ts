@@ -2,7 +2,7 @@
 // that speaks it (OpenRouter, a local Ollama or LM Studio...), with the writer's own key; and GitHub
 // Copilot's models, which copilot.ts lets speak Chat Completions. Unlike the
 // Claude mind there's no agent process: the conversation lives here, and so does the loop that runs
-// the mind's tools (agentTools.ts, and the extension's own: propose_edit, the mascot tools) until it
+// the mind's tools (agentTools.ts, and the extension's own: propose_edit, offer_edit, the mascot tools) until it
 // answers. Two dialects: OpenAI's Responses API (reasoning carried across turns, web search,
 // answers held to Euterpe's reply schema) and Chat Completions, which every provider speaks.
 

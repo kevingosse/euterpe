@@ -136,6 +136,15 @@ html, body {
 #bubble-content::-webkit-scrollbar-thumb { background: rgba(43, 34, 51, 0.35); }
 #bubble-content p + p, #bubble-content p + pre, #bubble-content pre + p { margin-top: 6px; }
 #bubble-content .ghost { visibility: hidden; }
+/* edits Euterpe offers with its words: under them, and not scrolling with them */
+#bubble-offers { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; cursor: default; }
+#bubble-content:not(.hidden) + #bubble-offers { margin-top: 8px; padding-top: 7px; border-top: 2px dotted rgba(43, 34, 51, 0.3); }
+#bubble .offer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+#bubble .offer .proposal-title { flex: 1 1 auto; font-weight: 600; }
+#bubble .offer .proposal-actions { margin-top: 0; }
+#bubble .offer.settled { color: rgba(43, 34, 51, 0.6); font-weight: 400; }
+#bubble .offer.settled .proposal-title { font-weight: 400; }
+#bubble .offer.accepted { color: #3d7a2f; }
 
 /* ---------- notes badge ---------- */
 
@@ -299,6 +308,9 @@ html, body {
 }
 .proposal-actions button[data-decision="accept"] { background: var(--accent); }
 .proposal-actions button:hover { background: var(--accent-lt); color: var(--ink); }
+/* one Euterpe offered: its caption and buttons on a line, if they fit */
+.msg.proposal.offer { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 12px; }
+.msg.proposal.offer .proposal-actions { margin-top: 0; }
 .msg.proposal.settled { background: transparent; --frame: var(--ink-3); color: var(--muted); }
 .msg.proposal.accepted { color: #b9dcae; }
 

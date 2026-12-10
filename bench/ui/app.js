@@ -325,10 +325,13 @@ async function pageAct(fw, where, menus, action, ...args) {
             return true;
         }
         case "proposal": {
-            const rows = fw.document.querySelectorAll(".msg.proposal:not(.settled)");
+            // a button of the latest undecided edit in the chat (in the bubble: "bubble"), or of the one whose caption has `match`
+            const [decision, match, inBubble] = args;
+            const rows = [...fw.document.querySelectorAll(inBubble === "bubble" ? "#bubble .offer:not(.settled)" : ".msg.proposal:not(.settled)")]
+                .filter((r) => !match || r.querySelector(".proposal-title").textContent.includes(match));
             const row = rows[rows.length - 1];
-            if (!row) { throw new Error("no open edit in the chat"); }
-            row.querySelector(`button[data-decision="${args[0]}"]`).click();
+            if (!row) { throw new Error(`no undecided edit${match ? ` "${match}"` : ""} in the ${inBubble === "bubble" ? "bubble" : "chat"}`); }
+            row.querySelector(`button[data-decision="${decision}"]`).click();
             return true;
         }
         case "click-link": {

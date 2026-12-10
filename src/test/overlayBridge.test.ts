@@ -78,7 +78,14 @@ test("a window that goes away is opened again, showing the session so far, in th
     await h.until("the window", () => h.count(/^overlay connected$/) === 1);
     h.bridge.send({ type: "mind", expression: "happy", action: "wave", say: "Hello there.", notes: 0 });
     h.bridge.send({ type: "user-echo", text: "Is the intro too long?" });
-    h.bridge.send({ type: "mind", expression: "laugh", action: null, say: "A little.", notes: 2 });
+    h.bridge.send({
+        type: "mind", expression: "laugh", action: null, say: "A little. And a typo.", notes: 2,
+        offers: [{ id: "o1", file: "draft.md", label: "Fix the typo" }, { id: "o2", file: "notes.md", label: "Add the links" }],
+    });
+    // (the writer looks at the first in a diff, closes it, then applies it)
+    h.bridge.send({ type: "proposal", id: "o1", file: "draft.md", state: "pending", label: "Fix the typo" });
+    h.bridge.send({ type: "proposal", id: "o1", file: "draft.md", state: "offered", label: "Fix the typo" });
+    h.bridge.send({ type: "proposal", id: "o1", file: "draft.md", state: "accepted", label: "Fix the typo" });
     h.bridge.send({ type: "proposal", id: "p1", file: "draft.md", state: "pending" });
     h.bridge.send({ type: "proposal", id: "p1", file: "draft.md", state: "accepted" });
     h.bridge.send({ type: "proposal", id: "p2", file: "draft.md", state: "pending" });
@@ -102,7 +109,9 @@ test("a window that goes away is opened again, showing the session so far, in th
         rows: [
             { kind: "euterpe", text: "Hello there." },
             { kind: "user", text: "Is the intro too long?" },
-            { kind: "euterpe", text: "A little." },
+            { kind: "euterpe", text: "A little. And a typo." },
+            { kind: "proposal", id: "o1", file: "draft.md", state: "accepted", label: "Fix the typo" },
+            { kind: "proposal", id: "o2", file: "notes.md", state: "offered", label: "Add the links" },
             { kind: "proposal", id: "p1", file: "draft.md", state: "accepted" },
             { kind: "proposal", id: "p2", file: "draft.md", state: "pending" },
             { kind: "error", text: "Euterpe lost the thread." },

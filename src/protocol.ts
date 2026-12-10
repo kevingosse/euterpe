@@ -2,8 +2,19 @@
 // The overlay (plain JS) mirrors EXPRESSIONS/ACTIONS in overlay/renderer/clawd/acting.js;
 // keep the two lists in sync.
 
-/** Where an edit Euterpe proposed stands (see proposals.ts). */
-export type ProposalState = "pending" | "accepted" | "rejected" | "dismissed" | "stale" | "superseded" | "withdrawn";
+/**
+ * Where an edit Euterpe proposed stands (see proposals.ts): in a diff ("pending"), or, an edit it
+ * offered unasked, waiting in the chat ("offered"); then how it ended.
+ */
+export type ProposalState = "offered" | "pending" | "accepted" | "rejected" | "dismissed" | "stale" | "superseded" | "withdrawn";
+
+/** An edit Euterpe offered unasked (offer_edit): shown under its words, for the writer to apply. */
+export interface Offer {
+    id: string;
+    file: string;
+    /** What it does, in a few words: its caption in the chat. */
+    label: string;
+}
 
 /** What Euterpe replies with, every turn. */
 export interface MindResponse {
@@ -78,8 +89,8 @@ export function isAction(x: unknown): x is Action {
 
 /** Extension -> overlay */
 export type ToOverlay =
-    /** A mind turn completed. */
-    | { type: "mind"; expression: Expression; say: string | null; notes: number; action: Action | null }
+    /** A mind turn completed; with the edits it offered, if it did. */
+    | { type: "mind"; expression: Expression; say: string | null; notes: number; action: Action | null; offers?: Offer[] }
     /** A chat turn is in flight ("thinking") or done ("idle"). Perception turns never show thinking. */
     | { type: "status"; state: "thinking" | "idle" }
     /** Echo of what the writer said (overlay chat, "Talk to Euterpe" box, debug console), for the chat log. */
@@ -88,8 +99,11 @@ export type ToOverlay =
     | { type: "activity"; typing: boolean }
     /** The mind failed a turn or restarted; shown in the chat log, avatar looks dizzy. */
     | { type: "error"; text: string }
-    /** An edit Euterpe proposed opened for review (pending) or ended; the chat shows it with Accept/Reject. */
-    | { type: "proposal"; id: string; file: string; state: ProposalState }
+    /**
+     * An edit Euterpe proposed opened for review (pending) or ended; the chat shows it with Accept/Reject.
+     * An offer's (`label`): its diff opened (pending) or closed (offered again), or it ended.
+     */
+    | { type: "proposal"; id: string; file: string; state: ProposalState; label?: string }
     /** A new body: a mascot pack (see mascots.ts), or null for Clawd. The old one walks off, the new one in. */
     | { type: "mascot"; id: string; pack: object | null }
     /**
@@ -111,7 +125,7 @@ export interface HostState {
 /** A row of the chat log, as a new window gets it back. */
 export type HistoryRow =
     | { kind: "user" | "euterpe" | "error"; text: string }
-    | { kind: "proposal"; id: string; file: string; state: ProposalState };
+    | { kind: "proposal"; id: string; file: string; state: ProposalState; label?: string };
 
 /** Overlay -> extension */
 export type FromOverlay =
@@ -121,7 +135,7 @@ export type FromOverlay =
     | { type: "notes" }
     /** The writer asked to end the session from the overlay (its menu, or closing its window). */
     | { type: "close" }
-    /** The writer clicked a button on a proposed edit in the chat. */
+    /** The writer clicked a button on a proposed or offered edit, in the chat or the bubble ("accept": an offer's Apply). */
     | { type: "proposal"; id: string; decision: "accept" | "reject" | "show" }
     /** The writer asked for Euterpe in VS Code's panel (her window's menu). */
     | { type: "panel" }

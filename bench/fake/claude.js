@@ -85,7 +85,7 @@ setTimeout(async () => {
     } catch { /* no tools to show */ }
 }, 300);
 
-const mcpTools = (mcp?.mcpServers ? Object.keys(mcp.mcpServers) : []).flatMap((s) => ["propose_edit", "preview_mascot", "offer_mascot"].map((t) => `mcp__${s}__${t}`));
+const mcpTools = (mcp?.mcpServers ? Object.keys(mcp.mcpServers) : []).flatMap((s) => ["propose_edit", "offer_edit", "preview_mascot", "offer_mascot"].map((t) => `mcp__${s}__${t}`));
 emit({
     type: "system", subtype: "init", cwd: process.cwd(), session_id: sessionId, tools: [...tools, ...mcpTools],
     mcp_servers: (mcp?.mcpServers ? Object.keys(mcp.mcpServers) : []).map((name) => ({ name, status: note.mcpStatus || "connected" })),

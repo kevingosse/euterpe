@@ -33,12 +33,12 @@ const API_COMPACT_WINDOW = 240_000;
 const COPILOT_WINDOW_SHARE = 0.7;
 const NOTES_REQUEST = "[The writer clicked your notes badge — they'd like the notes you're holding.]";
 
-/** What the mind hears about its proposed edits, in the next perception. */
-const DECISIONS: Record<Decision, (file: string) => string> = {
-    accepted: (f) => `the writer accepted your edit to ${f}.`,
-    rejected: (f) => `the writer rejected your edit to ${f}.`,
+/** What the mind hears about its proposed edits, and the ones it offered (`offer`: its label), in the next perception. */
+const DECISIONS: Record<Decision, (file: string, offer: string | null) => string> = {
+    accepted: (f, o) => (o ? `the writer applied your offer to ${f} ("${o}").` : `the writer accepted your edit to ${f}.`),
+    rejected: (f, o) => (o ? `the writer looked at your offer to ${f} ("${o}") in a diff, and rejected it.` : `the writer rejected your edit to ${f}.`),
     dismissed: (f) => `the writer closed your proposed edit to ${f} without accepting it.`,
-    stale: (f) => `the writer tried to accept your edit to ${f}, but the text it was meant for had changed since, so nothing was applied.`,
+    stale: (f, o) => `the writer tried to ${o ? `apply your offer to ${f} ("${o}")` : `accept your edit to ${f}`}, but the text it was meant for had changed since, so nothing was applied.`,
 };
 
 export type SessionEvent =
@@ -207,22 +207,23 @@ export class WritingSession implements vscode.Disposable {
         this.sensors = sensors;
 
         // Edits the writer asked for: proposed by the mind through its tool server,
-        // reviewed in a diff, applied only on Accept.
+        // reviewed in a diff, applied only on Accept. And the ones it offers unasked,
+        // under its words in the chat: applied only on Apply.
         const proposals = new EditProposals({
             log,
             resolve: (file) => this.resolveFile(file, workspaceDir),
             displayName,
             apply: (edit) => sensors.ownEdit(() => vscode.workspace.applyEdit(edit)),
-            onState: (id, file, state) => this.show({ type: "proposal", id, file, state }),
-            onDecided: (file, decision) => {
-                this.events.push(DECISIONS[decision](file));
+            onState: (id, file, state, label) => this.show({ type: "proposal", id, file, state, ...(label === null ? {} : { label }) }),
+            onDecided: (file, decision, label) => {
+                this.events.push(DECISIONS[decision](file, label));
                 sensors.wake("edit_review");
             },
         });
         this.proposals = proposals;
         // The extension's own tools: over MCP for Claude Code, called in place by a mind on an API.
         const ownTools: McpTool[] = [
-            proposals.tool(),
+            ...proposals.tools(),
             ...mascotTools({
                 electronPath: this.runtime.electronPath, overlayDir, home, tmpDir: this.tmpDir,
                 offer: (m) => void this.offerMascot(m),
@@ -305,12 +306,15 @@ export class WritingSession implements vscode.Disposable {
         this.mind = mind;
 
         mind.on("response", (r: MindResponse, turn: "chat" | "perception") => {
-            this.show({ type: "mind", expression: r.expression, say: r.say, notes: r.notes, action: r.action });
+            // (the edits it offered this turn go with its words)
+            const offers = proposals.takeOffers();
+            this.show({ type: "mind", expression: r.expression, say: r.say, notes: r.notes, action: r.action, ...(offers.length ? { offers } : {}) });
             this.show({ type: "status", state: "idle" });
             this.hooks.onEvent?.({ kind: "response", response: r, turn });
         });
         mind.on("thinking", () => this.show({ type: "status", state: "thinking" }));
         mind.on("turn-error", (text: string, turn: "chat" | "perception") => {
+            proposals.dropOffers();
             this.show({ type: "status", state: "idle" });
             // A failed silent perception isn't worth bothering the writer about
             // unless it says something they need to know (e.g. a usage limit).

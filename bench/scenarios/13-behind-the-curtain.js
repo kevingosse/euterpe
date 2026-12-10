@@ -51,7 +51,7 @@ module.exports = {
                 show(t, "The instructions, as a session on an API writes them", t.mind.instructions, "mind/system-prompt.md", "doc");
                 await t.screen("assembled", "The instructions, on an API", "On a local server: no web search, so Euterpe fetches pages; its file tools are write_file and edit_file.");
                 show(t, "The tools Euterpe's mind gets, on an API", toolsDoc(t.mind.tools), "src/agentTools.ts", "doc");
-                await t.screen("tools", "Its tools, on an API", "Written for Euterpe (src/agentTools.ts): a shell, files, the web; then the extension's own (propose_edit, the mascot tools).");
+                await t.screen("tools", "Its tools, on an API", "Written for Euterpe (src/agentTools.ts): a shell, files, the web; then the extension's own (propose_edit, offer_edit, the mascot tools).");
             },
         },
         {
@@ -63,7 +63,7 @@ module.exports = {
                 await startSession(t);
                 await t.until(() => t.mind.tools.length, { what: "the tools' list" });
                 show(t, "The extension's tools, as Claude Code lists them", toolsDoc(t.mind.tools, t.mind.builtinTools), "src/proposals.ts", "doc");
-                await t.screen("tools", "propose_edit, preview_mascot, offer_mascot", "Their descriptions are instructions to the mind: when to use them, and how.");
+                await t.screen("tools", "propose_edit, offer_edit, preview_mascot, offer_mascot", "Their descriptions are instructions to the mind: when to use them, and how.");
             },
         },
         {

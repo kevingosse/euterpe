@@ -4,7 +4,7 @@ An AI pair-writing companion for VS Code. Not a ghostwriter — a presence that 
 
 ![Clawd, Euterpe's body, acting](docs/clawd.gif)
 
-Writing alone is quiet. Euterpe is a small pixel creature in the corner of your screen, with a mind behind it. It reads along as you write, and keeps its remarks for when they're welcome. It answers when you talk to it, and it gets to know you from one session to the next. Your words stay yours: Euterpe asks questions and makes observations. It rewrites only when you ask, and it changes your file only through a diff you accept.
+Writing alone is quiet. Euterpe is a small pixel creature in the corner of your screen, with a mind behind it. It reads along as you write, and keeps its remarks for when they're welcome. It answers when you talk to it, and it gets to know you from one session to the next. Your words stay yours: Euterpe asks questions and makes observations. It rewrites only when you ask, and nothing changes in your file until you click.
 
 ![The overlay: a speech bubble, and the chat](docs/overlay.png)
 
@@ -32,7 +32,7 @@ Euterpe walks onto your screen, reads its memory and the document you're on (Mar
   - Drag any of the chat's edges or corners to make it bigger.
 - **Ask Euterpe to change the file** ("fix that typo", "rewrite this paragraph in the doc"), and the change opens as a diff in place of your text.
   - **✓ Accept** in the diff's title bar applies it, and one undo takes it back. **Reject**, or closing the diff, throws it away.
-  - Asking for a suggestion gets a suggestion, not an edit: Euterpe never changes your text unasked, and nothing lands without your click.
+- **Fixes Euterpe offers**: a typo it points out, the links it found, the sentence you asked it for come with **Apply** under its words (one undo takes it back), and **Diff** to see the change first. Leave it, and nothing changes.
 - **Notes badge**: the yellow badge by Euterpe's head counts the notes it's holding back (a typo, a repeated word). Click it to hear them.
 - **In VS Code's window**: drag Euterpe anywhere in it. It moves with the window, and other windows cover it as they cover VS Code (with `euterpe.stayInWindow` off, it stays on top, anywhere on your screens). Right-click it for a menu. It never takes your keyboard, except while the chat is open.
 - **Or in a panel**: **Move to a Panel** (Euterpe's right-click menu, the session menu, or `euterpe.panel`) puts Euterpe in a panel of VS Code's, the secondary side bar by default, like any view. The session goes on. Drag Euterpe anywhere in the panel; it shrinks to fit a small one, and makes room for the chat. The panel's title bar has the way out; Euterpe stays where it stands.

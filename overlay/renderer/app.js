@@ -52,7 +52,7 @@
     if (!DEMO && !ARRIVING) director.setExpression("reading", now() + C.ENTER + 0.3, { hold: true });
 
     const $ = (id) => document.getElementById(id);
-    const bubble = $("bubble"), bubbleContent = $("bubble-content"), tail = $("bubble-tail");
+    const bubble = $("bubble"), bubbleContent = $("bubble-content"), bubbleOffers = $("bubble-offers"), tail = $("bubble-tail");
     const panel = $("chat-panel"), log = $("chat-log"), input = $("chat-input");
     const badge = $("notes-badge"), badgeCount = $("notes-count");
 
@@ -175,7 +175,7 @@
             bubble.style.top = "";
             room = window.innerHeight - bottom - 24 - 4 * px;
         }
-        if (!PANEL) bubbleContent.style.maxHeight = `${Math.max(80, Math.min(340, room))}px`;
+        if (!PANEL) bubbleContent.style.maxHeight = `${Math.max(80, Math.min(340, room - offersHeight()))}px`;
         const w = bubble.offsetWidth;
         const right = Math.min(window.innerWidth - 10 - px, a.x + 70);
         const left = Math.max(8 + px, right - w);
@@ -187,8 +187,10 @@
     function sizeBubble(px) {
         bubble.style.maxWidth = `${Math.min(300, window.innerWidth - 20 - 2 * px)}px`;
         // (at most two thirds of the panel: long answers scroll)
-        bubbleContent.style.maxHeight = `${Math.max(40, Math.min(340, window.innerHeight * 0.67 - 24 - 4 * px))}px`;
+        bubbleContent.style.maxHeight = `${Math.max(40, Math.min(340, window.innerHeight * 0.67 - 24 - 4 * px - offersHeight()))}px`;
     }
+    // The edits offered under the bubble's words (they don't scroll with them).
+    const offersHeight = () => (bubbleOffers.classList.contains("hidden") ? 0 : bubbleOffers.offsetHeight);
     function placeBubbleInPanel(a, px) {
         const h0 = window.innerHeight, pad = 4;
         sizeBubble(px);
@@ -225,11 +227,14 @@
     }
     // The bubble writes itself out while Clawd's mouth moves. The untyped rest is kept as
     // invisible text, so the bubble has its final size from the first frame.
-    function showBubble(text) {
+    function showBubble(text, offers = []) {
         clearTimeout(hideTimer);
         stopTyping();
         bubble.classList.remove("hidden", "leaving");
         bubbleContent.innerHTML = MD.render(text);
+        bubbleContent.classList.toggle("hidden", !text);
+        bubbleOffers.replaceChildren(...offers.map((o) => proposalView(o.id, true)));
+        bubbleOffers.classList.toggle("hidden", !offers.length);
         MD.wire(bubbleContent, MDX);
         bubbleContent.scrollTop = 0;
         bubbleText = text;
@@ -279,7 +284,7 @@
         setTimeout(() => { if (bubble.classList.contains("leaving")) gone(); }, 220);
     }
     bubble.addEventListener("click", (e) => {
-        if (e.target.closest("a, .copy-btn") || window.getSelection().toString()) return;
+        if (e.target.closest("a, .copy-btn, #bubble-offers") || window.getSelection().toString()) return;
         typer ? stopTyping() : hideBubble();
     });
     bubble.addEventListener("mouseenter", () => clearTimeout(hideTimer));
@@ -291,10 +296,14 @@
         hideTimer = setTimeout(() => hideBubble(), Math.max(5, typingLeft + 5) * 1000);
     });
 
-    function say(text) {
-        appendChat("euterpe", text);
-        director.talk(now(), talkDuration(text));
-        if (!chatOpen()) showBubble(text);
+    // What Euterpe says, and the edits it offers with it (Apply, or see the diff first).
+    function say(text, offers = []) {
+        if (text) {
+            appendChat("euterpe", text);
+            director.talk(now(), talkDuration(text));
+        }
+        for (const o of offers) showProposal({ ...o, state: "offered" });
+        if (!chatOpen()) showBubble(text, offers);
     }
 
     // ---------- chat log ----------
@@ -319,38 +328,64 @@
         appendRow(div);
     }
 
-    // An edit Euterpe proposed: the diff is in VS Code; the chat keeps a row with the same
-    // Accept / Reject, and a button to bring the diff back. The row stays as a record once decided.
-    const proposalRows = new Map();
+    // An edit Euterpe proposed when asked: the diff is in VS Code; the chat keeps a row with the
+    // same Accept / Reject, and a button to bring the diff back. One it offered unasked waits under
+    // its words, in the chat and the bubble: Apply, or Diff to see it first (Reject is the diff's).
+    // A row stays as a record once decided.
+    const proposals = new Map();   // id -> { file, label (an offer's), state }
     const PROPOSAL_ENDINGS = {
         accepted: "accepted", rejected: "rejected", dismissed: "closed without a decision",
         stale: "not applied: the text had changed", superseded: "replaced by a newer one", withdrawn: "withdrawn",
     };
-    function showProposal(msg) {
-        const row = proposalRows.get(msg.id);
-        if (!row) {
-            if (msg.state !== "pending") return;
-            const div = document.createElement("div");
-            div.className = "msg proposal pixel-frame";
-            div.innerHTML = '<div class="proposal-title"></div><div class="proposal-actions">' +
-                '<button data-decision="accept">Accept</button><button data-decision="reject">Reject</button><button data-decision="show">Diff</button></div>';
-            div.querySelector(".proposal-title").textContent = `✎ An edit to ${msg.file}, open in VS Code`;
-            div.querySelectorAll("button").forEach((b) => b.addEventListener("click", (e) => {
+    const OFFER_ENDINGS = { accepted: "applied", rejected: "rejected", stale: "the text has changed since", withdrawn: "withdrawn" };
+    const undecided = (state) => state === "pending" || state === "offered";
+    function proposalView(id, inBubble) {
+        const p = proposals.get(id);
+        const div = document.createElement("div");
+        div.className = inBubble ? "offer" : `msg proposal${p.label ? " offer" : ""} pixel-frame`;
+        div.dataset.proposal = id;
+        div.innerHTML = '<div class="proposal-title"></div><div class="proposal-actions"></div>';
+        const buttons = p.label ? [["accept", "Apply"], ["show", "Diff"]] : [["accept", "Accept"], ["reject", "Reject"], ["show", "Diff"]];
+        for (const [decision, text] of buttons) {
+            const b = document.createElement("button");
+            b.dataset.decision = decision;
+            b.textContent = text;
+            b.addEventListener("click", (e) => {
                 e.stopPropagation();
-                const decision = b.dataset.decision;
-                if (!send({ type: "proposal", id: msg.id, decision }) && DEMO && decision !== "show") {
-                    showProposal({ id: msg.id, file: msg.file, state: decision === "accept" ? "accepted" : "rejected" });
+                if (!send({ type: "proposal", id, decision }) && DEMO && decision !== "show") {
+                    showProposal({ id, file: p.file, state: decision === "accept" ? "accepted" : "rejected" });
                 }
-            }));
-            proposalRows.set(msg.id, div);
-            appendRow(div);
+            });
+            div.lastChild.appendChild(b);
+        }
+        if (p.label) div.title = p.file;
+        paintProposal(div, p);
+        return div;
+    }
+    function paintProposal(div, p) {
+        const title = div.querySelector(".proposal-title");
+        if (undecided(p.state)) {
+            title.textContent = p.label ? `✎ ${p.label}` : `✎ An edit to ${p.file}, open in VS Code`;
             return;
         }
-        if (msg.state === "pending") return;
-        proposalRows.delete(msg.id);
-        row.classList.add("settled", msg.state);
-        row.querySelector(".proposal-title").textContent = `✎ The edit to ${msg.file}: ${PROPOSAL_ENDINGS[msg.state] || msg.state}`;
-        row.querySelector(".proposal-actions").remove();
+        const ending = (p.label ? OFFER_ENDINGS : PROPOSAL_ENDINGS)[p.state] || p.state;
+        title.textContent = p.label ? `✎ ${p.label}: ${ending}` : `✎ The edit to ${p.file}: ${ending}`;
+        div.classList.add("settled", p.state);
+        div.querySelector(".proposal-actions")?.remove();
+    }
+    function showProposal(msg) {
+        const p = proposals.get(msg.id);
+        if (!p) {
+            if (!undecided(msg.state)) return;
+            proposals.set(msg.id, { file: msg.file, label: msg.label || null, state: msg.state });
+            appendRow(proposalView(msg.id, false));
+            return;
+        }
+        // (an offer's diff opening and closing changes nothing here)
+        if (!undecided(p.state) || undecided(msg.state)) return;
+        p.state = msg.state;
+        document.querySelectorAll(`[data-proposal="${msg.id}"]`).forEach((v) => paintProposal(v, p));
+        if (PANEL && !bubble.classList.contains("hidden")) layout();   // (the bubble's offer may be shorter)
     }
     // While a chat turn is in flight Clawd looks thoughtful; if it ends without an answer
     // (a failed turn), the mood from before comes back.
@@ -422,7 +457,7 @@
                 director.setExpression(msg.expression || "neutral", t, { fresh: !!(msg.say || msg.action) });
                 if (msg.action) director.play(msg.action, t);
                 setNotes(Math.max(0, msg.notes | 0));
-                if (msg.say) say(msg.say);
+                if (msg.say || (msg.offers && msg.offers.length)) say(msg.say || "", msg.offers || []);
                 break;
             case "status":
                 setThinking(msg.state === "thinking");
@@ -470,8 +505,8 @@
             if (r.kind === "user" || r.kind === "euterpe") appendChat(r.kind, r.text);
             else if (r.kind === "error") appendSystem(r.text, true);
             else if (r.kind === "proposal") {
-                showProposal({ id: r.id, file: r.file, state: "pending" });
-                if (r.state !== "pending") showProposal(r);
+                showProposal({ id: r.id, file: r.file, label: r.label, state: r.label ? "offered" : "pending" });
+                if (!undecided(r.state)) showProposal(r);
             }
         }
         setNotes(Math.max(0, h.notes | 0));

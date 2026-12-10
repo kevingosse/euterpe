@@ -49,6 +49,23 @@ module.exports = {
             },
         },
         {
+            id: "panel-offer",
+            title: "A fix offered, in the panel",
+            summary: "Euterpe points out a slip and offers the fix with its words, in the panel's bubble.",
+            world: IN_PANEL,
+            async run(t) {
+                await startSession(t, { panel: true });
+                t.mind.reply({
+                    tools: [{ name: "offer_edit", args: { label: "Drop the second “was”", edits: [{ old_text: "It was was the warm-up.", new_text: "It was the warm-up." }] } }],
+                    expression: "curious", say: "Small one: *was was*.", notes: 0, action: "peek",
+                }, { when: "pause" });
+                await t.type(" It was was the warm-up.", { at: "end" });
+                await t.panel.do("wait-chat", "Small one");
+                await t.panel.do("wait-bubble");
+                await t.screen("offer", "A fix, in the panel's bubble", "As in Euterpe's window: Apply, or Diff to see it first.");
+            },
+        },
+        {
             id: "panel-small",
             title: "A small panel",
             summary: "Where the panel is too small for Euterpe at its size, it's smaller.",

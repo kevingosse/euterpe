@@ -50,6 +50,7 @@ export class Scene {
                 this.expression = msg.expression;
                 this.notes = msg.notes;
                 if (msg.say) { this.add({ kind: "euterpe", text: msg.say }); }
+                for (const o of msg.offers ?? []) { this.add({ kind: "proposal", id: o.id, file: o.file, state: "offered", label: o.label }); }
                 break;
             case "status":
                 this.thinking = msg.state === "thinking";
