@@ -65,9 +65,9 @@ app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
 
 // The canvas is 80×64 art pixels; the chat panel and speech bubble live above it. The default
 // height is clamped to the screen once it's known (small laptop screens), see fitHeight().
-// The writer can give the chat more room by dragging its top or left edge: the window grows
-// up and to the left, so its bottom-right corner — where Clawd stands — never moves. The
-// default size is also the smallest.
+// The writer can give the chat more room by dragging any of its edges or corners: the side held
+// follows the pointer and the opposite one stays put. Clawd stands at the window's bottom-right
+// corner, so the bottom and right edges carry Clawd along. The default size is also the smallest.
 const DEFAULT_W = Math.max(400, 80 * scale + 40);
 let DEFAULT_H = 64 * scale + 350;
 function fitHeight() {
@@ -444,27 +444,35 @@ ipcMain.on("drag-start", () => {
 });
 ipcMain.on("drag-end", endDrag);
 
-// Resizing the chat, the same way: while the renderer holds an edge ("n", "w" or "nw"), the
-// window's top and/or left side follow the cursor, within the screen Clawd is on.
+// Resizing the chat, the same way: while the renderer holds an edge ("n", "s", "e", "w") or a
+// corner ("nw", "ne", "sw", "se"), that side of the window follows the cursor. The top and left
+// stop at the edges of the screen the window is on; the bottom and right, at those of Clawd's
+// screen, so Clawd isn't pushed off it. A window already past those limits isn't made smaller.
+const EDGES = ["n", "s", "e", "w", "nw", "ne", "sw", "se"];
 let resize = null;
 function endResize() {
     if (!resize) return;
     clearInterval(resize.timer);
     resize = null;
     saveState();
+    sendGaze();
 }
 ipcMain.on("resize-start", (_ev, edge) => {
-    if (!alive() || drag || resize || !["n", "w", "nw"].includes(edge)) return;
+    if (!alive() || drag || resize || !EDGES.includes(edge)) return;
     const b = win.getBounds(), c = screen.getCursorScreenPoint();
-    const right = b.x + size.width, bottom = b.y + size.height, start = { ...size };
-    const d = screen.getDisplayMatching(b).workArea;
+    const left = b.x, top = b.y, right = b.x + size.width, bottom = b.y + size.height, start = { ...size };
+    const d = screen.getDisplayMatching(b).workArea, home = clawdDisplay().workArea;
+    const maxW = edge.includes("w") ? right - d.x : edge.includes("e") ? home.x + home.width - left : start.width;
+    const maxH = edge.includes("n") ? bottom - d.y : edge.includes("s") ? home.y + home.height - top : start.height;
+    const sign = (side, neg) => (edge.includes(side) ? 1 : edge.includes(neg) ? -1 : 0);
     resize = { timer: null };
     resize.timer = setInterval(() => {
         if (!alive() || !resize) { endResize(); return; }
         const p = screen.getCursorScreenPoint();
-        const width = edge.includes("w") ? clamp(start.width - (p.x - c.x), DEFAULT_W, Math.max(DEFAULT_W, right - d.x)) : start.width;
-        const height = edge.includes("n") ? clamp(start.height - (p.y - c.y), DEFAULT_H, Math.max(DEFAULT_H, bottom - d.y)) : start.height;
-        if (width !== size.width || height !== size.height) place({ x: right - width, y: bottom - height, width, height });
+        const width = clamp(start.width + sign("e", "w") * (p.x - c.x), DEFAULT_W, Math.max(DEFAULT_W, start.width, maxW));
+        const height = clamp(start.height + sign("s", "n") * (p.y - c.y), DEFAULT_H, Math.max(DEFAULT_H, start.height, maxH));
+        if (width === size.width && height === size.height) return;
+        place({ x: edge.includes("w") ? right - width : left, y: edge.includes("n") ? bottom - height : top, width, height });
     }, 16);
 });
 ipcMain.on("resize-end", endResize);

@@ -550,8 +550,8 @@
     E.onDragMove((v) => director.dragMove(now(), v.vx, v.vy));
     E.onGaze((dir) => { director.gazeDir = dir; });
 
-    // The chat's top and left edges resize it: main.js grows the window up and to the left
-    // while an edge is held, so Clawd stays put (see resize-start there).
+    // The chat's edges and corners resize it: main.js moves the side of the window held while
+    // it's held (see resize-start there).
     function endResize() {
         if (!resizing) return;
         resizing = false;

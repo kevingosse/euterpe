@@ -53,7 +53,7 @@ module.exports = {
             async run(t) {
                 await startSession(t);
                 await t.overlay.do("openChat");
-                await t.screen("open", "The chat, open", "Its title, hints and buttons; the chat's log keeps what Euterpe said in its bubble. Its top and left edges resize it.");
+                await t.screen("open", "The chat, open", "Its title, hints and buttons; the chat's log keeps what Euterpe said in its bubble. Its edges and corners resize it; the top-left and bottom-right corners show a grip.");
                 const turn = t.mind.turn({ kind: "chat" });
                 await t.overlay.do("type", "Give me three ways to open the post.");
                 const tt = await turn;

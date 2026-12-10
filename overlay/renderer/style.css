@@ -170,17 +170,24 @@ html, body {
     cursor: grab;
 }
 
-/* The chat grows up and to the left (Clawd's corner stays put): grab its top or left edge,
-   or the grip in the top-left corner. The strips straddle the frame, so they're easy to hit. */
-.resize-edge { position: absolute; z-index: 2; }
-.resize-edge[data-edge="n"] { top: calc(-1 * var(--px)); left: 14px; right: 0; height: 6px; cursor: ns-resize; }
-.resize-edge[data-edge="w"] { left: calc(-1 * var(--px)); top: 14px; bottom: 0; width: 6px; cursor: ew-resize; }
-.resize-edge[data-edge="nw"] { top: calc(-1 * var(--px)); left: calc(-1 * var(--px)); width: 16px; height: 16px; cursor: nwse-resize; }
-.resize-edge[data-edge="nw"]::after {
+/* Every edge and corner resizes the chat (main.js moves the side held; the bottom and right
+   carry Clawd along). The strips cover the frame and a little of the margin outside it, not
+   the chat itself (the log's scrollbar runs along the right edge); the top-left and
+   bottom-right corners show a grip. */
+.resize-edge { position: absolute; z-index: 2; --out: calc(-1 * var(--px) - 4px); --thick: calc(var(--px) + 4px); }
+.resize-edge[data-edge="n"] { top: var(--out); left: 9px; right: 9px; height: var(--thick); cursor: ns-resize; }
+.resize-edge[data-edge="s"] { bottom: var(--out); left: 9px; right: 9px; height: var(--thick); cursor: ns-resize; }
+.resize-edge[data-edge="w"] { left: var(--out); top: 9px; bottom: 9px; width: var(--thick); cursor: ew-resize; }
+.resize-edge[data-edge="e"] { right: var(--out); top: 9px; bottom: 9px; width: var(--thick); cursor: ew-resize; }
+.resize-edge[data-edge="nw"] { top: var(--out); left: var(--out); width: calc(var(--px) + 13px); height: calc(var(--px) + 13px); cursor: nwse-resize; }
+.resize-edge[data-edge="se"] { bottom: var(--out); right: var(--out); width: calc(var(--px) + 13px); height: calc(var(--px) + 13px); cursor: nwse-resize; }
+.resize-edge[data-edge="ne"] { top: var(--out); right: var(--out); width: calc(var(--px) + 13px); height: calc(var(--px) + 13px); cursor: nesw-resize; }
+.resize-edge[data-edge="sw"] { bottom: var(--out); left: var(--out); width: calc(var(--px) + 13px); height: calc(var(--px) + 13px); cursor: nesw-resize; }
+.resize-edge.grip::after {
     content: "";
     position: absolute;
-    left: calc(var(--px) + 3px);
-    top: calc(var(--px) + 3px);
+    left: calc(var(--px) + 7px);
+    top: calc(var(--px) + 7px);
     width: 6px;
     height: 6px;
     background:
@@ -189,7 +196,8 @@ html, body {
         linear-gradient(var(--cream), var(--cream)) 0 4px / 2px 2px no-repeat;
     opacity: 0.45;
 }
-.resize-edge[data-edge="nw"]:hover::after { opacity: 0.95; }
+.resize-edge[data-edge="se"]::after { left: auto; top: auto; right: calc(var(--px) + 7px); bottom: calc(var(--px) + 7px); transform: rotate(180deg); }
+.resize-edge.grip:hover::after { opacity: 0.95; }
 #chat-title { font-weight: 700; font-size: 13px; letter-spacing: 0.6px; color: var(--cream); }
 #chat-hint { flex: 1; font-size: 11px; color: rgba(255, 245, 226, 0.65); }
 #chat-close, #chat-default-size {

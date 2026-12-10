@@ -29,7 +29,7 @@ Euterpe walks onto your screen, reads its memory and the document you're on (Mar
 - **Click Euterpe's body** for the chat, for a longer back-and-forth.
   - `Esc` closes it and hands the keyboard back to the editor.
   - Suggestions come in code blocks with a **copy** button.
-  - Drag the chat's top or left edge to make it bigger.
+  - Drag any of the chat's edges or corners to make it bigger.
 - **Ask Euterpe to change the file** ("fix that typo", "rewrite this paragraph in the doc"), and the change opens as a diff in place of your text.
   - **✓ Accept** in the diff's title bar applies it, and one undo takes it back. **Reject**, or closing the diff, throws it away.
   - Asking for a suggestion gets a suggestion, not an edit: Euterpe never changes your text unasked, and nothing lands without your click.
