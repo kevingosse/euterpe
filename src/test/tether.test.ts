@@ -121,3 +121,23 @@ test("only a whole anchor is taken from the saved state", () => {
         assert.equal(T.isAnchor(bad), false, JSON.stringify(bad));
     }
 });
+
+test("out of VS Code's panel, Clawd's feet go where they were on the screen, VS Code's zoom included", () => {
+    // (as VS Code 1.150 reported it, zoomed in once, on a screen at 200%: the pointer at (125, 235)
+    // in the page was at (1475, 553) on the screen, and the page's devicePixelRatio was 2.4)
+    const seen = { sx: 1475, sy: 553, dx: 150 - 125, dy: 400 - 235, dpr: 2.4000000953674316 };
+    const zoomed = T.arrivalFeet(seen, 2);
+    assert.ok(Math.abs(zoomed.x - 1505) < 0.01 && Math.abs(zoomed.y - 751) < 0.01, JSON.stringify(zoomed));
+    // unzoomed, the page's pixels are the screen's DIPs
+    assert.deepEqual(T.arrivalFeet({ ...seen, dpr: 2 }, 2), { x: 1500, y: 718 });
+    assert.deepEqual(T.arrivalFeet({ ...seen, dpr: 1.5 }, 1.5), { x: 1500, y: 718 });
+
+    // his window around his feet: the stage at its bottom-right corner, his feet on its ground point
+    const feet = { x: 1500, y: 718 };
+    const n = T.aroundFeet(feet, size, scale);
+    assert.equal(n.x + n.width - (T.STAGE.w - T.GROUND.x) * scale, feet.x);
+    assert.equal(n.y + n.height - (T.STAGE.h - T.GROUND.y) * scale, feet.y);
+    // in VS Code's window, that's where he stays
+    const host = { x: 234, y: 190, width: 1452, height: 906 };
+    assert.deepEqual(T.placeAt(T.anchorOf(n, host, scale), size, host, scale), n);
+});

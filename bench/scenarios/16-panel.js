@@ -91,10 +91,13 @@ module.exports = {
                 await t.wait(500);
                 await t.screen("chat", "The same chat", "What was said in Euterpe's window.");
                 await t.panel.do("closeChat");
+                await t.panel.do("drag", -60, -200);   // (the writer puts Euterpe elsewhere in the panel)
+                await t.wait(1200);
+                await t.screen("put", "Put elsewhere", "Euterpe, where the writer put it in the panel.");
                 t.run("euterpe.moveOutOfPanel");   // (the button in the panel's title bar)
-                await t.until(() => /overlay connected[\s\S]*moving out of the panel[\s\S]*overlay connected/.test(t.output()) || /moving out of the panel[\s\S]*overlay connected/.test(t.output()), { what: "Euterpe's window, back" });
+                await t.until(() => /moving out of the panel[\s\S]*takes over[\s\S]*overlay connected/.test(t.output()), { what: "Euterpe's window, back where it stood" });
                 await t.wait(2500);
-                await t.screen("out", "Out of the panel", "The panel's title bar has a way out (its button): Euterpe is back over the window, and the panel is gone.");
+                await t.screen("out", "Out of the panel", "The panel's title bar has a way out (its button). Euterpe doesn't move: its window opens with it where it stood, without walking in, and the panel goes.");
             },
         },
     ],

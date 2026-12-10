@@ -41,6 +41,11 @@ window.benchWebview = {
     themeClass() { return W.light ? "vscode-light" : "vscode-dark"; },
     vars() { return THEMES[W.light ? "light" : "dark"]; },
     contextMenu(id, info) { webviewMenu(id, info); },
+    /** Where the webview's page is on the bench's desktop (its screen). */
+    deskOffset(id) {
+        const f = panels.get(id)?.frame.getBoundingClientRect(), d = document.getElementById("desktop")?.getBoundingClientRect();
+        return f && d ? { x: f.left - d.left, y: f.top - d.top } : { x: 0, y: 0 };
+    },
 };
 
 // ---------- VS Code's context menu in a webview: package.json's webview/context items, then Cut/Copy/Paste ----------

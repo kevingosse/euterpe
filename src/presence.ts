@@ -1,4 +1,4 @@
-import { Expression, FromOverlay, HistoryRow, HostState, ToOverlay } from "./protocol";
+import { Arrival, Expression, FromOverlay, HistoryRow, HostState, ToOverlay } from "./protocol";
 
 /** The chat rows a new page gets back. */
 const HISTORY_ROWS = 200;
@@ -20,8 +20,10 @@ export interface Presence {
     host(state: HostState): void;
     /** The writer asked to talk (Talk to Euterpe): true if the chat opened for it. */
     talk(): boolean;
-    /** Play the exit, then go. */
-    shutdown(timeoutMs?: number): Promise<void>;
+    /** Play the exit, then go; or vanish (instant: a window took over where she stood). */
+    shutdown(timeoutMs?: number, instant?: boolean): Promise<void>;
+    /** Where she stands on the screen, for a window to take over there (the panel; null: unknown). */
+    handoff?(): Promise<Arrival | null>;
     /** Go at once (VS Code is shutting down). */
     dispose(): void;
     on(event: "message", listener: (msg: FromOverlay) => void): this;

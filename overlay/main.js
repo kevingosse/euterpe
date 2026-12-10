@@ -7,7 +7,7 @@ const { app, BrowserWindow, Menu, clipboard, ipcMain, powerMonitor, screen, shel
 const fs = require("fs");
 const path = require("path");
 const hostWindow = require("./host-window.js");
-const { BODY, STAGE, anchorOf, clampInto, cornerAnchor, isAnchor, layoutIn, limits, placeAt } = require("./tether.js");
+const { BODY, STAGE, anchorOf, aroundFeet, arrivalFeet, clampInto, cornerAnchor, isAnchor, layoutIn, limits, placeAt } = require("./tether.js");
 
 // The extension also runs this app to draw a model sheet (a mascot's preview): no window then.
 if (process.argv.some((a) => a.startsWith("--euterpe-sheet="))) {
@@ -58,6 +58,14 @@ const isWindows = process.platform === "win32";
 // VS Code had the focus when it opened this one: its active window is then the one to stay in.
 let stay = argValue("euterpe-stay") !== "0";
 const hostFocusedAtStart = process.argv.includes("--euterpe-host-focused");
+// Opening where Euterpe stood in VS Code's panel (the extension's --euterpe-at), as she was there:
+// sx, sy, a screen point (DIPs) the page saw the pointer at; dx, dy, from it to Clawd's feet in the
+// page's CSS pixels, which VS Code's zoom scales; dpr, the page's devicePixelRatio (the screen's
+// scale factor times that zoom).
+const arrival = (() => {
+    const v = (argValue("euterpe-at") || "").split(",").map(Number);
+    return !offscreen && v.length === 5 && v.every(Number.isFinite) && v[4] > 0 ? { sx: v[0], sy: v[1], dx: v[2], dy: v[3], dpr: v[4] } : null;
+})();
 // How high the window floats. On Windows, the highest level, to stay above other always-on-top
 // windows (see keepOnTop). On macOS that level would also cover menus, the Dock and other apps'
 // popups; a floating panel is already above every ordinary window, full-screen apps included.
@@ -170,6 +178,11 @@ function clawdDisplay() {
     const w = Math.min(b.width, DEFAULT_W), h = Math.min(b.height, DEFAULT_H);
     return screen.getDisplayMatching({ x: b.x + b.width - w, y: b.y + b.height - h, width: w, height: h });
 }
+// The window's natural bounds of `sz` with Clawd's feet where they were in the panel.
+function arrivalNat(sz) {
+    const d = screen.getDisplayNearestPoint({ x: Math.round(arrival.sx), y: Math.round(arrival.sy) });
+    return aroundFeet(arrivalFeet(arrival, d.scaleFactor), sz, scale);
+}
 function initialBounds() {
     const s = offscreen ? null : loadState();   // offscreen renders are the same everywhere
     if (s && isAnchor(s.anchor)) host.anchor = s.anchor;
@@ -178,9 +191,16 @@ function initialBounds() {
         const width = clamp(Number.isFinite(s?.width) ? s.width : DEFAULT_W, DEFAULT_W, Math.max(DEFAULT_W, host.rect.width));
         const height = clamp(Number.isFinite(s?.height) ? s.height : DEFAULT_H, DEFAULT_H, Math.max(DEFAULT_H, host.rect.height));
         size = { width, height };
+        if (arrival) host.anchor = anchorOf(arrivalNat(size), host.rect, scale);
         host.nat = placeAt(host.anchor || cornerAnchor(scale), size, host.rect, scale);
         host.layout = layoutIn(host.nat, host.rect, scale);
         return host.layout.bounds;
+    }
+    if (arrival) {
+        // (at the default size: a bigger chat could stick out of the screen there)
+        const d = screen.getDisplayNearestPoint({ x: Math.round(arrival.sx), y: Math.round(arrival.sy) }).workArea;
+        size = { width: Math.min(DEFAULT_W, d.width), height: Math.min(DEFAULT_H, d.height) };
+        return arrivalNat(size);
     }
     if (s && Number.isFinite(s.x) && Number.isFinite(s.y)) {
         const right = s.x + (Number.isFinite(s.width) ? s.width : DEFAULT_W);
@@ -457,6 +477,7 @@ function followNow() {
 // then (see reshowInputWindow), and a resize shows it again.
 function showAgain() {
     win.showInactive();
+    win.webContents.send("shown");
     if (isWindows) resizeForInput();
 }
 // The extension's word: VS Code has (or hasn't) the focus, and the setting.
@@ -519,7 +540,9 @@ function createWindow() {
             // (not while VS Code's window is minimized: it comes with it)
             const s = tethered() ? sys((h) => h.state(host.id)) : null;
             if (s && !s.shown) host.hiddenByUs = true;
-            else win.showInactive();
+            else { win.showInactive(); win.webContents.send("shown"); }
+            // (opened where Euterpe stood in the panel: she stays there)
+            if (arrival) remember();
             follow();
             setTimeout(handBackActivation, 250);   // in case launching made this the active app
         });
@@ -543,6 +566,7 @@ function createWindow() {
     if (port) query.port = port;
     if (token) query.token = token;
     if (demo) query.demo = "1";
+    if (arrival) query.arrive = "1";
     win.loadFile(path.join(__dirname, "renderer", "index.html"), { query });
     win.webContents.on("did-finish-load", () => { sendGaze(); sendResized(); });
 

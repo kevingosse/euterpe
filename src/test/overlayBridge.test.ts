@@ -4,6 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import { OverlayBridge, OverlayOptions } from "../overlayBridge";
+import { Scene } from "../presence";
 import { FromOverlay, ToOverlay } from "../protocol";
 
 // A stand-in for Euterpe's window, run by Node as Electron would run the overlay: it connects as
@@ -13,6 +14,7 @@ const WINDOW = `
 const WebSocket = require(${JSON.stringify(require.resolve("ws"))});
 const arg = (n) => (process.argv.find((a) => a.startsWith("--" + n + "=")) || "").split("=").slice(1).join("=");
 console.log("mascot " + (arg("euterpe-mascot") || "none"));
+console.log("at " + (arg("euterpe-at") || "none"));
 console.log("stay " + arg("euterpe-stay") + (process.argv.includes("--euterpe-host-focused") ? " focused" : "") + " in " + process.env.EUTERPE_VSCODE_PID);
 if (process.env.FAKE_WINDOW_BROKEN === "1") { process.exit(3); }
 let everOpen = false;
@@ -182,4 +184,23 @@ test("the window hears where to stay (VS Code's focus, euterpe.stayInWindow) whe
     h.bridge.send(crash);
     await h.until("a new window", () => h.count(/^overlay connected$/) === 2);
     assert.ok(h.lines().includes("stay 0 in 4242"), h.lines().join("\n"));
+});
+
+test("out of the panel, the first window opens where Euterpe stood, with her bubble; one opened again opens as usual", async (t) => {
+    const scene = new Scene();
+    scene.record({ type: "mind", expression: "happy", action: null, say: "Not too long: too *slow*.", notes: 1 });
+    const h = harness(t, { scene, resume: true, arrival: { at: { sx: 1475, sy: 553.25, dx: 25, dy: 165.123456, dpr: 2.4000000953674316 }, bubble: "Not too long: too *slow*." } });
+    await h.bridge.start();
+    await h.until("the window", () => h.count(/^overlay connected$/) === 1);
+    await h.until("the session so far", () => h.got().some((m) => m.type === "history"));
+    assert.equal(h.count(/^at 1475,553\.25,25,165\.123,2\.4$/), 1);
+    const first = h.got().find((m) => m.type === "history");
+    assert.equal(first?.type === "history" && first.bubble, "Not too long: too *slow*.");
+
+    h.bridge.send(crash);
+    await h.until("a new window", () => h.count(/^overlay connected$/) === 2);
+    await h.until("its history", () => h.got().filter((m) => m.type === "history").length === 2);
+    assert.equal(h.count(/^at none$/), 1);
+    const again = h.got().filter((m) => m.type === "history")[1];
+    assert.equal(again.type === "history" && again.bubble, undefined);
 });

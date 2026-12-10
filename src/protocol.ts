@@ -92,10 +92,13 @@ export type ToOverlay =
     | { type: "proposal"; id: string; file: string; state: ProposalState }
     /** A new body: a mascot pack (see mascots.ts), or null for Clawd. The old one walks off, the new one in. */
     | { type: "mascot"; id: string; pack: object | null }
-    /** A new window for the session (the last one went away): what the old one showed, without acting it out again. */
-    | { type: "history"; rows: HistoryRow[]; notes: number; expression: Expression | null; thinking: boolean }
-    /** Session over: play the exit animation, then quit. The extension kills the process if it lingers. */
-    | { type: "shutdown" }
+    /**
+     * A new window for the session (the last one went away): what the old one showed, without acting
+     * it out again. Coming from the panel where Euterpe stood (Arrival), the bubble it had up too.
+     */
+    | { type: "history"; rows: HistoryRow[]; notes: number; expression: Expression | null; thinking: boolean; bubble?: string }
+    /** Session over: play the exit animation, then quit (instant: no exit, another body took over). The extension kills the process if it lingers. */
+    | { type: "shutdown"; instant?: boolean }
     /** VS Code has (or lost) the focus, or euterpe.stayInWindow changed: the window stays in VS Code's, or anywhere. */
     | { type: "host"; focused: boolean; stay: boolean };
 
@@ -121,10 +124,25 @@ export type FromOverlay =
     /** The writer clicked a button on a proposed edit in the chat. */
     | { type: "proposal"; id: string; decision: "accept" | "reject" | "show" }
     /** The writer asked for Euterpe in VS Code's panel (her window's menu). */
-    | { type: "panel" };
+    | { type: "panel" }
+    /** A window that opened where Euterpe stood in the panel (Arrival) shows her: the panel can let go. */
+    | { type: "arrived" };
 
-/** Extension -> the page in VS Code's panel (overlay/renderer/panel.js): what a window hears, and its menu's picks. */
-export type ToPanel = ToOverlay | { type: "menu"; cmd: "talk" };
+/**
+ * Where Euterpe stands in the panel, on the screen, for a window to open with her there (rather
+ * than walk off and in). The screen point of a pointer event in the page (sx, sy: screen DIPs,
+ * VS Code's window moves since included), and from it to Clawd's feet in the page's CSS pixels
+ * (dx, dy), which VS Code's zoom scales: the window works the zoom out from the page's
+ * devicePixelRatio (dpr) and its screen's scale factor.
+ */
+export interface Arrival {
+    at: { sx: number; sy: number; dx: number; dy: number; dpr: number };
+    /** The bubble that's up, if one is. */
+    bubble: string | null;
+}
+
+/** Extension -> the page in VS Code's panel (overlay/renderer/panel.js): what a window hears, its menu's picks, and the question before a window takes over. */
+export type ToPanel = ToOverlay | { type: "menu"; cmd: "talk" } | { type: "handoff" };
 
 /** The page in VS Code's panel -> extension: what a window says, and what its window would do for it. */
 export type FromPanel =
@@ -139,4 +157,6 @@ export type FromPanel =
     /** The chat closed with the keyboard in it: give it back to the editor. */
     | { type: "blur" }
     /** The exit is played: the page can go. */
-    | { type: "gone" };
+    | { type: "gone" }
+    /** Where Euterpe stands on the screen (null: the page can't tell), for a window to take over there. */
+    | { type: "handoff"; arrival: Arrival | null };

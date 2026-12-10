@@ -21,6 +21,14 @@
         });
     };
     document.addEventListener("DOMContentLoaded", theme);
+    // The screen is the bench's desktop (scale factor 1, as Euterpe's window sees it: electron.js):
+    // a pointer's screen coordinates, and VS Code's window's (which stays put), are the desktop's.
+    const desk = () => P.deskOffset(panel);
+    for (const [k, c] of [["screenX", "clientX"], ["screenY", "clientY"]]) {
+        Object.defineProperty(MouseEvent.prototype, k, { configurable: true, get() { return desk()[k === "screenX" ? "x" : "y"] + this[c]; } });
+    }
+    Object.defineProperty(window, "screenX", { configurable: true, get: () => 0 });
+    Object.defineProperty(window, "screenY", { configurable: true, get: () => 0 });
     // VS Code's context menu: the page's data-vscode-context, from the element clicked up (unless the
     // page handled the click itself).
     window.addEventListener("contextmenu", (e) => {

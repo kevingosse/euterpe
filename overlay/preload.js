@@ -26,5 +26,6 @@ contextBridge.exposeInMainWorld("euterpe", {
     blurWindow: () => ipcRenderer.send("blur-window"),
     quit: () => ipcRenderer.send("quit"),
     onLeave: (cb) => ipcRenderer.on("leave", () => cb()),
+    onShown: (cb) => ipcRenderer.on("shown", () => cb()),
     log: (text) => ipcRenderer.send("log", text),
 });

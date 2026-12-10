@@ -12,6 +12,9 @@
     const PORT = params.get("port");
     const TOKEN = params.get("token") || "";
     const DEMO = params.get("demo") === "1";
+    // A window that opens where Euterpe stood in VS Code's panel (main.js, arrival): Clawd is
+    // already there, as he was, so no entrance; he shows once the window does, and has the session.
+    const ARRIVING = !PANEL && params.get("arrive") === "1";
     const SCALE = Math.max(2, Math.min(6, Math.round(+params.get("scale") || 4)));
     const CHARS_PER_SEC = 62;
     const MDX = { openExternal: E.openExternal, copy: E.copy };
@@ -42,10 +45,11 @@
     const stage = new C.Stage(document.getElementById("stage"), { scale: SCALE, director });
     const now = () => stage.now();
     stage.start();
-    director.enter(now() + 0.3);
+    if (ARRIVING) document.getElementById("stage").style.visibility = "hidden";
+    else director.enter(now() + 0.3);
     // While the first turn runs (Euterpe is reading memory and the draft), Clawd reads, however
     // long it takes. The first answer replaces this: a new expression supersedes a change still pending.
-    if (!DEMO) director.setExpression("reading", now() + C.ENTER + 0.3, { hold: true });
+    if (!DEMO && !ARRIVING) director.setExpression("reading", now() + C.ENTER + 0.3, { hold: true });
 
     const $ = (id) => document.getElementById(id);
     const bubble = $("bubble"), bubbleContent = $("bubble-content"), tail = $("bubble-tail");
@@ -444,8 +448,14 @@
                 replay(msg);
                 break;
             case "shutdown":
-                leave();
+                leave(!!msg.instant);
                 break;
+            case "handoff": {
+                // (in the panel: a window is to take over where Clawd stands, if the page can tell)
+                const at = whereOnScreen(), up = !bubble.classList.contains("hidden") && !bubble.classList.contains("leaving");
+                send({ type: "handoff", arrival: at ? { at, bubble: up ? bubbleText : null } : null });
+                break;
+            }
             case "host":
                 // VS Code's focus and euterpe.stayInWindow: main.js keeps the window in VS Code's
                 E.host?.({ focused: !!msg.focused, stay: msg.stay !== false });
@@ -471,6 +481,48 @@
             director.setExpression(mood, now());   // instead of reading, as if waiting for a first answer
         }
         if (h.thinking) setThinking(true);
+        if (h.bubble && !chatOpen()) { showBubble(h.bubble); stopTyping(); scheduleHide(); }
+        if (ARRIVING) arrive();
+    }
+
+    // Arriving: Clawd shows (he was hidden until the session came), and once the window is on
+    // screen, the extension hears it, and the panel lets him go: an instant with both, never none.
+    let revealed = false, windowShown = false, toldArrived = false;
+    function arrive() {
+        revealed = true;
+        document.getElementById("stage").style.visibility = "";
+        tellArrived();
+    }
+    function tellArrived() {
+        if (!revealed || !windowShown || toldArrived) return;
+        toldArrived = true;
+        requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => send({ type: "arrived" }), 60)));
+    }
+    if (ARRIVING) {
+        E.onShown?.(() => { windowShown = true; tellArrived(); });
+        // (no session, or no word that the window shows: Clawd anyway)
+        setTimeout(() => { windowShown = true; if (revealed) tellArrived(); else arrive(); }, 4000);
+    }
+
+    // In a panel, where the page is on the screen: a webview can't tell, but the pointer can. Its
+    // screen and page coordinates as last seen in the page, with VS Code's window moves since: the
+    // window works VS Code's zoom out (main.js, arrival). None once the panel, or VS Code's window,
+    // changed size: the panel may have moved.
+    let seen = null;
+    if (PANEL) {
+        for (const k of ["pointermove", "pointerdown", "pointerout", "contextmenu"]) {
+            window.addEventListener(k, (e) => {
+                seen = { sx: e.screenX, sy: e.screenY, cx: e.clientX, cy: e.clientY, wx: window.screenX, wy: window.screenY, w: innerWidth, h: innerHeight, ow: outerWidth, oh: outerHeight };
+            }, true);
+        }
+    }
+    function whereOnScreen() {
+        if (!seen || leaving || seen.w !== innerWidth || seen.h !== innerHeight || seen.ow !== outerWidth || seen.oh !== outerHeight) return null;
+        const r = stage.canvas.getBoundingClientRect(), k = stage.cssPx;
+        return {
+            sx: seen.sx + (window.screenX - seen.wx), sy: seen.sy + (window.screenY - seen.wy),
+            dx: r.left + stage.gx * k - seen.cx, dy: r.top + stage.gy * k - seen.cy, dpr: window.devicePixelRatio || 1,
+        };
     }
 
     // A new body mid-session: the old one walks off, the new one walks in.
@@ -522,10 +574,17 @@
     }
     E.onLeave(leave);
 
-    // Walk off, then quit.
-    function leave() {
+    // Walk off, then quit; or vanish (instant: a window took over where Clawd stood in the panel).
+    function leave(instant = false) {
         if (leaving) return;
         leaving = true;
+        if (instant) {
+            document.body.style.visibility = "hidden";
+            hideBubble(true);
+            closeChat();
+            setTimeout(() => E.quit(), 0);
+            return;
+        }
         const t = now();
         setThinking(false);
         endResize();

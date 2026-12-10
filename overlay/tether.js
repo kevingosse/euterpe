@@ -9,6 +9,8 @@
 "use strict";
 
 const STAGE = { w: 80, h: 64 };
+/** Where the body stands on the stage (its feet: renderer/clawd/stage.js's gx, gy). */
+const GROUND = { x: 40, y: 57 };
 const BODY = { left: 16, right: 16, top: 11, bottom: 6 };
 
 /** The body's box for a window at `b` ({ x, y, width, height }). */
@@ -56,6 +58,22 @@ function placeAt(anchor, size, host, scale) {
         ? host.y + anchor.dy + (STAGE.h - BODY.top) * scale
         : host.y + host.height - anchor.dy + BODY.bottom * scale;
     return clampInto({ x: right - size.width, y: bottom - size.height, ...size }, host, scale);
+}
+
+/**
+ * Clawd's feet on the screen (DIPs) for an arrival from VS Code's panel (main.js): a screen point
+ * the page saw the pointer at (sx, sy), plus the way from it to his feet in the page's CSS pixels
+ * (dx, dy), which VS Code's zoom scales: the page's devicePixelRatio over the screen's scale factor.
+ */
+function arrivalFeet(a, scaleFactor) {
+    let zoom = a.dpr / (scaleFactor || 1);
+    if (Math.abs(zoom - 1) < 0.02) zoom = 1;
+    return { x: a.sx + a.dx * zoom, y: a.sy + a.dy * zoom };
+}
+
+/** The window's natural bounds of `size` with Clawd's feet at `f`. */
+function aroundFeet(f, size, scale) {
+    return { x: Math.round(f.x + (STAGE.w - GROUND.x) * scale - size.width), y: Math.round(f.y + (STAGE.h - GROUND.y) * scale - size.height), ...size };
 }
 
 /** The bottom-right corner, as on a screen (main.js's cornerBounds): the window 8 DIPs from the right side, on the bottom. */
@@ -107,4 +125,4 @@ function isAnchor(a) {
         && Number.isFinite(a.dx) && Number.isFinite(a.dy);
 }
 
-module.exports = { STAGE, BODY, bodyOf, limits, clampInto, anchorOf, placeAt, cornerAnchor, layoutIn, isAnchor };
+module.exports = { STAGE, BODY, bodyOf, limits, clampInto, anchorOf, placeAt, cornerAnchor, layoutIn, isAnchor, GROUND, arrivalFeet, aroundFeet };

@@ -22,7 +22,7 @@ import { PerceptionWriter } from "./perception";
 import { choosePersona, Persona } from "./personas";
 import { assemblePrompt, platformName } from "./prompt";
 import { Decision, EditProposals } from "./proposals";
-import { FromOverlay, HostState, MindResponse, ToOverlay } from "./protocol";
+import { Arrival, FromOverlay, HostState, MindResponse, ToOverlay } from "./protocol";
 import { Endpoint, Provider } from "./providers";
 import { displayName, isWatchable, Sensors } from "./sensors";
 
@@ -98,7 +98,7 @@ export class WritingSession implements vscode.Disposable {
     /** What she shows, wherever she is: a new window, or the panel, shows the session so far. */
     private readonly scene = new Scene();
     /** Opens her in a window or the panel (set up by start()). */
-    private opening: ((where: "window" | "panel", resume: boolean) => Presence) | null = null;
+    private opening: ((where: "window" | "panel", resume: boolean, arrival?: Arrival | null) => Presence) | null = null;
     private sensors: Sensors | null = null;
     private proposals: EditProposals | null = null;
     private tools: McpServer | null = null;
@@ -172,13 +172,13 @@ export class WritingSession implements vscode.Disposable {
         const scale = Math.min(6, Math.max(2, Math.round(cfg.get<number>("avatarScale") ?? 4)));
         // Off Claude, a pack that doesn't hold up leaves the default pack on stage, never Clawd.
         const fallback = provider === "claude" ? null : findMascot(defaultMascot(provider), bundledMascots, "", provider);
-        this.opening = (where, resume) => (where === "panel"
+        this.opening = (where, resume, arrival) => (where === "panel"
             ? new PanelBridge(this.runtime.panel, {
                 pageDir: path.join(overlayDir, "renderer"), scale, theme: provider, mascot: this.mascot, fallback, scene: this.scene, resume, log,
             })
             : new OverlayBridge({
                 overlayDir, electronPath: this.runtime.electronPath, scale, mascotFile: this.mascot.file, fallbackMascotFile: fallback?.file ?? null,
-                theme: provider, host: hostState(), log, scene: this.scene, resume,
+                theme: provider, host: hostState(), log, scene: this.scene, resume, arrival,
             }));
         const body = this.open(inPanel() ? "panel" : "window", false);
         // The window stays in VS Code's (the one with the focus), or anywhere: it hears when either
@@ -526,8 +526,8 @@ export class WritingSession implements vscode.Disposable {
     }
 
     /** Euterpe opens in a window or the panel: what she hears from there comes here. */
-    private open(where: "window" | "panel", resume: boolean): Presence {
-        const p = this.opening!(where, resume);
+    private open(where: "window" | "panel", resume: boolean, arrival?: Arrival | null): Presence {
+        const p = this.opening!(where, resume, arrival);
         this.body = p;
         p.on("message", (msg) => { if (this.body === p) { this.heard(msg); } });
         // (a window that went away once is opened again: see OverlayBridge)
@@ -561,20 +561,42 @@ export class WritingSession implements vscode.Disposable {
 
     /**
      * Euterpe moves to the panel, or out of it (euterpe.panel changed): she leaves where she is,
-     * then comes in there with the session so far.
+     * then comes in there with the session so far. Out of a panel she's seen in, a window opens
+     * with her where she stood, and then the panel lets her go: she doesn't move.
      */
     private async move(where: "window" | "panel"): Promise<void> {
         const from = this.body;
         if (!from || !this.opening || this.ending || this.finished || from.where === where) { return; }
         this.hooks.log(where === "panel" ? "moving to the panel" : "moving out of the panel");
-        const to = this.open(where, true);
+        const arrival = where === "window" ? await from.handoff?.() ?? null : null;
+        // (the writer may have changed their mind meanwhile)
+        if (this.body !== from || this.ending || this.finished || (inPanel() ? "panel" : "window") !== where) { return; }
+        const to = this.open(where, true, arrival);
+        if (arrival) {
+            this.hooks.log("the window takes over where Euterpe stands");
+            const arrived = new Promise<void>((resolve) => {
+                const timer = setTimeout(resolve, 8_000);
+                to.on("message", (m) => { if (m.type === "arrived") { clearTimeout(timer); resolve(); } });
+            });
+            const started = await this.startBody(to);
+            if (started) { await arrived; }
+            await from.shutdown(1_000, true);
+            return;
+        }
         await from.shutdown(4_000);
         if (this.body !== to || this.ending || this.finished) { return; }
+        await this.startBody(to);
+    }
+
+    /** Start the body a move opened; a window that can't start ends the session. */
+    private async startBody(to: Presence): Promise<boolean> {
         try {
             await to.start();
+            return true;
         } catch (err) {
             void vscode.window.showErrorMessage(`Euterpe's window couldn't start (${(err as Error).message}): ending the session.`);
             void this.end(false);
+            return false;
         }
     }
 

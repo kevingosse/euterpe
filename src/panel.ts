@@ -8,7 +8,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { panelHtml } from "./panelPage";
 import { Presence, Scene } from "./presence";
-import { FromOverlay, FromPanel, ToOverlay, ToPanel } from "./protocol";
+import { Arrival, FromOverlay, FromPanel, ToOverlay, ToPanel } from "./protocol";
 
 /** The view (package.json): it shows while a session is in it (IN_PANEL). */
 export const PANEL_VIEW = "euterpe.panel";
@@ -74,10 +74,16 @@ export class PanelHost implements vscode.WebviewViewProvider {
         return vscode.commands.executeCommand(`${PANEL_VIEW}.focus`);
     }
 
-    post(msg: ToPanel): boolean {
-        if (!this.view) { return false; }
+    /** To the page, if it's this bridge's. */
+    post(msg: ToPanel, from: PanelBridge): boolean {
+        if (!this.view || this.bridge !== from) { return false; }
         void this.view.webview.postMessage(msg);
         return true;
+    }
+
+    /** The view is on screen (not in a closed side bar, or behind another view). */
+    get visible(): boolean {
+        return !!this.view?.visible;
     }
 }
 
@@ -103,6 +109,7 @@ export class PanelBridge extends EventEmitter implements Presence {
     private pages = 0;
     private pending: ToPanel[] = [];
     private gone: (() => void) | null = null;
+    private answer: ((arrival: Arrival | null) => void) | null = null;
     private closed = false;
 
     constructor(private readonly panel: PanelHost, private readonly opts: PanelOptions) {
@@ -130,12 +137,22 @@ export class PanelBridge extends EventEmitter implements Presence {
         return true;
     }
 
-    async shutdown(timeoutMs = 4000): Promise<void> {
+    /** Where Euterpe stands on the screen, if the page can tell (it's in view, and has seen the pointer since it last moved). */
+    async handoff(timeoutMs = 600): Promise<Arrival | null> {
+        if (this.closed || !this.ready || !this.panel.visible) { return null; }
+        const answer = new Promise<Arrival | null>((resolve) => { this.answer = resolve; });
+        this.post({ type: "handoff" });
+        const arrival = await Promise.race([answer, new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs))]);
+        this.answer = null;
+        return arrival;
+    }
+
+    async shutdown(timeoutMs = 4000, instant = false): Promise<void> {
         if (this.closed) { return; }
         this.closed = true;
         if (this.ready) {
             const gone = new Promise<void>((resolve) => { this.gone = resolve; });
-            this.post({ type: "shutdown" });
+            this.post({ type: "shutdown", ...(instant ? { instant } : {}) });
             await Promise.race([gone, new Promise((resolve) => setTimeout(resolve, timeoutMs))]);
         }
         this.panel.detach(this);
@@ -176,12 +193,13 @@ export class PanelBridge extends EventEmitter implements Presence {
             case "log": this.opts.log(`[panel] ${String(msg.text).slice(0, 500)}`); break;
             case "blur": void vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup"); break;
             case "gone": this.gone?.(); break;
+            case "handoff": this.answer?.(validArrival(msg.arrival)); break;
             default: if (!this.closed || msg.type === "close") { this.emit("message", msg as FromOverlay); }
         }
     }
 
     private post(msg: ToPanel): void {
-        if (this.ready && this.panel.post(msg)) { return; }
+        if (this.ready && this.panel.post(msg, this)) { return; }
         // (a page that comes back gets the scene, not each thing it missed)
         if ((this.pages === 0 && !this.opts.resume) || msg.type === "shutdown" || msg.type === "menu") { this.pending.push(msg); }
     }
@@ -196,6 +214,13 @@ export class PanelBridge extends EventEmitter implements Presence {
         this.ready = true;
         let missed = this.pending.splice(0);
         if (replay) { missed = [this.opts.scene.snapshot(), ...missed.filter((m) => m.type === "shutdown" || m.type === "menu")]; }
-        for (const m of missed) { this.panel.post(m); }
+        for (const m of missed) { this.panel.post(m, this); }
     }
+}
+
+/** What the page said, if it's numbers (they go on a command line). */
+function validArrival(a: Arrival | null | undefined): Arrival | null {
+    const at = a?.at;
+    if (!at || ![at.sx, at.sy, at.dx, at.dy, at.dpr].every((v) => typeof v === "number" && Number.isFinite(v)) || at.dpr <= 0) { return null; }
+    return { at: { sx: at.sx, sy: at.sy, dx: at.dx, dy: at.dy, dpr: at.dpr }, bubble: typeof a.bubble === "string" && a.bubble ? a.bubble : null };
 }
