@@ -52,6 +52,8 @@ const screenshotDelay = Number(argValue("screenshot-delay")) || 7000;
 const demo = process.argv.includes("--demo") || !!screenshotPath;
 // Screenshots and tests render offscreen: nothing appears on (or takes focus from) the desktop.
 const offscreen = !!screenshotPath || process.env.EUTERPE_OVERLAY_OFFSCREEN === "1";
+// In software, as render-sheet.js draws: on a CI runner's virtual display the GPU's capture can fail.
+if (offscreen) app.disableHardwareAcceleration();
 const isMac = process.platform === "darwin";
 const isWindows = process.platform === "win32";
 // Stay in VS Code's window (euterpe.stayInWindow; the extension says when it changes), and whether
