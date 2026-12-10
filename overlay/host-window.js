@@ -117,7 +117,7 @@ function darwin(koffi, pid) {
     const BooleanValue = cf.func("bool CFBooleanGetValue(void *boolean)");
     const StringCreate = cf.func("void *CFStringCreateWithCString(void *alloc, const char *s, uint32 encoding)");
     const Release = cf.func("void CFRelease(void *ref)");
-    const ON_SCREEN = 1, ABOVE = 2, INCLUDING = 8, NO_DESKTOP = 16;
+    const ALL = 0, ON_SCREEN = 1, ABOVE = 2, INCLUDING = 8, NO_DESKTOP = 16;
     const kCFNumberDoubleType = 13, UTF8 = 0x08000100;
     // The window list's keys are CFStrings named as their constants.
     const key = {};
@@ -134,6 +134,13 @@ function darwin(koffi, pid) {
             return null;
         } finally { Release(arr); }
     };
+    const rect = (d) => {
+        const r = {}, bounds = DictValue(d, key.Bounds);
+        return bounds && RectFromDictionary(bounds, r) ? { x: r.x, y: r.y, width: r.width, height: r.height } : null;
+    };
+    // A window off screen (minimized) isn't in the list of the one window; it's in the list of all
+    // of them, which is long: looked through at most every quarter second.
+    let offScreen = { id: 0, at: 0, state: null };
     return {
         active() {
             // The frontmost ordinary window (front to back), not counting this process's own.
@@ -143,13 +150,16 @@ function darwin(koffi, pid) {
             });
         },
         state(id) {
-            return list(INCLUDING, id, (d) => {
-                const r = {};
-                const bounds = DictValue(d, key.Bounds);
-                if (!bounds || !RectFromDictionary(bounds, r)) return null;
-                const on = DictValue(d, key.IsOnscreen);
-                return { x: r.x, y: r.y, width: r.width, height: r.height, shown: !!on && BooleanValue(on) };
+            const s = list(INCLUDING, id, (d) => {
+                if (num(d, "Number") !== id) return undefined;
+                const r = rect(d), on = DictValue(d, key.IsOnscreen);
+                return r ? { ...r, shown: !!on && BooleanValue(on) } : null;
             });
+            if (s) return s;
+            if (offScreen.id === id && Date.now() - offScreen.at < 250) return offScreen.state;
+            const any = list(ALL, 0, (d) => (num(d, "Number") === id ? { ...(rect(d) || { x: 0, y: 0, width: 0, height: 0 }), shown: false } : undefined));
+            offScreen = { id, at: Date.now(), state: any };
+            return any;
         },
         above(id, own) {
             // The windows on screen above it, front to back: the last is the one right above.
@@ -168,7 +178,9 @@ function darwin(koffi, pid) {
 // ---------- Linux (X11, through XCB) ----------
 function linux(koffi, pid, screen) {
     if (!process.env.DISPLAY) return null;
-    const xcb = koffi.load("libxcb.so.1"), libc = koffi.load("libc.so.6");
+    // free() as libxcb's malloc() resolves it, from the process: Electron's allocator replaces
+    // glibc's, and glibc's own free() aborts on what that allocator handed out.
+    const xcb = koffi.load("libxcb.so.1"), self = koffi.load(null);
     const Cookie = koffi.struct("EuterpeXcbCookie", { sequence: "uint32" });
     const Iter = koffi.struct("EuterpeXcbScreenIterator", { data: "void *", rem: "int", index: "int" });
     const AtomReply = koffi.struct("EuterpeXcbAtomReply", { response_type: "uint8", pad0: "uint8", sequence: "uint16", length: "uint32", atom: "uint32" });
@@ -200,7 +212,7 @@ function linux(koffi, pid, screen) {
     const translateReply = xcb.func("void *xcb_translate_coordinates_reply(void *c, EuterpeXcbCookie cookie, _Out_ void **error)");
     const getAttributes = xcb.func("EuterpeXcbCookie xcb_get_window_attributes(void *c, uint32 window)");
     const getAttributesReply = xcb.func("void *xcb_get_window_attributes_reply(void *c, EuterpeXcbCookie cookie, _Out_ void **error)");
-    const free = libc.func("void free(void *p)");
+    const free = self.func("void free(void *p)");
 
     const c = connect(null, [0]);
     if (!c || hasError(c)) return null;

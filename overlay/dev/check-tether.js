@@ -92,11 +92,13 @@ const near = (a, b) => Math.abs(a - b) <= 2;
 const within = (b, h) => b.x >= h.x - 1 && b.y >= h.y - 1 && b.x + b.width <= h.x + h.width + 1 && b.y + b.height <= h.y + h.height + 1;
 /** Clawd's body inside VS Code's window (where his window would be around him may stick out). */
 function inside(s) {
+    if (!s.nat || !s.host) return false;
     const b = bodyOf(s.nat, SCALE), h = s.host;
     return b.left >= h.x - 1 && b.top >= h.y - 1 && b.right <= h.x + h.width + 1 && b.bottom <= h.y + h.height + 1;
 }
 /** The overlay's window inside VS Code's, the chat too if it's open. */
 function contained(s) {
+    if (!s.host) return false;
     const c = s.page.chat;
     return within(s.bounds, s.host) && (!c || within({ x: s.bounds.x + c.left, y: s.bounds.y + c.top, width: c.right - c.left, height: c.bottom - c.top }, s.host));
 }
@@ -107,7 +109,7 @@ function drawn(s) {
 }
 /** Clawd kept his distance from the sides he's nearest (anchor), or VS Code's window is too small for it and he's in it. */
 function anchored(s) {
-    if (!s.anchor) return false;
+    if (!s.anchor || !s.nat) return false;
     const now = anchorOf(s.nat, s.host, SCALE);
     return (now.h === s.anchor.h && near(now.dx, s.anchor.dx) && now.v === s.anchor.v && near(now.dy, s.anchor.dy)) || inside(s);
 }
