@@ -22,7 +22,7 @@
 
     // ---------- what the writer sees ----------
     const SECTIONS = [["persona", "Persona"], ["mascot", "Mascot"], ["mind", "Mind"], ["reading", "Reading along"], ["setup", "Setup"]];
-    const SIZES = [[2, "Small"], [3, "Quiet"], [4, "Standard"], [5, "Large"], [6, "Largest"]];
+    const SIZES = [[1, "Tiny"], [2, "Small"], [3, "Quiet"], [4, "Standard"], [5, "Large"], [6, "Largest"]];
     const EFFORTS = [
         ["low", "Low", "The snappiest replies, and the cheapest looks. Euterpe's default."],
         ["medium", "Medium", "A little more thought, a little slower."],
@@ -255,7 +255,7 @@
                         <div class="segmented" role="group" aria-label="Size on screen">
                             ${SIZES.map(([v, name]) => h`<button data-set="avatarScale" data-value="${v}" data-type="number" aria-pressed="${String(v === scale)}" data-focus="size:${v}" aria-label="${name} (${v})" title="${name}">${v}</button>`)}
                         </div>
-                        <p class="muted small">${(SIZES.find(([v]) => v === scale) || SIZES[2])[1]}</p>
+                        <p class="muted small">${(SIZES.find(([v]) => v === scale) || SIZES.find(([v]) => v === 4))[1]}</p>
                     </div>
                     <div class="field">
                         ${toggle("panel", "In a panel", "In a panel of VS Code's rather than over its window.")}

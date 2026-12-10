@@ -88,7 +88,7 @@ Euterpe takes a short look whenever you pause, mostly served from the prompt cac
 | `euterpe.attention` | `close` | How closely Euterpe reads along: `close`, `relaxed` or `light` — fewer looks, less of your usage. |
 | `euterpe.persona` | `cheeky` | Who Euterpe is: `cheeky`, `warm`, `editor`, `coach`, `drill-sergeant`, `fan`, or one of yours in `~/.euterpe/personas/` (**Choose Persona**). |
 | `euterpe.mascot` | `clawd` | Euterpe's body: `clawd` (on Claude; Inky otherwise), `boo`, `mochi`, `inky`, `clippy`, or one of yours in `~/.euterpe/mascots/` (**Choose Mascot**). |
-| `euterpe.avatarScale` | `4` | On-screen size of Euterpe's pixels (2–6). 3 is a quieter presence. |
+| `euterpe.avatarScale` | `4` | On-screen size of Euterpe's pixels (1–6). 3 is a quieter presence. |
 | `euterpe.panel` | `false` | Euterpe in a panel of VS Code's rather than over its window. Switches during a session too. |
 | `euterpe.stayInWindow` | `true` | Keep Euterpe in VS Code's window: it moves with it, and other windows cover it as they cover VS Code. Off: always on top, anywhere on your screens. Not when VS Code runs on Wayland itself (Linux): there Euterpe floats freely. |
 | `euterpe.followActiveEditor` | `true` | Follow you to whatever document you switch to. When off, Euterpe stays with the document the session started on. |

@@ -169,7 +169,7 @@ export class WritingSession implements vscode.Disposable {
             (!doc || doc.isUntitled ? home : path.dirname(doc.fileName));
 
         const overlayDir = process.env.EUTERPE_OVERLAY_DIR || this.locate("overlay");
-        const scale = Math.min(6, Math.max(2, Math.round(cfg.get<number>("avatarScale") ?? 4)));
+        const scale = Math.min(6, Math.max(1, Math.round(cfg.get<number>("avatarScale") ?? 4)));
         // Off Claude, a pack that doesn't hold up leaves the default pack on stage, never Clawd.
         const fallback = provider === "claude" ? null : findMascot(defaultMascot(provider), bundledMascots, "", provider);
         this.opening = (where, resume, arrival) => (where === "panel"

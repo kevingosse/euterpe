@@ -15,7 +15,7 @@
     // A window that opens where Euterpe stood in VS Code's panel (main.js, arrival): Clawd is
     // already there, as he was, so no entrance; he shows once the window does, and has the session.
     const ARRIVING = !PANEL && params.get("arrive") === "1";
-    const SCALE = Math.max(2, Math.min(6, Math.round(+params.get("scale") || 4)));
+    const SCALE = Math.max(1, Math.min(6, Math.round(+params.get("scale") || 4)));
     const CHARS_PER_SEC = 62;
     const MDX = { openExternal: E.openExternal, copy: E.copy };
 
@@ -146,7 +146,7 @@
             panel.style.bottom = "10px";
         } else {
             panel.style.top = "10px";
-            panel.style.bottom = `${Math.max(120, window.innerHeight - a.headTop + 30)}px`;
+            panel.style.bottom = `${Math.max(30 * SCALE, window.innerHeight - a.headTop + 30)}px`;
         }
         // by the upper-left corner of Clawd's head (emotes pop up on the right), or its right if
         // he's at the window's left side

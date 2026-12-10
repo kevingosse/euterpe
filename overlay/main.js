@@ -39,7 +39,7 @@ function readMascot(file) {
 
 const port = argValue("euterpe-port");
 const token = process.env.EUTERPE_OVERLAY_TOKEN || "";
-const scale = Math.max(2, Math.min(6, Math.round(Number(argValue("euterpe-scale")) || 4)));
+const scale = Math.max(1, Math.min(6, Math.round(Number(argValue("euterpe-scale")) || 4)));
 // The body to wear, if not Clawd: a mascot pack (renderer/clawd/pack.js checks and draws it). The
 // fallback is what a pack that doesn't hold up leaves on stage (none: Clawd; a mind that isn't on
 // Claude never wears Clawd).

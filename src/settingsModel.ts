@@ -13,7 +13,7 @@ import type { StartedWith } from "./session";
 /** The efforts Euterpe offers, of those claude --effort and the APIs take, as package.json lists them. */
 export const EFFORTS = ["low", "medium", "high", "xhigh"] as const;
 /** Avatar sizes: screen pixels per art pixel. */
-export const AVATAR_SCALES = [2, 3, 4, 5, 6] as const;
+export const AVATAR_SCALES = [1, 2, 3, 4, 5, 6] as const;
 /** The settings that are paths on this computer (machine-scoped: the writer's own settings only). */
 export const PATH_SETTINGS = ["homeDir", "claudeConfigDir", "claudePath"] as const;
 export type PathSetting = typeof PATH_SETTINGS[number];

@@ -90,7 +90,7 @@ export class PanelHost implements vscode.WebviewViewProvider {
 export interface PanelOptions {
     /** overlay/renderer: the page and its files. */
     pageDir: string;
-    /** Avatar pixel scale (2..6): his size where the panel has room for it. */
+    /** Avatar pixel scale (1..6): his size where the panel has room for it. */
     scale: number;
     theme: "claude" | "openai" | "copilot";
     mascot: Worn | null;

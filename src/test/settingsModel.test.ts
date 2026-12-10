@@ -40,6 +40,8 @@ test("choices are checked before they become settings", () => {
     assert.deepEqual(checkSetting("persona", "warm"), { key: "persona", value: "warm" });
     assert.equal(checkSetting("persona", "../warm"), null);
     assert.equal(checkSetting("mascot", "sub/boo"), null);
+    assert.deepEqual(checkSetting("avatarScale", 1), { key: "avatarScale", value: 1 });
+    assert.equal(checkSetting("avatarScale", 0), null);
     assert.equal(checkSetting("avatarScale", 7), null);
     assert.equal(checkSetting("avatarScale", "4"), null);
     assert.equal(checkSetting("effort", "extreme"), null);

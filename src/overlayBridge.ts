@@ -17,7 +17,7 @@ export interface OverlayOptions {
     overlayDir: string;
     /** The Electron executable that runs it (see electronRuntime.ts). */
     electronPath: string;
-    /** Avatar pixel scale (2..6), passed through to the overlay. */
+    /** Avatar pixel scale (1..6), passed through to the overlay. */
     scale: number;
     /** The mascot pack to wear (mascots.ts); null wears Clawd. */
     mascotFile?: string | null;
