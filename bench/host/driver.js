@@ -256,6 +256,13 @@ function createDriver(ctx) {
             /** The chat log says this (a message from Euterpe, the writer, or the system). */
             chat: (text) => act("overlay", "wait-chat", text),
         },
+        /** Euterpe in VS Code's panel (euterpe.panel): the same hands as in her window (overlay). */
+        panel: {
+            ready: () => act("panel", "ready"),
+            do: (action, ...args) => act("panel", action, ...args),
+            bubble: () => act("panel", "wait-bubble"),
+            chat: (text) => act("panel", "wait-chat", text),
+        },
         webview: {
             do: (action, ...args) => act("webview", action, ...args),
             panel: () => [...wb.panels.values()][0],

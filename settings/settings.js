@@ -258,8 +258,11 @@
                         <p class="muted small">${(SIZES.find(([v]) => v === scale) || SIZES[2])[1]}</p>
                     </div>
                     <div class="field">
-                        ${toggle("stayInWindow", "Stay in VS Code's window", "It moves with it, and other windows cover it as they cover VS Code. Off: always on top, anywhere on your screens.")}
+                        ${toggle("panel", "In a panel", "In a panel of VS Code's rather than over its window.")}
                     </div>
+                    ${state.values.panel ? "" : h`<div class="field">
+                        ${toggle("stayInWindow", "Stay in VS Code's window", "It moves with it, and other windows cover it as they cover VS Code. Off: always on top, anywhere on your screens.")}
+                    </div>`}
                     ${m ? h`<button class="link" data-run="modelSheet" data-arg="${m.id}">See its model sheet</button>` : ""}
                 </div>
             </div>

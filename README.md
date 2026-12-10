@@ -35,6 +35,7 @@ Euterpe walks onto your screen, reads its memory and the document you're on (Mar
   - Asking for a suggestion gets a suggestion, not an edit: Euterpe never changes your text unasked, and nothing lands without your click.
 - **Notes badge**: the yellow badge by Euterpe's head counts the notes it's holding back (a typo, a repeated word). Click it to hear them.
 - **In VS Code's window**: drag Euterpe anywhere in it. It moves with the window, and other windows cover it as they cover VS Code (with `euterpe.stayInWindow` off, it stays on top, anywhere on your screens). Right-click it for a menu. It never takes your keyboard, except while the chat is open.
+- **Or in a panel**: **Move to a Panel** (Euterpe's right-click menu, the session menu, or `euterpe.panel`) puts Euterpe in a panel of VS Code's, the secondary side bar by default, like any view. The session goes on. Drag Euterpe anywhere in the panel; it shrinks to fit a small one, and makes room for the chat. The panel's title bar has the way back.
 - **It reads along**: it follows you from file to file, sees your selection, and notices when you save, pause, or wander off.
 - **Beyond the page**: Euterpe can do what an agent does (read your notes elsewhere, run a command, fact-check on the web, commit the post) **when you ask**. Unasked, it only looks around your workspace and the web.
 - **Session menu**: click **Euterpe** in the status bar during a session to talk, end the session (a goodbye first), open Euterpe's memory, or choose a persona, a mascot or a model.
@@ -88,6 +89,7 @@ Euterpe takes a short look whenever you pause, mostly served from the prompt cac
 | `euterpe.persona` | `cheeky` | Who Euterpe is: `cheeky`, `warm`, `editor`, `coach`, `drill-sergeant`, `fan`, or one of yours in `~/.euterpe/personas/` (**Choose Persona**). |
 | `euterpe.mascot` | `clawd` | Euterpe's body: `clawd` (on Claude; Inky otherwise), `boo`, `mochi`, `inky`, `clippy`, or one of yours in `~/.euterpe/mascots/` (**Choose Mascot**). |
 | `euterpe.avatarScale` | `4` | On-screen size of Euterpe's pixels (2–6). 3 is a quieter presence. |
+| `euterpe.panel` | `false` | Euterpe in a panel of VS Code's rather than over its window. Switches during a session too. |
 | `euterpe.stayInWindow` | `true` | Keep Euterpe in VS Code's window: it moves with it, and other windows cover it as they cover VS Code. Off: always on top, anywhere on your screens. Not when VS Code runs on Wayland itself (Linux): there Euterpe floats freely. |
 | `euterpe.followActiveEditor` | `true` | Follow you to whatever document you switch to. When off, Euterpe stays with the document the session started on. |
 | `euterpe.claudeConfigDir` | *(inherited)* | Claude Code config folder for the mind (`CLAUDE_CONFIG_DIR`): which login pays, which settings it reads. Useful if you keep several Claude Code setups, say a personal subscription and a work API key. |

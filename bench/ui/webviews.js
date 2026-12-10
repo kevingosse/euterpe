@@ -3,7 +3,7 @@
 // Policy stays: the bench's scripts carry its nonce.
 import { net } from "./net.js";
 import { el } from "./util.js";
-import { W } from "./workbench.js";
+import { W, manifest } from "./workbench.js";
 
 const THEMES = {
     dark: {
@@ -40,7 +40,70 @@ window.benchWebview = {
     setState(id, s) { const p = panels.get(id); if (p) { p.state = JSON.parse(JSON.stringify(s ?? null)); } },
     themeClass() { return W.light ? "vscode-light" : "vscode-dark"; },
     vars() { return THEMES[W.light ? "light" : "dark"]; },
+    contextMenu(id, info) { webviewMenu(id, info); },
 };
+
+// ---------- VS Code's context menu in a webview: package.json's webview/context items, then Cut/Copy/Paste ----------
+let openWebviewMenu = null;
+function whenHolds(expr, ctx) {
+    if (!expr) { return true; }
+    return expr.split("||").some((alt) => alt.split("&&").every((term) => {
+        const t = term.trim();
+        const m = /^([\w.]+)\s*(==|!=)\s*'?([^']*)'?$/.exec(t);
+        if (m) { return (String(ctx[m[1]] ?? "") === m[3]) === (m[2] === "=="); }
+        const k = /^(!)?([\w.]+)$/.exec(t);
+        return k ? !!ctx[k[2]] !== !!k[1] : false;
+    }));
+}
+function closeWebviewMenu() { openWebviewMenu?.node.remove(); openWebviewMenu = null; }
+function webviewMenu(id, info) {
+    closeWebviewMenu();
+    const p = panels.get(id), pkg = manifest();
+    if (!p || !pkg?.menus) { return; }
+    const ctx = { webviewId: p.viewType, ...info.context };
+    const groups = new Map();
+    for (const item of pkg.menus["webview/context"] || []) {
+        if (!whenHolds(item.when, ctx)) { continue; }
+        const [group, order] = (item.group || "navigation").split("@");
+        const cmd = (pkg.commands || []).find((c) => c.command === item.command);
+        if (!groups.has(group)) { groups.set(group, []); }
+        groups.get(group).push({ label: cmd?.title || item.command, order: Number(order) || 0, run: () => net.host({ type: "command", command: item.command, args: [ctx] }) });
+    }
+    const rows = [...groups.keys()].sort().map((g) => groups.get(g).sort((a, b) => a.order - b.order));
+    if (!info.context.preventDefaultContextMenuItems) {
+        const doc = p.frame.contentDocument;
+        rows.push([["Cut", "cut"], ["Copy", "copy"], ["Paste", "paste"]].map(([label, cmd]) => ({ label, vscode: true, run: () => doc.execCommand(cmd) })));
+    }
+    const items = rows.filter((r) => r.length);
+    if (!items.length) { return; }
+    const node = el("div", { class: "emenu", "data-surface": "webview-menu", "data-source": "package.json" });
+    items.forEach((group, gi) => {
+        if (gi) { node.append(el("div", { class: "sep" })); }
+        for (const it of group) {
+            const row = el("div", { "data-role": "menu-item", "data-menu-label": it.label, ...(it.vscode ? { "data-vscode": "1", title: "VS Code's own" } : {}) }, it.label);
+            row.addEventListener("click", (e) => { e.stopPropagation(); closeWebviewMenu(); it.run(); });
+            node.append(row);
+        }
+    });
+    const desk = document.getElementById("desktop"), d = desk.getBoundingClientRect(), f = p.frame.getBoundingClientRect();
+    node.style.left = `${Math.min(f.left - d.left + info.x, desk.clientWidth - 240)}px`;
+    node.style.top = `${f.top - d.top + info.y}px`;
+    desk.append(node);
+    openWebviewMenu = { node };
+}
+document.addEventListener("pointerdown", (e) => { if (openWebviewMenu && !openWebviewMenu.node.contains(e.target) && !document.body.classList.contains("comment-on")) { closeWebviewMenu(); } }, true);
+/** The scenario picks an item of the webview's menu (by label), or dismisses it (null). */
+export function pickWebviewMenu(label) {
+    if (!openWebviewMenu) { return false; }
+    if (label === null) { closeWebviewMenu(); return true; }
+    const row = [...openWebviewMenu.node.querySelectorAll("[data-role=menu-item]")].find((r) => r.dataset.menuLabel === label);
+    if (!row) { return false; }
+    row.click();
+    return true;
+}
+export const webviewMenuShown = () => !!openWebviewMenu;
+/** The frame of a webview view (the secondary side bar's), for the scenario's hands. */
+export const viewFrame = (viewType) => [...panels.values()].find((p) => p.viewType === viewType)?.frame || null;
 
 W.webviews = { holder: (id) => panels.get(id)?.holder };
 
@@ -111,6 +174,7 @@ function validationBubble(frame, field) {
 }
 
 export function resetWebviews() {
+    closeWebviewMenu();
     document.querySelector(".validation-bubble")?.remove();
     for (const p of panels.values()) { p.holder.remove(); }
     panels.clear();

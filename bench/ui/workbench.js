@@ -21,6 +21,9 @@ export const W = {
     panel: { visible: false, view: "output" },
     tooltip: null,           // status item id with its tooltip shown
     webviews: null,          // set by webviews.js: id -> { frame }
+    views: new Map(),        // webview views shown: view id -> webview id (the secondary side bar)
+    auxWidth: 300,
+    auxShare: 0,             // the height another view (Outline) takes in the side bar, if any
     interactive: () => true,
     light: false,
 };
@@ -42,6 +45,7 @@ export function mountWorkbench(desktop) {
                 <div class="vsc-editors" id="vsc-editors"></div>
                 <div class="vsc-panel hidden" id="vsc-panel" data-surface="panel"></div>
             </div>
+            <div class="vsc-aux hidden" id="vsc-aux" data-surface="secondary-sidebar"></div>
         </div>
         <div class="vsc-status" id="vsc-status" data-surface="statusbar"><div class="left" id="sb-left"></div><div class="right" id="sb-right"></div></div>
         <div id="webview-layer"></div>
@@ -53,6 +57,9 @@ export function mountWorkbench(desktop) {
     fetch("/repo/package.json").then((r) => r.json()).then((p) => { pkg.menus = p.contributes.menus; pkg.commands = p.contributes.commands; pkg.json = p; render(); });
     render();
 }
+
+/** Euterpe's package.json, once read: its menus and commands. */
+export const manifest = () => pkg;
 
 export function setLight(on) { W.light = on; W.root?.classList.toggle("light", on); for (const f of document.querySelectorAll(".webview-frame")) { f.dispatchEvent(new CustomEvent("bench:theme")); } }
 
@@ -73,7 +80,8 @@ net.on("doc", (m) => {
 });
 net.on("selection", (m) => { W.selections.set(m.uri, m); });
 net.on("statusbar", (m) => { W.status = m.items; renderStatus(); });
-net.on("context", (m) => { W.context = m.keys; renderEditors(); });
+net.on("context", (m) => { W.context = m.keys; renderEditors(); renderAux(); });
+net.on("view", (m) => { if (m.op === "show") { W.views.set(m.viewId, m.id); renderAux(); } });
 net.on("settings", (m) => { W.settings = { user: m.user, workspace: m.workspace }; refreshPages(); });
 net.on("trust", (m) => { W.trusted = m.trusted; if (W.world) { W.world.trusted = m.trusted; } renderStatus(); refreshPages(); });
 net.on("world", (m) => { W.world = m; W.trusted = m.trusted; W.settings = { user: m.user, workspace: m.workspace }; renderSidebar(); renderStatus(); });
@@ -111,10 +119,47 @@ export function resetWorkbench() {
     W.panel = { visible: false, view: "output" };
     W.tooltip = null;
     W.world = null;
+    W.views = new Map();
+    W.auxWidth = 300;
+    W.auxShare = 0;
     render();
 }
 
-export function render() { if (!W.root) { return; } renderSidebar(); renderEditors(); renderPanel(); renderStatus(); }
+export function render() { if (!W.root) { return; } renderSidebar(); renderEditors(); renderAux(); renderPanel(); renderStatus(); }
+
+// ---------- the secondary side bar: the extension's webview views (package.json, contributes.views) ----------
+export function renderAux() {
+    const aux = W.root?.querySelector("#vsc-aux");
+    if (!aux || !pkg.json) { return; }
+    const views = Object.values(pkg.json.contributes.views || {}).flat().filter((v) => v.type === "webview" && W.views.has(v.id) && whenTrue(v.when));
+    aux.classList.toggle("hidden", !views.length);
+    aux.style.width = `${W.auxWidth}px`;
+    aux.innerHTML = "";
+    for (const v of views) {
+        const actions = el("div", { class: "title-actions" });
+        for (const item of pkg.menus?.["view/title"] || []) {
+            if (item.when && !new RegExp(`view\\s*==\\s*${v.id.replace(/\./g, "\\.")}\\b`).test(item.when)) { continue; }
+            const cmd = (pkg.commands || []).find((c) => c.command === item.command);
+            const icon = /\$\(([\w-]+)\)/.exec(cmd?.icon || "")?.[1] || "circle";
+            const b = el("span", { title: cmd?.title || item.command, data: { command: item.command, manifest: "view/title" } }, el("i", { class: `codicon codicon-${icon}` }));
+            b.addEventListener("click", () => { if (W.interactive()) { net.host({ type: "command", command: item.command, args: [] }); } });
+            actions.append(b);
+        }
+        actions.append(el("span", { title: "Views and More Actions..." }, el("i", { class: "codicon codicon-ellipsis" })));
+        aux.append(el("div", { class: "aux-head" }, el("span", { class: "aux-title", text: v.name.toUpperCase() }), actions));
+        aux.append(el("div", { class: "webview-slot aux-slot", "data-panel": W.views.get(v.id) }));
+    }
+    if (views.length && W.auxShare) {
+        const outline = el("div", { class: "aux-other", "data-surface": "vscode-view" }, el("div", { class: "aux-head" }, el("span", { class: "aux-title", text: "OUTLINE" })));
+        for (const h of ["Why my benchmarks lied to me", "The setup", "What the profiler said"]) { outline.append(el("div", { class: "aux-row" }, el("i", { class: "codicon codicon-symbol-string" }), ` ${h}`)); }
+        outline.style.height = `${W.auxShare}px`;
+        aux.append(outline);
+    }
+    requestAnimationFrame(() => placeWebviews());
+}
+
+/** The secondary side bar's width (the writer drags its edge), and the height another view takes in it. */
+export function setAuxWidth(w, share) { W.auxWidth = Math.max(170, Math.min(900, w)); if (share !== undefined) { W.auxShare = share; } renderAux(); }
 
 // ---------- the explorer ----------
 function renderSidebar() {

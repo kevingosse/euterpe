@@ -740,6 +740,45 @@ function createVscode(bench) {
     function asWebviewUri(uri) {
         return Uri.parse(`${bench.origin}/fs/${encodeURIComponent(uriOf(uri).fsPath).replace(/%2F/gi, "/").replace(/%5C/gi, "/").replace(/%3A/gi, ":")}`);
     }
+    // Webview views (a view of the extension's, in a side bar): one per view id, made when VS Code
+    // first shows the view (its .open or .focus command), drawn by the page in the secondary side bar.
+    const viewProviders = new Map();   // view id -> { provider, options, view }
+    let viewSeq = 0;
+    function revealView(viewId, preserveFocus) {
+        const v = viewProviders.get(viewId);
+        if (!v) { return; }
+        if (!v.view) {
+            const id = `view-${++viewSeq}`;
+            const receive = new EventEmitter(), dispose = new EventEmitter(), visibility = new EventEmitter();
+            let html = "", options = { ...(v.options?.webviewOptions || {}) };
+            const webview = {
+                get options() { return options; },
+                set options(o) { options = { ...o }; },
+                cspSource: bench.origin,
+                asWebviewUri,
+                get html() { return html; },
+                set html(x) { html = String(x); ui.post({ type: "webview", op: "html", id, html, site: bench.site() }); },
+                postMessage(message) { ui.post({ type: "webview", op: "post", id, message }); return Promise.resolve(true); },
+                onDidReceiveMessage: receive.event,
+            };
+            const view = {
+                viewType: viewId, webview, title: undefined, description: undefined,
+                visible: true,
+                show(keep) { revealView(viewId, keep); },
+                onDidDispose: dispose.event,
+                onDidChangeVisibility: visibility.event,
+                _receive: (m) => receive.fire(m),
+            };
+            v.view = view;
+            panels.set(id, view);
+            ui.post({ type: "webview", op: "create", id, viewType: viewId, title: viewId, site: bench.site() });
+            ui.post({ type: "view", op: "show", id, viewId, focus: !preserveFocus });
+            v.provider.resolveWebviewView(view, { state: undefined }, { isCancellationRequested: false, onCancellationRequested: () => new Disposable(() => { }) });
+            return;
+        }
+        ui.post({ type: "view", op: "show", id: [...panels].find(([, p]) => p === v.view)[0], viewId, focus: !preserveFocus });
+    }
+
     function createWebviewPanel(viewType, title, showOptions, options = {}) {
         const id = `panel-${++panelSeq}`;
         const receive = new EventEmitter(), dispose = new EventEmitter(), viewState = new EventEmitter();
@@ -825,7 +864,10 @@ function createVscode(bench) {
         onDidCloseTerminal: ev.terminalClose.event,
         createWebviewPanel,
         registerWebviewPanelSerializer: (viewType, s) => { serializers.set(viewType, s); return new Disposable(() => serializers.delete(viewType)); },
-        registerWebviewViewProvider: () => new Disposable(() => { }),
+        registerWebviewViewProvider: (viewId, provider, options) => {
+            viewProviders.set(viewId, { provider, options, view: null });
+            return new Disposable(() => viewProviders.delete(viewId));
+        },
         showTextDocument,
         showOpenDialog,
         showSaveDialog: async () => undefined,
@@ -887,6 +929,9 @@ function createVscode(bench) {
         },
         registerTextEditorCommand(id, fn) { return api.commands.registerCommand(id, (...a) => activeEditor && fn(activeEditor, null, ...a)); },
         async executeCommand(id, ...args) {
+            // every view has commands that show it: <view id>.open (options: preserveFocus) and .focus
+            const shows = /^(.+)\.(open|focus)$/.exec(id);
+            if (shows && viewProviders.has(shows[1]) && !commands.has(id)) { revealView(shows[1], shows[2] === "open" && !!args[0]?.preserveFocus); return undefined; }
             const fn = commands.get(id) || builtins[id];
             if (!fn) { bench.log(`(VS Code would run its command ${id}${args.length ? ` with ${JSON.stringify(args).slice(0, 200)}` : ""})`); return undefined; }
             return fn(...args);
@@ -1182,6 +1227,7 @@ function createVscode(bench) {
             ui.post({ type: "settings", user: cfgStore.user, workspace: cfgStore.workspace });
             ui.post({ type: "trust", trusted: world.trusted });
             for (const [id, p] of panels) { ui.post({ type: "webview", op: "create", id, viewType: p.viewType, title: p.title }); ui.post({ type: "webview", op: "html", id, html: p.webview.html }); }
+            for (const [viewId, v] of viewProviders) { if (v.view) { ui.post({ type: "view", op: "show", id: [...panels].find(([, p]) => p === v.view)[0], viewId, focus: false }); } }
         },
     };
     return control;

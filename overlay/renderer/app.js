@@ -3,8 +3,12 @@
 (function () {
     "use strict";
     const C = window.Clawd, E = window.euterpe, MD = window.Markdown;
+    // In VS Code's panel (panel.js, a webview) rather than a window of its own (preload.js): the
+    // page is the panel, and Clawd stands, and is carried, in it.
+    const PANEL = !!E.panel;
+    if (PANEL) document.documentElement.classList.add("in-panel");
 
-    const params = new URLSearchParams(location.search);
+    const params = new URLSearchParams(PANEL ? E.params() : location.search);
     const PORT = params.get("port");
     const TOKEN = params.get("token") || "";
     const DEMO = params.get("demo") === "1";
@@ -58,6 +62,56 @@
     // resize.
     let place = E.initialPlace() || { right: 0, bottom: 0, below: false, held: "" };
     const stageEl = $("stage");
+
+    // In a panel, Clawd's feet are anywhere in it, kept as fractions of the room he has there (0 to
+    // 1 across and down); he's as big as the avatar scale, or smaller to fit. While the chat is
+    // open it takes most of the panel, and he stands under it, smaller still.
+    let spot = (PANEL && E.initialSpot()) || { fx: 0.5, fy: 1 };
+    let feet = null, room = null, placing = false;
+    const MARGIN = 8;
+    // The body around its ground point, in art pixels, with room for a jump or arms up.
+    function bodyBox() {
+        const m = C.mascot;
+        return { left: m.halfWidth + 3, right: m.halfWidth + 3, top: 3 - m.top, bottom: 3 };
+    }
+    // (in whole device pixels per art pixel: the edges stay crisp)
+    function panelScale(chat) {
+        const dpr = window.devicePixelRatio || 1, b = bodyBox();
+        const w = window.innerWidth - 2 * MARGIN, h = window.innerHeight - 2 * MARGIN;
+        let k = Math.min(Math.round(SCALE * dpr), Math.floor((w * dpr) / (b.left + b.right)), Math.floor((h * dpr) / (b.top + b.bottom)));
+        if (chat) k = Math.min(Math.round(k / 2), Math.floor((h * 0.22 * dpr) / (b.top + b.bottom)));
+        return Math.max(1, k) / dpr;
+    }
+    // Where his feet are at k CSS px per art pixel, and the room they have.
+    function feetAt(k, chat) {
+        const b = bodyBox(), w = window.innerWidth, h = window.innerHeight;
+        const r = { x0: MARGIN + b.left * k, x1: w - MARGIN - b.right * k, y0: MARGIN + b.top * k, y1: h - MARGIN - b.bottom * k };
+        const x = r.x1 > r.x0 ? r.x0 + spot.fx * (r.x1 - r.x0) : w / 2;
+        return { x, y: chat || r.y1 <= r.y0 ? r.y1 : r.y0 + spot.fy * (r.y1 - r.y0), room: r };
+    }
+    function placeInPanel() {
+        const chat = !panel.classList.contains("hidden"), b = bodyBox(), m = C.mascot;
+        const h = window.innerHeight, dpr = window.devicePixelRatio || 1;
+        let s = panelScale(chat), at = feetAt(s, chat);
+        // A bubble that fits neither above him nor below (a short panel): while it's up, he stands
+        // at the bottom, smaller, under it.
+        if (!chat && !bubble.classList.contains("hidden")) {
+            sizeBubble(cssPx());
+            const need = bubble.offsetHeight + 10 + 5 * cssPx() + 4;
+            if (need > at.y + (m.top - 1) * s && need > h - (at.y + 2 * s)) {
+                s = Math.max(1, Math.min(Math.round(s * dpr), Math.floor(((h - MARGIN - need) * dpr) / (b.top + b.bottom)))) / dpr;
+                at = feetAt(s, true);
+            }
+        }
+        if (Math.abs(stage.scale - s) > 1e-6) { placing = true; stage.setScale(s); placing = false; }
+        const k = stage.cssPx, { x, y } = at;
+        room = at.room;
+        feet = { x, y, top: y - b.top * k };
+        stageEl.style.left = `${Math.round(x - stage.gx * k)}px`;
+        stageEl.style.top = `${Math.round(y - stage.gy * k)}px`;
+        // toward the middle of the panel, where there's room to look
+        director.gazeDir = x > window.innerWidth / 2 ? -1 : 1;
+    }
     function applyPlace() {
         stageEl.style.right = `${place.right}px`;
         stageEl.style.bottom = `${place.bottom}px`;
@@ -77,8 +131,13 @@
         }));
     }
     function layout() {
+        if (placing) return;
+        if (PANEL) placeInPanel();
         const a = stage.anchor();
-        if (place.below) {
+        if (PANEL) {
+            panel.style.top = "10px";
+            panel.style.bottom = `${Math.round(window.innerHeight - feet.top + 6)}px`;
+        } else if (place.below) {
             panel.style.top = `${Math.round(a.ground + 12)}px`;
             panel.style.bottom = "10px";
         } else {
@@ -100,7 +159,8 @@
         // above Clawd's head, or below his feet; long answers scroll inside the bubble rather than
         // run off the top of a short screen
         let room;
-        if (place.below) {
+        if (PANEL) placeBubbleInPanel(a, px);
+        else if (place.below) {
             const top = Math.round(a.ground + 6 + 5 * px);
             bubble.style.top = `${top}px`;
             bubble.style.bottom = "";
@@ -111,12 +171,28 @@
             bubble.style.top = "";
             room = window.innerHeight - bottom - 24 - 4 * px;
         }
-        bubbleContent.style.maxHeight = `${Math.max(80, Math.min(340, room))}px`;
+        if (!PANEL) bubbleContent.style.maxHeight = `${Math.max(80, Math.min(340, room))}px`;
         const w = bubble.offsetWidth;
         const right = Math.min(window.innerWidth - 10 - px, a.x + 70);
         const left = Math.max(8 + px, right - w);
         bubble.style.left = `${Math.round(left)}px`;
         tail.style.left = `${Math.round(Math.min(w - 8 * px, Math.max(px, a.x - left - 3 * px)))}px`;
+    }
+    // In a panel: as wide and tall as it holds; above Clawd, or below him if there's more room
+    // there and it doesn't fit above; over him if it fits neither (a small panel).
+    function sizeBubble(px) {
+        bubble.style.maxWidth = `${Math.min(300, window.innerWidth - 20 - 2 * px)}px`;
+        // (at most two thirds of the panel: long answers scroll)
+        bubbleContent.style.maxHeight = `${Math.max(40, Math.min(340, window.innerHeight * 0.67 - 24 - 4 * px))}px`;
+    }
+    function placeBubbleInPanel(a, px) {
+        const h0 = window.innerHeight, pad = 4;
+        sizeBubble(px);
+        const h = bubble.offsetHeight, over = a.headTop - 10 - 5 * px, under = a.ground + 6 + 5 * px;
+        const below = h > over - pad && h0 - pad - under > over - pad;
+        bubble.classList.toggle("below", below);
+        bubble.style.top = `${Math.round(below ? Math.max(pad, Math.min(under, h0 - pad - h)) : Math.max(pad, over - h))}px`;
+        bubble.style.bottom = "";
     }
     drawTail();
     applyPlace();
@@ -153,7 +229,8 @@
         MD.wire(bubbleContent, MDX);
         bubbleContent.scrollTop = 0;
         bubbleText = text;
-        positionBubble();
+        if (PANEL) layout();   // (Clawd may make room for it)
+        else positionBubble();
         const slots = textNodes(bubbleContent).map((node) => {
             const ghost = document.createElement("span");
             ghost.className = "ghost";
@@ -192,9 +269,10 @@
         clearTimeout(hideTimer);
         stopTyping();
         if (bubble.classList.contains("hidden")) return;
-        if (instant) { bubble.classList.add("hidden"); return; }
+        const gone = () => { bubble.classList.add("hidden"); if (PANEL) layout(); };   // (Clawd takes the room back)
+        if (instant) { gone(); return; }
         bubble.classList.add("leaving");
-        setTimeout(() => { if (bubble.classList.contains("leaving")) bubble.classList.add("hidden"); }, 220);
+        setTimeout(() => { if (bubble.classList.contains("leaving")) gone(); }, 220);
     }
     bubble.addEventListener("click", (e) => {
         if (e.target.closest("a, .copy-btn") || window.getSelection().toString()) return;
@@ -320,6 +398,7 @@
         panel.classList.add("hidden");
         input.blur();
         E.blurWindow();   // the keyboard goes back to the editor
+        if (PANEL) layout();   // Clawd grows back
         refreshIgnore(true);
     }
     let lastToggle = 0;
@@ -410,6 +489,7 @@
     }
 
     function send(msg) {
+        if (PANEL) return E.send(msg);
         if (ws && ws.readyState === WebSocket.OPEN) { ws.send(JSON.stringify(msg)); return true; }
         return false;
     }
@@ -526,13 +606,27 @@
     // re-check as things move under a still mouse (Clawd walks in, a bubble appears...)
     stage.onDraw = () => { if (lastPointer && !holding()) setIgnore(!interactiveAt(lastPointer.x, lastPointer.y)); };
 
-    // Clawd: click = boop + chat, drag = carry Clawd around (dangling).
+    // Clawd: click = boop + chat, drag = carry Clawd around (dangling). A window of his own is
+    // moved by main.js; in a panel, he's moved in it here.
+    let carry = null;
     function endClawdDrag() {
         press = null;
         if (!dragging) return;
         dragging = false;
-        E.dragEnd();
+        if (PANEL) { carry = null; E.saveSpot(spot); }
+        else E.dragEnd();
         director.dragEnd(now());
+    }
+    function carryStart(e) {
+        carry = { dx: e.clientX - feet.x, dy: e.clientY - feet.y, x: feet.x, y: feet.y, t: performance.now() };
+    }
+    function carryMove(e) {
+        const frac = (v, a, b) => (b > a ? Math.max(0, Math.min(1, (v - a) / (b - a))) : 0.5);
+        spot = { fx: frac(e.clientX - carry.dx, room.x0, room.x1), fy: chatOpen() ? spot.fy : frac(e.clientY - carry.dy, room.y0, room.y1) };
+        layout();
+        const t = performance.now(), dt = Math.max(1, t - carry.t);
+        director.dragMove(now(), ((feet.x - carry.x) * 1000) / dt, ((feet.y - carry.y) * 1000) / dt);
+        Object.assign(carry, { x: feet.x, y: feet.y, t });
     }
     document.addEventListener("pointerdown", (e) => {
         if (e.button !== 0 || onUi(e.target) || !stage.hit(e.clientX, e.clientY)) return;
@@ -540,10 +634,12 @@
         document.body.setPointerCapture(e.pointerId);
     });
     document.addEventListener("pointermove", (e) => {
-        if (!press || dragging) return;
+        if (!press) return;
+        if (dragging) { if (carry) carryMove(e); return; }
         if (Math.hypot(e.screenX - press.x, e.screenY - press.y) > 4) {
             dragging = true;
-            E.dragStart();
+            if (PANEL) carryStart(e);
+            else E.dragStart();
             director.dragStart(now());
         }
     });
@@ -563,7 +659,7 @@
 
     // the chat header drags the window too, once the pointer really moves
     $("chat-header").addEventListener("pointerdown", (e) => {
-        if (e.button !== 0 || e.target.closest("button")) return;
+        if (PANEL || e.button !== 0 || e.target.closest("button")) return;
         const el = e.currentTarget, sx = e.screenX, sy = e.screenY;
         el.setPointerCapture(e.pointerId);
         let moving = false;
@@ -611,6 +707,12 @@
     window.addEventListener("blur", endResize);
 
     document.addEventListener("contextmenu", (e) => {
+        if (PANEL) {
+            // VS Code's own menu: Euterpe's on Clawd, Cut/Copy/Paste on text, none elsewhere
+            const ui = onUi(e.target), clawd = !ui && stage.hit(e.clientX, e.clientY);
+            document.body.dataset.vscodeContext = JSON.stringify(clawd ? { webviewSection: "mascot", preventDefaultContextMenuItems: true } : ui ? {} : { preventDefaultContextMenuItems: true });
+            return;
+        }
         e.preventDefault();
         if (onUi(e.target)) {
             const editable = e.target === input;
@@ -623,6 +725,7 @@
     E.onMenu((cmd) => {
         if (cmd === "talk") openChat(true);
         else if (cmd === "close") { if (!send({ type: "close" })) leave(); }
+        else if (cmd === "panel") send({ type: "panel" });
     });
 
     // ---------- demo (npm run demo): a scripted tour, no VS Code needed ----------
@@ -649,6 +752,7 @@
     }
 
     if (DEMO) runDemo();
+    else if (PANEL) E.connect(onMessage);
     else connect();
     // for dev tooling (sheets, the end-to-end test script): type as the writer would
     window.__euterpe = { director, stage, onMessage, openChat, closeChat, type(text) { openChat(true); input.value = text; submit(); } };

@@ -6,12 +6,14 @@ import {
     PlanNotAllowed, Registration, revokeLogin, signIn, SignInCancelled, SignInNeeded,
 } from "./chatgpt";
 import { ClaudeInstall, resolveClaude } from "./claudeCli";
+import { updateSetting } from "./config";
 import { COPILOT_VENDOR, copilotApi, copilotDefault, CopilotModel, copilotModelsOf } from "./copilot";
 import { AvatarRuntime } from "./avatarRuntime";
 import { bundledElectron, findElectron, sweepStorage, unpackElectron } from "./electronRuntime";
 import { chooseMascotCommand, installMascot, previewMascot } from "./mascotCommands";
 import { chooseModelCommand } from "./modelCommands";
 import { defaultModel, modelName, rememberCopilotModels, sameModel } from "./models";
+import { PANEL_VIEW, PanelHost } from "./panel";
 import { choosePersonaCommand, installPersona, newPersona } from "./personaCommands";
 import { EditProposals } from "./proposals";
 import { CHATGPT_SECRET, Endpoint, endpointFor, Provider, providerFor, secretName } from "./providers";
@@ -35,6 +37,7 @@ let trustTimer: NodeJS.Timeout | undefined;
 let lastDocument: vscode.TextDocument | undefined;
 /** Electron, for the avatar's window: the one Euterpe carries (unpacked in the background on macOS: avatarRuntime.ts). */
 let runtime: AvatarRuntime;
+let panelHost: PanelHost;
 let statusItem: vscode.StatusBarItem;
 let output: vscode.OutputChannel;
 let root = "";
@@ -137,10 +140,15 @@ export function activate(context: vscode.ExtensionContext): EuterpeApi {
     }, 30_000);
     context.subscriptions.push({ dispose: () => clearTimeout(sweep) });
 
+    // Euterpe in VS Code's panel (euterpe.panel): the page lives on while the view is out of sight.
+    panelHost = new PanelHost(state);
     context.subscriptions.push(
         output,
         statusItem,
         events,
+        vscode.window.registerWebviewViewProvider(PANEL_VIEW, panelHost, { webviewOptions: { retainContextWhenHidden: true } }),
+        vscode.commands.registerCommand("euterpe.moveToPanel", () => movePanel(true)),
+        vscode.commands.registerCommand("euterpe.moveOutOfPanel", () => movePanel(false)),
         vscode.commands.registerCommand("euterpe.startSession", () => startSession()),
         vscode.commands.registerCommand("euterpe.endSession", endSession),
         vscode.commands.registerCommand("euterpe.toggleSession", () => (session ? sessionMenu() : startSession())),
@@ -292,7 +300,7 @@ async function startSession(document?: vscode.TextDocument): Promise<void> {
         if (!mind) { return; }
         const electron = await obtainElectron();
         if (!electron) { return; }
-        const s = new WritingSession(doc, root, { electronPath: electron, mind }, {
+        const s = new WritingSession(doc, root, { electronPath: electron, mind, panel: panelHost }, {
             log,
             onLeaving: () => { if (session === s) { setStatus("leaving"); } },
             onEnded: () => {
@@ -730,6 +738,7 @@ async function talk(): Promise<void> {
         return;
     }
     const s = session;
+    if (s.talkInPlace()) { return; }
     const text = await vscode.window.showInputBox({
         title: "Talk to Euterpe",
         prompt: "Euterpe sees your document, cursor and selection. Enter to send, Esc to cancel.",
@@ -753,6 +762,9 @@ async function sessionMenu(): Promise<void> {
             { id: "reject", label: "$(discard) Reject Euterpe's edit" },
         ] : []),
         { id: "talk", label: "$(comment-discussion) Talk to Euterpe", description: TALK_KEYS },
+        s.where === "panel"
+            ? { id: "panel", label: "$(link-external) Move out of the panel" }
+            : { id: "panel", label: "$(layout-sidebar-right) Move to a panel" },
         { id: "end", label: "$(sign-out) End writing session", description: "Euterpe says goodbye first" },
         { id: "memory", label: "$(book) Open Euterpe's memory" },
         { id: "persona", label: "$(person) Choose persona", description: "from the next session" },
@@ -766,6 +778,7 @@ async function sessionMenu(): Promise<void> {
         case "accept": s.decideEdit(true, edit); break;
         case "reject": s.decideEdit(false, edit); break;
         case "talk": await talk(); break;
+        case "panel": await movePanel(s.where !== "panel"); break;
         case "end": await endSession(); break;
         case "memory": await openMemory(); break;
         case "persona": await choosePersonaCommand(host); break;
@@ -773,6 +786,15 @@ async function sessionMenu(): Promise<void> {
         case "model": await chooseModelCommand(host); break;
         case "settings": SettingsPanel.show(host); break;
         case "log": output.show(); break;
+    }
+}
+
+/** Euterpe in VS Code's panel, or out of it (euterpe.panel): the session moves there now. */
+async function movePanel(on: boolean): Promise<void> {
+    try {
+        await updateSetting("panel", on);
+    } catch (err) {
+        void vscode.window.showErrorMessage((err as Error).message);
     }
 }
 

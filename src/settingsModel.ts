@@ -50,6 +50,7 @@ export const SETTINGS = {
     mascot: (v: unknown) => (typeof v === "string" && isMascotId(v) ? v : null),
     avatarScale: oneOf(AVATAR_SCALES as readonly number[]),
     stayInWindow: bool,
+    panel: bool,
     provider: oneOf(PROVIDERS as readonly string[]),
     model: modelValue,
     openaiModel: modelValue,

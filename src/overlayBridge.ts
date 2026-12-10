@@ -3,7 +3,8 @@ import * as crypto from "crypto";
 import { EventEmitter } from "events";
 import { WebSocket, WebSocketServer } from "ws";
 import { linuxSwitches, needsNoSandbox } from "./electronRuntime";
-import { Expression, FromOverlay, HistoryRow, HostState, ToOverlay } from "./protocol";
+import { Presence, Scene } from "./presence";
+import { FromOverlay, HostState, ToOverlay } from "./protocol";
 
 /**
  * A window that went away unasked opens again after these waits (a computer waking up can take a
@@ -11,8 +12,6 @@ import { Expression, FromOverlay, HistoryRow, HostState, ToOverlay } from "./pro
  */
 const RESPAWN_DELAYS_MS = [1_000, 4_000, 15_000];
 const RESPAWN_WINDOW_MS = 120_000;
-/** The chat rows a new window gets back. */
-const HISTORY_ROWS = 200;
 
 export interface OverlayOptions {
     overlayDir: string;
@@ -33,55 +32,10 @@ export interface OverlayOptions {
     log: (msg: string) => void;
     /** Waits before opening a new window (tests); RESPAWN_DELAYS_MS by default. */
     respawnDelaysMs?: number[];
-}
-
-type ProposalRow = Extract<HistoryRow, { kind: "proposal" }>;
-
-/**
- * What the window shows that a new one should show too: the chat's rows, the notes badge, the
- * mood the mind last asked for, the thinking dots.
- */
-class Scene {
-    private rows: HistoryRow[] = [];
-    private notes = 0;
-    private expression: Expression | null = null;
-    private thinking = false;
-
-    record(msg: ToOverlay): void {
-        switch (msg.type) {
-            case "mind":
-                this.thinking = false;
-                this.expression = msg.expression;
-                this.notes = msg.notes;
-                if (msg.say) { this.add({ kind: "euterpe", text: msg.say }); }
-                break;
-            case "status":
-                this.thinking = msg.state === "thinking";
-                break;
-            case "user-echo":
-                this.add({ kind: "user", text: msg.text });
-                break;
-            case "error":
-                this.thinking = false;
-                this.add({ kind: "error", text: msg.text });
-                break;
-            case "proposal": {
-                const row = this.rows.find((r): r is ProposalRow => r.kind === "proposal" && r.id === msg.id);
-                if (row) { row.state = msg.state; }
-                else if (msg.state === "pending") { this.add({ kind: "proposal", id: msg.id, file: msg.file, state: msg.state }); }
-                break;
-            }
-        }
-    }
-
-    snapshot(): ToOverlay {
-        return { type: "history", rows: this.rows.map((r) => ({ ...r })), notes: this.notes, expression: this.expression, thinking: this.thinking };
-    }
-
-    private add(row: HistoryRow): void {
-        this.rows.push(row);
-        if (this.rows.length > HISTORY_ROWS) { this.rows.splice(0, this.rows.length - HISTORY_ROWS); }
-    }
+    /** The session's scene (it outlives this window); a new one by default. */
+    scene?: Scene;
+    /** Euterpe moved here from the panel: the first window shows the session so far too. */
+    resume?: boolean;
 }
 
 /** A page connecting for the first time since it loaded (it says so), rather than one connecting again. */
@@ -102,14 +56,15 @@ function freshPage(url: string | undefined): boolean {
  * Events: "message" (FromOverlay), "died" (the overlay is gone for good, unasked: with the reason
  * when it couldn't be started at all, and `again` when it kept going away).
  */
-export class OverlayBridge extends EventEmitter {
+export class OverlayBridge extends EventEmitter implements Presence {
+    readonly where = "window";
     private server: WebSocketServer | null = null;
     private socket: WebSocket | null = null;
     private proc: ChildProcess | null = null;
     private exited: Promise<void> = Promise.resolve();
     private pending: ToOverlay[] = [];
     private closing = false;
-    private readonly scene = new Scene();
+    private readonly scene: Scene;
     /** A window has come up this session. */
     private connected = false;
     /** When windows went away unasked, lately. */
@@ -121,6 +76,7 @@ export class OverlayBridge extends EventEmitter {
 
     constructor(private readonly opts: OverlayOptions) {
         super();
+        this.scene = opts.scene ?? new Scene();
     }
 
     async start(): Promise<void> {
@@ -139,13 +95,19 @@ export class OverlayBridge extends EventEmitter {
             });
             this.server.on("error", reject);
         });
+        // (Euterpe left before her window came: she moved to the panel meanwhile)
+        if (this.closing) {
+            this.server?.close();
+            this.server = null;
+            return;
+        }
 
         this.server!.on("connection", (socket, req) => {
             this.opts.log("overlay connected");
             // A page that just loaded, after the session's first (a new window, or the page reloaded
             // after a crash), is blank: it gets what the last one showed, not what it missed (but
             // still a new body, or the end, if they came meanwhile).
-            const replay = this.connected && freshPage(req.url);
+            const replay = (this.connected || !!this.opts.resume) && freshPage(req.url);
             this.connected = true;
             this.socket = socket;
             if (replay) {
@@ -193,8 +155,13 @@ export class OverlayBridge extends EventEmitter {
     }
 
     /** The body a new window wears (the writer changed it during the session). */
-    wear(mascotFile: string | null): void {
-        this.opts.mascotFile = mascotFile;
+    wear(mascot: { file: string | null }): void {
+        this.opts.mascotFile = mascot.file;
+    }
+
+    /** "Talk to Euterpe" asks in VS Code: a window doesn't take the keyboard from the editor. */
+    talk(): boolean {
+        return false;
     }
 
     /** VS Code's focus, or euterpe.stayInWindow, changed: the window hears of it now, a new one when it opens. */

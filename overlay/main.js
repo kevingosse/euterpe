@@ -776,6 +776,7 @@ ipcMain.on("show-context-menu", () => {
     popupMenu([
         { label: "Talk to Euterpe", click: () => send("talk") },
         { label: "Back to the corner", click: backToCorner },
+        { label: "Move to a panel", click: () => send("panel") },
         { type: "separator" },
         { label: "End writing session", click: () => send("close") },
     ]);

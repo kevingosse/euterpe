@@ -83,7 +83,7 @@ test("a window that goes away is opened again, showing the session so far, in th
     h.bridge.send({ type: "error", text: "Euterpe lost the thread." });
     h.bridge.send({ type: "status", state: "thinking" });
     await h.until("the window to get it all", () => h.got().some((m) => m.type === "status"));
-    h.bridge.wear("/mascots/inky.json");
+    h.bridge.wear({ file: "/mascots/inky.json" });
 
     h.bridge.send(crash);
     await h.until("the window to go", () => h.count(/^overlay exited/) === 1);

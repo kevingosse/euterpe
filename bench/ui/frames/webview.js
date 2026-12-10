@@ -21,4 +21,17 @@
         });
     };
     document.addEventListener("DOMContentLoaded", theme);
+    // VS Code's context menu: the page's data-vscode-context, from the element clicked up (unless the
+    // page handled the click itself).
+    window.addEventListener("contextmenu", (e) => {
+        if (e.defaultPrevented) { return; }
+        e.preventDefault();
+        let context = {};
+        for (let el = e.target instanceof Element ? e.target : null; el; el = el.parentElement) {
+            el = el.closest("[data-vscode-context]");
+            if (!el) { break; }
+            try { context = { ...JSON.parse(el.dataset.vscodeContext), ...context }; } catch { /* VS Code ignores it too */ }
+        }
+        P.contextMenu(panel, { x: e.clientX, y: e.clientY, context, selection: String(window.getSelection() || "") });
+    });
 })();

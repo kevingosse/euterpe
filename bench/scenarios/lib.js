@@ -7,15 +7,17 @@ const HELLO = { expression: "happy", action: "wave", say: "Hey you. A benchmark 
  * Start a writing session as the writer would (the status bar's item), and get to Euterpe's
  * hello: its first turn answered with `hello`, the overlay up, the bubble written out.
  */
-async function startSession(t, { hello = HELLO, command = "euterpe.startSession", wait = true } = {}) {
+async function startSession(t, { hello = HELLO, command = "euterpe.startSession", wait = true, panel = false } = {}) {
     const first = t.mind.turn({ kind: "session_start" });
     t.run(command);
     const turn = await first;
-    await t.overlay.ready();
+    // (in VS Code's panel with euterpe.panel: see 16-panel.js)
+    const body = panel ? t.panel : t.overlay;
+    await body.ready();
     const answered = t.session.response();
     turn.reply(hello);
     await answered;
-    if (wait && hello && hello.say) { await t.overlay.bubble(); }
+    if (wait && hello && hello.say) { await body.bubble(); }
     return turn;
 }
 

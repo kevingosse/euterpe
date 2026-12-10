@@ -16,11 +16,13 @@ import { MindConsole } from "./mindConsole";
 import { defaultModel, modelName, modelSetting, sameModel } from "./models";
 import { ModelApi, OpenAIMind, PlanAuth } from "./openaiMind";
 import { OverlayBridge } from "./overlayBridge";
+import { PanelBridge, PanelHost } from "./panel";
+import { Presence, Scene } from "./presence";
 import { PerceptionWriter } from "./perception";
 import { choosePersona, Persona } from "./personas";
 import { assemblePrompt, platformName } from "./prompt";
 import { Decision, EditProposals } from "./proposals";
-import { HostState, MindResponse } from "./protocol";
+import { FromOverlay, HostState, MindResponse, ToOverlay } from "./protocol";
 import { Endpoint, Provider } from "./providers";
 import { displayName, isWatchable, Sensors } from "./sensors";
 
@@ -88,10 +90,15 @@ export function resolveConfigDir(setting: string): string {
     return dir;
 }
 
-/** One writing session: the mind, the overlay, and the sensors on the writer's documents. */
+/** One writing session: the mind, Euterpe's window or panel, and the sensors on the writer's documents. */
 export class WritingSession implements vscode.Disposable {
     private mind: Mind | null = null;
-    private overlay: OverlayBridge | null = null;
+    /** Where Euterpe is: her window, or VS Code's panel (euterpe.panel). */
+    private body: Presence | null = null;
+    /** What she shows, wherever she is: a new window, or the panel, shows the session so far. */
+    private readonly scene = new Scene();
+    /** Opens her in a window or the panel (set up by start()). */
+    private opening: ((where: "window" | "panel", resume: boolean) => Presence) | null = null;
     private sensors: Sensors | null = null;
     private proposals: EditProposals | null = null;
     private tools: McpServer | null = null;
@@ -162,35 +169,39 @@ export class WritingSession implements vscode.Disposable {
             (!doc || doc.isUntitled ? home : path.dirname(doc.fileName));
 
         const overlayDir = process.env.EUTERPE_OVERLAY_DIR || this.locate("overlay");
-        const overlay = new OverlayBridge({
-            overlayDir,
-            electronPath: this.runtime.electronPath,
-            scale: Math.min(6, Math.max(2, Math.round(cfg.get<number>("avatarScale") ?? 4))),
-            mascotFile: mascot.file,
-            // Off Claude, a pack that doesn't hold up leaves the default pack on stage, never Clawd.
-            fallbackMascotFile: provider === "claude" ? null : findMascot(defaultMascot(provider), bundledMascots, "", provider)?.file ?? null,
-            theme: provider,
-            host: hostState(),
-            log,
-        });
-        this.overlay = overlay;
-        // The window stays in VS Code's (the one with the focus), or anywhere: it hears when either changes.
+        const scale = Math.min(6, Math.max(2, Math.round(cfg.get<number>("avatarScale") ?? 4)));
+        // Off Claude, a pack that doesn't hold up leaves the default pack on stage, never Clawd.
+        const fallback = provider === "claude" ? null : findMascot(defaultMascot(provider), bundledMascots, "", provider);
+        this.opening = (where, resume) => (where === "panel"
+            ? new PanelBridge(this.runtime.panel, {
+                pageDir: path.join(overlayDir, "renderer"), scale, theme: provider, mascot: this.mascot, fallback, scene: this.scene, resume, log,
+            })
+            : new OverlayBridge({
+                overlayDir, electronPath: this.runtime.electronPath, scale, mascotFile: this.mascot.file, fallbackMascotFile: fallback?.file ?? null,
+                theme: provider, host: hostState(), log, scene: this.scene, resume,
+            }));
+        const body = this.open(inPanel() ? "panel" : "window", false);
+        // The window stays in VS Code's (the one with the focus), or anywhere: it hears when either
+        // changes. Euterpe moves to the panel, or out of it, when the writer says.
         this.watchers.push(
-            vscode.window.onDidChangeWindowState(() => overlay.host(hostState())),
-            vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("euterpe.stayInWindow")) { overlay.host(hostState()); } }),
+            vscode.window.onDidChangeWindowState(() => this.body?.host(hostState())),
+            vscode.workspace.onDidChangeConfiguration((e) => {
+                if (e.affectsConfiguration("euterpe.stayInWindow")) { this.body?.host(hostState()); }
+                if (e.affectsConfiguration("euterpe.panel")) { void this.move(inPanel() ? "panel" : "window"); }
+            }),
         );
 
         const debug = cfg.get<boolean>("debugMind") ?? false;
         if (debug) {
             this.console = new MindConsole((text) => {
-                overlay.send({ type: "user-echo", text });
+                this.show({ type: "user-echo", text });
                 this.talk(text);
             });
         }
 
         const sensors = new Sensors(this.document, {
             wake: (reason) => void this.mind?.requestPerception(reason),
-            typing: (active) => overlay.send({ type: "activity", typing: active }),
+            typing: (active) => this.show({ type: "activity", typing: active }),
             switched: (doc) => log(`following ${doc.fileName}`),
         }, { attention, follow: cfg.get<boolean>("followActiveEditor") ?? true });
         this.sensors = sensors;
@@ -202,7 +213,7 @@ export class WritingSession implements vscode.Disposable {
             resolve: (file) => this.resolveFile(file, workspaceDir),
             displayName,
             apply: (edit) => sensors.ownEdit(() => vscode.workspace.applyEdit(edit)),
-            onState: (id, file, state) => overlay.send({ type: "proposal", id, file, state }),
+            onState: (id, file, state) => this.show({ type: "proposal", id, file, state }),
             onDecided: (file, decision) => {
                 this.events.push(DECISIONS[decision](file));
                 sensors.wake("edit_review");
@@ -294,17 +305,17 @@ export class WritingSession implements vscode.Disposable {
         this.mind = mind;
 
         mind.on("response", (r: MindResponse, turn: "chat" | "perception") => {
-            overlay.send({ type: "mind", expression: r.expression, say: r.say, notes: r.notes, action: r.action });
-            overlay.send({ type: "status", state: "idle" });
+            this.show({ type: "mind", expression: r.expression, say: r.say, notes: r.notes, action: r.action });
+            this.show({ type: "status", state: "idle" });
             this.hooks.onEvent?.({ kind: "response", response: r, turn });
         });
-        mind.on("thinking", () => overlay.send({ type: "status", state: "thinking" }));
+        mind.on("thinking", () => this.show({ type: "status", state: "thinking" }));
         mind.on("turn-error", (text: string, turn: "chat" | "perception") => {
-            overlay.send({ type: "status", state: "idle" });
+            this.show({ type: "status", state: "idle" });
             // A failed silent perception isn't worth bothering the writer about
             // unless it says something they need to know (e.g. a usage limit).
             if (turn === "chat" || /limit|auth|log ?in|credit|key/i.test(text)) {
-                overlay.send({ type: "error", text });
+                this.show({ type: "error", text });
             }
             this.hooks.onEvent?.({ kind: "turn-error", text });
         });
@@ -312,7 +323,7 @@ export class WritingSession implements vscode.Disposable {
         mind.on("compacted", () => this.events.push("your conversation so far was summarized to keep it short, so the whole document comes again."));
         mind.on("restarted", (n: number) => {
             log(`mind restarted (${n})`);
-            overlay.send({ type: "error", text: "Euterpe's mind hiccuped and restarted — back now, still remembering the session." });
+            this.show({ type: "error", text: "Euterpe's mind hiccuped and restarted — back now, still remembering the session." });
         });
         mind.on("died", (message: string) => {
             log(`mind died: ${message}`);
@@ -325,8 +336,8 @@ export class WritingSession implements vscode.Disposable {
         mind.on("signed-out", (why: string) => {
             log(`mind waits for a sign-in: ${why}`);
             this.signedOutWhy = why;
-            overlay.send({ type: "status", state: "idle" });
-            overlay.send({ type: "error", text: "Euterpe's ChatGPT sign-in has ended: continue with ChatGPT in VS Code to go on." });
+            this.show({ type: "status", state: "idle" });
+            this.show({ type: "error", text: "Euterpe's ChatGPT sign-in has ended: continue with ChatGPT in VS Code to go on." });
             this.hooks.onSignInWait?.(true);
             this.askToSignIn();
         });
@@ -355,33 +366,8 @@ export class WritingSession implements vscode.Disposable {
             void vscode.window.showWarningMessage(`${who} can't run Euterpe on ${modelName(failed, provider)}${maybe}. Euterpe is back on ${modelName(back, provider)}.`);
         });
 
-        overlay.on("message", (msg) => {
-            if (msg.type === "chat") {
-                overlay.send({ type: "user-echo", text: msg.text });
-                this.talk(msg.text);
-            } else if (msg.type === "notes") {
-                this.talk(NOTES_REQUEST);
-            } else if (msg.type === "close") {
-                log("writer closed Euterpe from the overlay");
-                void this.end(true);
-            } else if (msg.type === "proposal") {
-                if (msg.decision === "accept") { void proposals.accept(msg.id); }
-                else if (msg.decision === "reject") { proposals.reject(msg.id); }
-                else if (msg.decision === "show") { void proposals.show(msg.id); }
-            }
-        });
-        // (a window that went away once is opened again: see OverlayBridge)
-        overlay.on("died", (why?: string, again?: boolean) => {
-            if (!this.ending) {
-                if (why) { void vscode.window.showErrorMessage(`Euterpe's window couldn't start (${why}): ending the session.`); }
-                else if (again) { void vscode.window.showWarningMessage("Euterpe's window keeps closing — ending the session."); }
-                else { void vscode.window.showInformationMessage("Euterpe's window closed — ending the session."); }
-                void this.end(false);
-            }
-        });
-
         try {
-            await overlay.start();
+            await body.start();
             if (this.tools) {
                 await this.tools.start();
                 this.writePrivate("tools.json", JSON.stringify(this.tools.config()));
@@ -390,17 +376,27 @@ export class WritingSession implements vscode.Disposable {
             this.teardown();
             throw err;
         }
-        if (this.ending || this.finished) { return; } // ended while the overlay was starting
+        if (this.ending || this.finished) { return; } // ended while Euterpe's window was starting
         mind.start();
         sensors.start();
         log(`session started on ${sensors.watched?.fileName ?? "no document yet"} (workspace ${workspaceDir})`);
         this.hooks.onEvent?.({ kind: "started" });
     }
 
+    /** Where Euterpe is: her window, or VS Code's panel. */
+    get where(): "window" | "panel" | undefined {
+        return this.body?.where;
+    }
+
+    /** "Talk to Euterpe": in the panel, its chat opens for it (true); elsewhere VS Code asks. */
+    talkInPlace(): boolean {
+        return !!this.body && !this.ending && this.body.talk();
+    }
+
     /** The writer said something from VS Code ("Talk to Euterpe"): same path as the overlay chat. */
     chat(text: string): void {
         if (!this.mind || this.ending) { return; }
-        this.overlay?.send({ type: "user-echo", text });
+        this.show({ type: "user-echo", text });
         this.talk(text);
     }
 
@@ -415,7 +411,7 @@ export class WritingSession implements vscode.Disposable {
     private talk(text: string): void {
         if (!this.mind) { return; }
         if (this.mind.waitingForSignIn) {
-            this.overlay?.send({ type: "error", text: "Euterpe answers once you continue with ChatGPT in VS Code." });
+            this.show({ type: "error", text: "Euterpe answers once you continue with ChatGPT in VS Code." });
             // The first ask may have slipped into the notification center: they're asking for Euterpe now.
             this.askToSignIn(true);
         }
@@ -490,7 +486,7 @@ export class WritingSession implements vscode.Disposable {
                     await new Promise((resolve) => setTimeout(resolve, readingDelay(r.say)));
                 }
             }
-            await this.overlay?.shutdown(4_000);
+            await this.body?.shutdown(4_000);
             this.teardown();
         })();
         return this.ending;
@@ -499,7 +495,7 @@ export class WritingSession implements vscode.Disposable {
     /** Immediate teardown, no goodbye (VS Code is closing). */
     dispose(): void {
         this.sensors?.stop();
-        this.overlay?.dispose();
+        this.body?.dispose();
         this.mind?.dispose(true);
         this.teardown();
     }
@@ -511,7 +507,7 @@ export class WritingSession implements vscode.Disposable {
         this.mind?.dispose();
         this.proposals?.dispose();   // an edit still under review is withdrawn, its diff closed
         this.tools?.close();
-        this.overlay?.dispose();
+        this.body?.dispose();
         for (const w of this.watchers.splice(0)) { w.dispose(); }
         // Terminal stays open for post-mortem reading; the next session replaces it.
         this.console?.sessionEnded();
@@ -522,6 +518,64 @@ export class WritingSession implements vscode.Disposable {
         this.hooks.log("session ended");
         this.hooks.onEvent?.({ kind: "ended" });
         this.hooks.onEnded();
+    }
+
+    /** To Euterpe's window or panel, wherever she is. */
+    private show(msg: ToOverlay): void {
+        this.body?.send(msg);
+    }
+
+    /** Euterpe opens in a window or the panel: what she hears from there comes here. */
+    private open(where: "window" | "panel", resume: boolean): Presence {
+        const p = this.opening!(where, resume);
+        this.body = p;
+        p.on("message", (msg) => { if (this.body === p) { this.heard(msg); } });
+        // (a window that went away once is opened again: see OverlayBridge)
+        p.on("died", (why?: string, again?: boolean) => {
+            if (this.body !== p || this.ending) { return; }
+            if (why) { void vscode.window.showErrorMessage(`Euterpe's window couldn't start (${why}): ending the session.`); }
+            else if (again) { void vscode.window.showWarningMessage("Euterpe's window keeps closing — ending the session."); }
+            else { void vscode.window.showInformationMessage("Euterpe's window closed — ending the session."); }
+            void this.end(false);
+        });
+        return p;
+    }
+
+    private heard(msg: FromOverlay): void {
+        if (msg.type === "chat") {
+            this.show({ type: "user-echo", text: msg.text });
+            this.talk(msg.text);
+        } else if (msg.type === "notes") {
+            this.talk(NOTES_REQUEST);
+        } else if (msg.type === "close") {
+            this.hooks.log("writer closed Euterpe from the overlay");
+            void this.end(true);
+        } else if (msg.type === "proposal") {
+            if (msg.decision === "accept") { void this.proposals?.accept(msg.id); }
+            else if (msg.decision === "reject") { this.proposals?.reject(msg.id); }
+            else if (msg.decision === "show") { void this.proposals?.show(msg.id); }
+        } else if (msg.type === "panel") {
+            void updateSetting("panel", true).catch((err: Error) => this.hooks.log(`moving to the panel: ${err.message}`));
+        }
+    }
+
+    /**
+     * Euterpe moves to the panel, or out of it (euterpe.panel changed): she leaves where she is,
+     * then comes in there with the session so far.
+     */
+    private async move(where: "window" | "panel"): Promise<void> {
+        const from = this.body;
+        if (!from || !this.opening || this.ending || this.finished || from.where === where) { return; }
+        this.hooks.log(where === "panel" ? "moving to the panel" : "moving out of the panel");
+        const to = this.open(where, true);
+        await from.shutdown(4_000);
+        if (this.body !== to || this.ending || this.finished) { return; }
+        try {
+            await to.start();
+        } catch (err) {
+            void vscode.window.showErrorMessage(`Euterpe's window couldn't start (${(err as Error).message}): ending the session.`);
+            void this.end(false);
+        }
     }
 
     /** A directory the extension ships (overlay/, mind/). */
@@ -566,10 +620,10 @@ export class WritingSession implements vscode.Disposable {
 
     /** A new body (the writer picked one): the old one walks off, the new one in, and the mind hears of it. */
     changeMascot(m: Mascot): void {
-        if (!this.overlay || this.ending || m.id === this.mascot.id) { return; }
+        if (!this.body || this.ending || m.id === this.mascot.id) { return; }
         this.mascot = m;
-        this.overlay.send({ type: "mascot", id: m.id, pack: m.pack });
-        this.overlay.wear(m.file);
+        this.body.send({ type: "mascot", id: m.id, pack: m.pack });
+        this.body.wear(m);
         this.events.push(`you have a new body: ${m.name}, ${m.body}.`);
         this.hooks.log(`mascot: ${m.name}${m.file ? ` (${m.file})` : ""}`);
     }
@@ -632,6 +686,8 @@ export interface StartedWith {
 export interface SessionRuntime {
     /** The Electron executable for the overlay (electronRuntime.ts). */
     electronPath: string;
+    /** VS Code's panel, for Euterpe in it (euterpe.panel). */
+    panel: PanelHost;
     mind: MindRuntime;
 }
 
@@ -644,6 +700,11 @@ export type MindRuntime =
     | { provider: "claude"; claudePath: string }
     | { provider: "openai"; endpoint: Endpoint; apiKey: string; model: string; chatgpt?: PlanAuth }
     | { provider: "copilot"; model: string; context: number; api: ModelApi };
+
+/** Euterpe is in VS Code's panel rather than in a window of her own (euterpe.panel). */
+function inPanel(): boolean {
+    return vscode.workspace.getConfiguration("euterpe").get<boolean>("panel") ?? false;
+}
 
 /** VS Code's focus, and whether Euterpe stays in its window (euterpe.stayInWindow). */
 function hostState(): HostState {

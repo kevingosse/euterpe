@@ -4,7 +4,7 @@
 
 - **`src/`**: the VS Code extension (TypeScript; the repo root is the extension). `claudeMind.ts` runs the mind through Claude Code, `openaiMind.ts` through OpenAI-compatible APIs, and on GitHub Copilot's models through `copilot.ts`, which speaks VS Code's Language Model API.
 - **`mind/`**: the system prompt and the bundled personas.
-- **`overlay/`**: the Electron app that draws Euterpe's body, its speech bubble and the chat. `renderer/clawd/` is the animation engine.
+- **`overlay/`**: the Electron app that draws Euterpe's body, its speech bubble and the chat. `renderer/clawd/` is the animation engine. In a panel (`euterpe.panel`), the same page runs in a webview view (`src/panel.ts`), with `renderer/panel.js` in place of the window's `preload.js`.
 - **`settings/`**: the settings window (**Euterpe: Open Settings**), a webview.
 - **`mascots/`**: the bundled mascot packs ([docs/mascots.md](docs/mascots.md)).
 - **`media/`**: the status bar icon font and the Marketplace icon (`npm run icons`).

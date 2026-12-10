@@ -3,9 +3,9 @@
 // a screen to review; Next goes on.
 import { net, connect } from "./net.js";
 import { el, esc, debounce } from "./util.js";
-import { mountWorkbench, W, resetWorkbench, setLight, showEuterpeTooltip, hideTooltip, render as renderWorkbench } from "./workbench.js";
+import { mountWorkbench, W, resetWorkbench, setLight, showEuterpeTooltip, hideTooltip, render as renderWorkbench, setAuxWidth } from "./workbench.js";
 import { resetWidgets } from "./widgets.js";
-import { resetWebviews, webviewFrame } from "./webviews.js";
+import { resetWebviews, webviewFrame, viewFrame, pickWebviewMenu, webviewMenuShown } from "./webviews.js";
 import { resetElectron, overlayWindow, pickMenu, menuShown } from "./electron.js";
 import { resetBrowser } from "./browser.js";
 import { mountMind, resetMind, mindInfo } from "./mind.js";
@@ -219,6 +219,7 @@ net.on("act", async (m) => {
     try {
         if (m.target === "workbench") { done(await workbenchAct(m.action, ...(m.args || []))); }
         else if (m.target === "overlay") { done(await overlayAct(m.action, ...(m.args || []))); }
+        else if (m.target === "panel") { done(await panelAct(m.action, ...(m.args || []))); }
         else if (m.target === "webview") { done(await webviewAct(m.action, ...(m.args || []))); }
         else { fail(`no target ${m.target}`); }
     } catch (err) { fail(err.message || err); }
@@ -238,6 +239,8 @@ async function workbenchAct(action, arg) {
         case "close-palette": closePalette(); return true;
         case "center": window.dispatchEvent(new CustomEvent("bench:center")); return true;
         case "panel": W.panel.visible = arg !== false; W.panel.view = "output"; renderWorkbench(); return true;
+        case "aux-width": setAuxWidth(...(Array.isArray(arg) ? arg : [arg])); return true;
+        case "click": { const e = W.root?.querySelector(arg); if (!e) { throw new Error(`nothing matches ${arg} in the workbench`); } e.click(); return true; }
         case "scroll-to": {
             const all = [...$("desktop").querySelectorAll(".blk, .set-item, .set-group, h1, h2, h3")];
             const target = all.find((e) => e.textContent.trim() === arg) || all.find((e) => e.textContent.includes(arg));
@@ -253,10 +256,21 @@ async function workbenchAct(action, arg) {
     }
 }
 
+// Euterpe's page in VS Code's panel (a webview view): the same hands as in her window, but VS Code's
+// context menu, and Clawd carried within the page.
+async function panelAct(action, ...args) {
+    const frame = await until(() => viewFrame("euterpe.panel"), 20000, "Euterpe's panel");
+    if (action === "ready") { await until(() => frame.contentWindow?.__euterpe, 15000, "Euterpe's page in the panel"); return true; }
+    return pageAct(frame.contentWindow, "the panel", { pick: pickWebviewMenu, shown: webviewMenuShown }, action, ...args);
+}
+
 async function overlayAct(action, ...args) {
     const w = await until(() => overlayWindow(), 20000, "the overlay's window");
-    const fw = w.frame.contentWindow;
-    await until(() => fw.__euterpe, 15000, "the overlay's page");
+    return pageAct(w.frame.contentWindow, "the overlay", { pick: pickMenu, shown: menuShown }, action, ...args);
+}
+
+async function pageAct(fw, where, menus, action, ...args) {
+    await until(() => fw.__euterpe, 15000, `the page in ${where}`);
     const E = fw.__euterpe;
     const body = () => {
         const s = E.stage, c = s.canvas.getBoundingClientRect();
@@ -273,7 +287,7 @@ async function overlayAct(action, ...args) {
             const at = body();
             await sleep(50);
             fire(fw.document.elementFromPoint(at.x, at.y) || fw.document.body, "contextmenu", at, { button: 2 });
-            await until(() => menuShown(), 8000, "the overlay's menu");
+            await until(() => menus.shown(), 8000, `the menu in ${where}`);
             return true;
         }
         case "text-menu": {
@@ -286,10 +300,22 @@ async function overlayAct(action, ...args) {
             fw.getSelection().removeAllRanges();
             if (args[1] !== false) { fw.getSelection().addRange(range); }
             fire(t, "contextmenu", { x: r.left + 10, y: r.top + 8 }, { button: 2 });
-            await until(() => menuShown(), 8000, "the text menu");
+            await until(() => menus.shown(), 8000, "the text menu");
             return true;
         }
-        case "pick": { const ok = pickMenu(args[0] ?? null); if (!ok) { throw new Error(`no menu item ${args[0]}`); } return true; }
+        case "pick": { const ok = menus.pick(args[0] ?? null); if (!ok) { throw new Error(`no menu item ${args[0]}`); } return true; }
+        case "drag": {
+            // carry Clawd by (dx, dy), in steps, and put him down ("hold": not yet, see "drop")
+            const from = body(), [dx, dy, hold] = args;
+            const t = fw.document.elementFromPoint(from.x, from.y) || fw.document.body;
+            const pe = (type, x, y) => t.dispatchEvent(new fw.PointerEvent(type, { bubbles: true, clientX: x, clientY: y, screenX: x, screenY: y, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1 }));
+            pe("pointerdown", from.x, from.y);
+            for (let i = 1; i <= 12; i++) { pe("pointermove", from.x + (dx * i) / 12, from.y + (dy * i) / 12); await sleep(30); }
+            fw.__benchDrop = () => pe("pointerup", from.x + dx, from.y + dy);
+            if (hold !== "hold") { fw.__benchDrop(); }
+            return true;
+        }
+        case "drop": fw.__benchDrop?.(); fw.__benchDrop = null; return true;
         case "boop": {
             const at = body();
             const t = fw.document.elementFromPoint(at.x, at.y) || fw.document.body;
@@ -344,7 +370,7 @@ async function overlayAct(action, ...args) {
             for (const s of sockets) { s.close(); }
             return sockets.length;
         }
-        default: throw new Error(`unknown overlay action ${action}`);
+        default: throw new Error(`unknown action ${action} in ${where}`);
     }
 }
 

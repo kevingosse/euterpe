@@ -90,6 +90,17 @@
         "category": "Euterpe"
       },
       {
+        "command": "euterpe.moveToPanel",
+        "title": "Move to a Panel",
+        "category": "Euterpe"
+      },
+      {
+        "command": "euterpe.moveOutOfPanel",
+        "title": "Move Out of the Panel",
+        "category": "Euterpe",
+        "icon": "$(link-external)"
+      },
+      {
         "command": "euterpe.openMemory",
         "title": "Open Euterpe's Memory",
         "category": "Euterpe"
@@ -183,6 +194,25 @@
         "icon": "$(discard)"
       }
     ],
+    "viewsContainers": {
+      "secondarySidebar": [
+        {
+          "id": "euterpe",
+          "title": "Euterpe",
+          "icon": "$(euterpe-active)"
+        }
+      ]
+    },
+    "views": {
+      "euterpe": [
+        {
+          "type": "webview",
+          "id": "euterpe.panel",
+          "name": "Euterpe",
+          "when": "euterpe.inPanel"
+        }
+      ]
+    },
     "menus": {
       "editor/title": [
         {
@@ -216,6 +246,38 @@
         {
           "command": "euterpe.sessionMenu",
           "when": "false"
+        },
+        {
+          "command": "euterpe.moveToPanel",
+          "when": "!config.euterpe.panel"
+        },
+        {
+          "command": "euterpe.moveOutOfPanel",
+          "when": "config.euterpe.panel"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "euterpe.moveOutOfPanel",
+          "when": "view == euterpe.panel",
+          "group": "navigation"
+        }
+      ],
+      "webview/context": [
+        {
+          "command": "euterpe.talk",
+          "when": "webviewId == 'euterpe.panel' && webviewSection == 'mascot'",
+          "group": "1_euterpe@1"
+        },
+        {
+          "command": "euterpe.moveOutOfPanel",
+          "when": "webviewId == 'euterpe.panel' && webviewSection == 'mascot'",
+          "group": "1_euterpe@2"
+        },
+        {
+          "command": "euterpe.endSession",
+          "when": "webviewId == 'euterpe.panel' && webviewSection == 'mascot'",
+          "group": "2_session@1"
         }
       ]
     },
@@ -270,6 +332,12 @@
             "default": true,
             "order": 4,
             "markdownDescription": "Keep Euterpe in VS Code's window: it moves with it, and other windows cover it as they cover VS Code. Off: always on top, anywhere on your screens."
+          },
+          "euterpe.panel": {
+            "type": "boolean",
+            "default": false,
+            "order": 5,
+            "markdownDescription": "Show Euterpe in a panel of VS Code's rather than over its window."
           }
         }
       },

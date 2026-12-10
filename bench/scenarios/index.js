@@ -19,6 +19,7 @@ const chapters = [
     require("./13-behind-the-curtain"),
     require("./14-contributors"),
     require("./15-copilot"),
+    require("./16-panel"),
 ];
 
 function byId(id) {

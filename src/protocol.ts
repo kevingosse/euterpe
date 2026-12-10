@@ -119,4 +119,24 @@ export type FromOverlay =
     /** The writer asked to end the session from the overlay (its menu, or closing its window). */
     | { type: "close" }
     /** The writer clicked a button on a proposed edit in the chat. */
-    | { type: "proposal"; id: string; decision: "accept" | "reject" | "show" };
+    | { type: "proposal"; id: string; decision: "accept" | "reject" | "show" }
+    /** The writer asked for Euterpe in VS Code's panel (her window's menu). */
+    | { type: "panel" };
+
+/** Extension -> the page in VS Code's panel (overlay/renderer/panel.js): what a window hears, and its menu's picks. */
+export type ToPanel = ToOverlay | { type: "menu"; cmd: "talk" };
+
+/** The page in VS Code's panel -> extension: what a window says, and what its window would do for it. */
+export type FromPanel =
+    | FromOverlay
+    /** The page is up and listening. */
+    | { type: "ready" }
+    /** The writer put Clawd down: where his feet are, as fractions of the room he has. */
+    | { type: "spot"; fx: number; fy: number }
+    | { type: "copy"; text: string }
+    | { type: "open"; url: string }
+    | { type: "log"; text: string }
+    /** The chat closed with the keyboard in it: give it back to the editor. */
+    | { type: "blur" }
+    /** The exit is played: the page can go. */
+    | { type: "gone" };
