@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { OverlayBridge } from "../overlayBridge";
+import { OverlayBridge, OverlayOptions } from "../overlayBridge";
 import { FromOverlay, ToOverlay } from "../protocol";
 
 // A stand-in for Euterpe's window, run by Node as Electron would run the overlay: it connects as
@@ -13,6 +13,7 @@ const WINDOW = `
 const WebSocket = require(${JSON.stringify(require.resolve("ws"))});
 const arg = (n) => (process.argv.find((a) => a.startsWith("--" + n + "=")) || "").split("=").slice(1).join("=");
 console.log("mascot " + (arg("euterpe-mascot") || "none"));
+console.log("stay " + arg("euterpe-stay") + (process.argv.includes("--euterpe-host-focused") ? " focused" : "") + " in " + process.env.EUTERPE_VSCODE_PID);
 if (process.env.FAKE_WINDOW_BROKEN === "1") { process.exit(3); }
 let everOpen = false;
 function connect() {
@@ -31,7 +32,7 @@ function connect() {
 connect();
 `;
 
-function harness(t: { after: (fn: () => void) => void }) {
+function harness(t: { after: (fn: () => void) => void }, more: Partial<OverlayOptions> = {}) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "euterpe-window-"));
     fs.writeFileSync(path.join(dir, "index.js"), WINDOW);
     const logs: string[] = [];
@@ -43,6 +44,7 @@ function harness(t: { after: (fn: () => void) => void }) {
         scale: 4,
         log: (m) => { logs.push(m); },
         respawnDelaysMs: [10, 10, 10],
+        ...more,
     });
     bridge.on("died", (why?: string, again?: boolean) => { died.push([why, again]); });
     bridge.on("message", (m: FromOverlay) => { messages.push(m); });
@@ -163,4 +165,21 @@ test("a window the writer closes stays closed", async (t) => {
     assert.deepEqual(h.messages, [{ type: "close" }]);
     assert.equal(h.count(/^spawning overlay/), 1);
     assert.deepEqual(h.died, []);
+});
+
+test("the window hears where to stay (VS Code's focus, euterpe.stayInWindow) when it opens and when that changes", async (t) => {
+    const h = harness(t, { host: { focused: true, stay: true }, vscodePid: 4242 });
+    await h.bridge.start();
+    await h.until("the window", () => h.count(/^overlay connected$/) === 1);
+    assert.ok(h.lines().includes("stay 1 focused in 4242"), h.lines().join("\n"));
+    const heard = () => h.got().filter((m) => m.type === "host");
+    await h.until("what it opened with", () => heard().length === 1);
+    h.bridge.host({ focused: false, stay: false });
+    await h.until("the change", () => heard().length === 2);
+    assert.deepEqual(heard(), [{ type: "host", focused: true, stay: true }, { type: "host", focused: false, stay: false }]);
+
+    // a new window opens with what's true now
+    h.bridge.send(crash);
+    await h.until("a new window", () => h.count(/^overlay connected$/) === 2);
+    assert.ok(h.lines().includes("stay 0 in 4242"), h.lines().join("\n"));
 });

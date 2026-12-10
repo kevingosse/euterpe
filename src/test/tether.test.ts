@@ -1,0 +1,123 @@
+import * as assert from "node:assert/strict";
+import * as path from "node:path";
+import { test } from "node:test";
+
+// Where Euterpe stands in VS Code's window (overlay/tether.js, the overlay's main process's).
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const T = require(path.join(__dirname, "..", "..", "overlay", "tether.js"));
+
+const scale = 4;
+const size = { width: 400, height: 606 };
+const vscode = { x: 100, y: 50, width: 1200, height: 800 };
+
+test("in VS Code's window, Clawd's body stays inside; where his window would be, around him, may stick out", () => {
+    const far = T.clampInto({ x: 5000, y: 5000, ...size }, vscode, scale);
+    assert.equal(T.bodyOf(far, scale).right, vscode.x + vscode.width);
+    assert.equal(T.bodyOf(far, scale).bottom, vscode.y + vscode.height);
+
+    const up = T.clampInto({ x: -5000, y: -5000, ...size }, vscode, scale);
+    assert.equal(T.bodyOf(up, scale).left, vscode.x);
+    assert.equal(T.bodyOf(up, scale).top, vscode.y);
+    assert.ok(up.x < vscode.x && up.y < vscode.y, "the room above and to the left of him sticks out (layoutIn moves it in)");
+
+    const inside = { x: 500, y: 200, ...size };
+    assert.deepEqual(T.clampInto(inside, vscode, scale), inside);
+});
+
+test("the corner of VS Code's window is where the corner of the screen would be", () => {
+    assert.deepEqual(T.placeAt(T.cornerAnchor(scale), size, vscode, scale),
+        { x: vscode.x + vscode.width - 8 - size.width, y: vscode.y + vscode.height - size.height, ...size });
+});
+
+test("when VS Code's window moves or changes size, Clawd keeps his distance from its nearest sides", () => {
+    const moved = { x: 300, y: 120, width: 900, height: 600 };
+
+    const topLeft = T.clampInto({ x: -5000, y: -5000, ...size }, vscode, scale);
+    const a = T.anchorOf(topLeft, vscode, scale);
+    assert.deepEqual([a.h, a.v], ["left", "top"]);
+    const there = T.bodyOf(T.placeAt(a, size, moved, scale), scale);
+    assert.deepEqual([there.left - moved.x, there.top - moved.y], [a.dx, a.dy]);
+
+    const corner = T.anchorOf(T.placeAt(T.cornerAnchor(scale), size, vscode, scale), vscode, scale);
+    assert.deepEqual([corner.h, corner.v], ["right", "bottom"]);
+    const still = T.bodyOf(T.placeAt(corner, size, moved, scale), scale);
+    assert.deepEqual([moved.x + moved.width - still.right, moved.y + moved.height - still.bottom], [corner.dx, corner.dy]);
+});
+
+test("a window too small for where Clawd was moves him in, and he goes back when it grows", () => {
+    const anchor = { h: "left", dx: 700, v: "top", dy: 100 };
+    const narrow = { x: 100, y: 50, width: 500, height: 800 };
+    assert.equal(T.bodyOf(T.placeAt(anchor, size, narrow, scale), scale).right, narrow.x + narrow.width);
+    assert.equal(T.bodyOf(T.placeAt(anchor, size, vscode, scale), scale).left - vscode.x, 700);
+});
+
+/** `b` inside `host`. */
+const within = (b: Rect, host: Rect) => b.x >= host.x && b.y >= host.y && b.x + b.width <= host.x + host.width && b.y + b.height <= host.y + host.height;
+interface Rect { x: number; y: number; width: number; height: number }
+
+test("where the chat fits above Clawd, the window is his, with him at its bottom-right corner", () => {
+    const n = { x: 500, y: 200, ...size };
+    assert.deepEqual(T.layoutIn(n, vscode, scale), { bounds: n, stage: { right: 0, bottom: 0 }, side: "above", held: "" });
+});
+
+test("wherever Clawd is in VS Code's window, the chat is in it too, and the page is told where he is", () => {
+    for (let x = -5000; x <= 5000; x += 37) {
+        for (let y = -5000; y <= 5000; y += 41) {
+            const n = T.clampInto({ x, y, ...size }, vscode, scale);
+            const l = T.layoutIn(n, vscode, scale);
+            assert.ok(within(l.bounds, vscode), JSON.stringify({ n, l }));
+            // the stage's bottom-right corner, drawn by the page, is the natural one's
+            assert.equal(l.bounds.x + l.bounds.width - l.stage.right, n.x + n.width);
+            assert.equal(l.bounds.y + l.bounds.height - l.stage.bottom, n.y + n.height);
+            // and Clawd's body is in the window
+            const body = T.bodyOf(n, scale);
+            assert.ok(body.left >= l.bounds.x && body.right <= l.bounds.x + l.bounds.width && body.top >= l.bounds.y && body.bottom <= l.bounds.y + l.bounds.height);
+        }
+    }
+});
+
+test("by VS Code's left side, the chat stretches right of Clawd, and that side of it holds", () => {
+    const n = T.clampInto({ x: -5000, y: 500, ...size }, vscode, scale);
+    const l = T.layoutIn(n, vscode, scale);
+    assert.equal(l.bounds.x, vscode.x);
+    assert.equal(l.bounds.width, size.width);
+    assert.ok(l.stage.right > 0);
+    assert.equal(l.held, "l");
+});
+
+test("near VS Code's top, the chat goes below Clawd, and comes back above only once it clearly fits there", () => {
+    const high = T.clampInto({ x: 500, y: -5000, ...size }, vscode, scale);
+    const l = T.layoutIn(high, vscode, scale);
+    assert.equal(l.side, "below");
+    // from the top of the stage (but for its empty part above VS Code's top), the chat's whole height
+    assert.equal(l.bounds.y + l.bounds.height, high.y + high.height - 64 * scale + size.height);
+    assert.equal(l.held, "");
+
+    // just past the point where it fits above: it stays below, and goes above a bit further down
+    const tall = { x: 100, y: 50, width: 1200, height: 1400 };
+    const fits = { x: 500, y: tall.y, ...size };
+    assert.equal(T.layoutIn(fits, tall, scale, "above").side, "above");
+    assert.equal(T.layoutIn(fits, tall, scale, "below").side, "below");
+    assert.equal(T.layoutIn({ ...fits, y: tall.y + 30 }, tall, scale, "below").side, "above");
+    // and the other way, it goes below as soon as it doesn't fit above
+    assert.equal(T.layoutIn({ ...fits, y: tall.y - 1 }, tall, scale, "above").side, "below");
+    // while the writer resizes the chat, it stays where it is
+    assert.equal(T.layoutIn(high, vscode, scale, "above", true).side, "above");
+});
+
+test("in a VS Code window too short for the chat either way, it takes the side with more room, and that side holds", () => {
+    const short = { x: 100, y: 50, width: 1200, height: 500 };
+    const low = T.layoutIn(T.clampInto({ x: 500, y: 5000, ...size }, short, scale), short, scale);
+    assert.deepEqual([low.side, low.held, low.bounds.y], ["above", "t", short.y]);
+    assert.ok(low.bounds.height < size.height);
+    const high = T.layoutIn(T.clampInto({ x: 500, y: -5000, ...size }, short, scale), short, scale);
+    assert.deepEqual([high.side, high.held], ["below", "b"]);
+    assert.ok(within(high.bounds, short));
+});
+
+test("only a whole anchor is taken from the saved state", () => {
+    assert.ok(T.isAnchor({ h: "right", dx: 72, v: "bottom", dy: 24 }));
+    for (const bad of [null, {}, { h: "middle", dx: 1, v: "top", dy: 1 }, { h: "left", dx: "1", v: "top", dy: 1 }, { h: "left", dx: 1, v: "top" }]) {
+        assert.equal(T.isAnchor(bad), false, JSON.stringify(bad));
+    }
+});

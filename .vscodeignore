@@ -1,6 +1,6 @@
 # The package ships the bundled extension, the mind's prompts, the bundled mascots, the mascot
-# guide, the overlay's own files, the settings window's, and the platform's Electron, which
-# build/package.js puts in electron/.
+# guide, the overlay's own files, the settings window's, and the platform's Electron and koffi,
+# which build/package.js puts in electron/.
 **
 !package.json
 !README.md
@@ -17,6 +17,8 @@
 !overlay/main.js
 !overlay/preload.js
 !overlay/render-sheet.js
+!overlay/host-window.js
+!overlay/tether.js
 !overlay/renderer/**
 !settings/settings.js
 !settings/settings.css

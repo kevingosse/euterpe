@@ -8,6 +8,9 @@ const fs = require("fs");
 const path = require("path");
 
 const RUN = process.env.BENCH_RUN;
+// The bench's VS Code is a page, not a window of the system's for the overlay to stay in
+// (overlay/host-window.js would look at the real desktop's): the overlay floats on the bench's.
+delete process.env.EUTERPE_VSCODE_PID;
 const ws = new WebSocket(`ws://127.0.0.1:${process.env.BENCH_PORT}/ws?role=proc&run=${encodeURIComponent(RUN)}&kind=electron`);
 const outbox = [];
 let connected = false;

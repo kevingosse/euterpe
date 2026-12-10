@@ -52,6 +52,20 @@
     let thinkingRow = null;
 
     // ---------- layout ----------
+    // Where Clawd's stage is: the window's bottom-right corner, except in VS Code's window, where
+    // the window is moved to keep the chat in it (main.js, "staying in VS Code's window"). There the
+    // chat and the bubble may be below Clawd, and sides of the chat VS Code's window holds don't
+    // resize.
+    let place = E.initialPlace() || { right: 0, bottom: 0, below: false, held: "" };
+    const stageEl = $("stage");
+    function applyPlace() {
+        stageEl.style.right = `${place.right}px`;
+        stageEl.style.bottom = `${place.bottom}px`;
+        bubble.classList.toggle("below", place.below);
+        for (const side of "lrtb") panel.classList.toggle(`held-${side}`, place.held.includes(side));
+        layout();
+    }
+    E.onPlace((p) => { place = p; applyPlace(); });
     function drawTail() {
         const rows = ["icccci.", ".iccci.", "..icci.", "...ici.", "....ii."];
         const g = tail.getContext("2d");
@@ -64,10 +78,18 @@
     }
     function layout() {
         const a = stage.anchor();
-        panel.style.bottom = `${Math.max(120, window.innerHeight - a.headTop + 30)}px`;
-        // by the upper-left corner of Clawd's head: emotes pop up on the right
-        badge.style.left = `${Math.round(a.left - badge.offsetWidth - 10)}px`;
-        badge.style.top = `${Math.round(a.headTop - 16)}px`;
+        if (place.below) {
+            panel.style.top = `${Math.round(a.ground + 12)}px`;
+            panel.style.bottom = "10px";
+        } else {
+            panel.style.top = "10px";
+            panel.style.bottom = `${Math.max(120, window.innerHeight - a.headTop + 30)}px`;
+        }
+        // by the upper-left corner of Clawd's head (emotes pop up on the right), or its right if
+        // he's at the window's left side
+        const left = a.left - badge.offsetWidth - 10;
+        badge.style.left = `${Math.round(left >= 4 ? left : a.right + 10)}px`;
+        badge.style.top = `${Math.round(Math.max(4, a.headTop - 16))}px`;
         if (!bubble.classList.contains("hidden")) positionBubble();
     }
     function cssPx() {
@@ -75,17 +97,29 @@
     }
     function positionBubble() {
         const a = stage.anchor(), px = cssPx();
-        const bottom = Math.round(window.innerHeight - a.headTop + 10 + 5 * px);
-        // long answers scroll inside the bubble rather than run off the top of a short screen
-        bubbleContent.style.maxHeight = `${Math.max(80, Math.min(340, window.innerHeight - bottom - 24 - 4 * px))}px`;
+        // above Clawd's head, or below his feet; long answers scroll inside the bubble rather than
+        // run off the top of a short screen
+        let room;
+        if (place.below) {
+            const top = Math.round(a.ground + 6 + 5 * px);
+            bubble.style.top = `${top}px`;
+            bubble.style.bottom = "";
+            room = window.innerHeight - top - 24 - 4 * px;
+        } else {
+            const bottom = Math.round(window.innerHeight - a.headTop + 10 + 5 * px);
+            bubble.style.bottom = `${bottom}px`;
+            bubble.style.top = "";
+            room = window.innerHeight - bottom - 24 - 4 * px;
+        }
+        bubbleContent.style.maxHeight = `${Math.max(80, Math.min(340, room))}px`;
         const w = bubble.offsetWidth;
         const right = Math.min(window.innerWidth - 10 - px, a.x + 70);
         const left = Math.max(8 + px, right - w);
         bubble.style.left = `${Math.round(left)}px`;
-        bubble.style.bottom = `${bottom}px`;
         tail.style.left = `${Math.round(Math.min(w - 8 * px, Math.max(px, a.x - left - 3 * px)))}px`;
     }
     drawTail();
+    applyPlace();
     window.addEventListener("resize", layout);
     stage.onScale = layout;
     setTimeout(layout, 50);
@@ -332,6 +366,10 @@
                 break;
             case "shutdown":
                 leave();
+                break;
+            case "host":
+                // VS Code's focus and euterpe.stayInWindow: main.js keeps the window in VS Code's
+                E.host?.({ focused: !!msg.focused, stay: msg.stay !== false });
                 break;
         }
     }

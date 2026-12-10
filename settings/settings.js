@@ -172,7 +172,7 @@
     /** A choice the running session doesn't have: it waits for the next one (only a new session takes it on). */
     function later(key) {
         const live = state.session === "active" && state.live;
-        if (!live) return "";
+        if (!live || !(key in live)) return "";   // (a setting the session takes on at once)
         const now = key === "persona" ? state.persona : state.values[key];
         return now === live[key] ? "" : h`<span class="chip chip-next" role="status">Takes effect at the next session</span>`;
     }
@@ -256,6 +256,9 @@
                             ${SIZES.map(([v, name]) => h`<button data-set="avatarScale" data-value="${v}" data-type="number" aria-pressed="${String(v === scale)}" data-focus="size:${v}" aria-label="${name} (${v})" title="${name}">${v}</button>`)}
                         </div>
                         <p class="muted small">${(SIZES.find(([v]) => v === scale) || SIZES[2])[1]}</p>
+                    </div>
+                    <div class="field">
+                        ${toggle("stayInWindow", "Stay in VS Code's window", "It moves with it, and other windows cover it as they cover VS Code. Off: always on top, anywhere on your screens.")}
                     </div>
                     ${m ? h`<button class="link" data-run="modelSheet" data-arg="${m.id}">See its model sheet</button>` : ""}
                 </div>

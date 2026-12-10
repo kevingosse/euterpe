@@ -47,6 +47,14 @@ jobs:
       - name: Check the overlay's focus handling (macOS)
         if: runner.os == 'macOS'
         run: node overlay/dev/check-focus.js --bundled
+      # The window stays in VS Code's (a stand-in's): it follows it, hides with it, stays right above
+      # it. On Linux the stacking is a window manager's, which xvfb doesn't have; the development
+      # Electron runs it there, the one whose sandbox is set up above.
+      - name: Install a window manager (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y openbox
+      - name: Check that the overlay stays in VS Code's window
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a sh -c "openbox & sleep 2; node overlay/dev/check-tether.js"' || 'node overlay/dev/check-tether.js --bundled' }}
       - uses: actions/upload-artifact@v7
         with:
           name: overlay-${{ matrix.os }}

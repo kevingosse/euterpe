@@ -1,10 +1,13 @@
-// Euterpe's body: a frameless, transparent, always-on-top window with Clawd in it.
+// Euterpe's body: a frameless, transparent window with Clawd in it, kept in VS Code's window as if
+// it were part of it, or always on top (see "staying in VS Code's window").
 // Spawned by the VS Code extension with --euterpe-port/--euterpe-scale, and the connection's token
 // in EUTERPE_OVERLAY_TOKEN (the environment, since other users can read a command line);
 // `npm run demo` runs a scripted tour without VS Code.
 const { app, BrowserWindow, Menu, clipboard, ipcMain, powerMonitor, screen, shell } = require("electron");
 const fs = require("fs");
 const path = require("path");
+const hostWindow = require("./host-window.js");
+const { BODY, STAGE, anchorOf, clampInto, cornerAnchor, isAnchor, layoutIn, limits, placeAt } = require("./tether.js");
 
 // The extension also runs this app to draw a model sheet (a mascot's preview): no window then.
 if (process.argv.some((a) => a.startsWith("--euterpe-sheet="))) {
@@ -51,6 +54,10 @@ const demo = process.argv.includes("--demo") || !!screenshotPath;
 const offscreen = !!screenshotPath || process.env.EUTERPE_OVERLAY_OFFSCREEN === "1";
 const isMac = process.platform === "darwin";
 const isWindows = process.platform === "win32";
+// Stay in VS Code's window (euterpe.stayInWindow; the extension says when it changes), and whether
+// VS Code had the focus when it opened this one: its active window is then the one to stay in.
+let stay = argValue("euterpe-stay") !== "0";
+const hostFocusedAtStart = process.argv.includes("--euterpe-host-focused");
 // How high the window floats. On Windows, the highest level, to stay above other always-on-top
 // windows (see keepOnTop). On macOS that level would also cover menus, the Dock and other apps'
 // popups; a floating panel is already above every ordinary window, full-screen apps included.
@@ -119,10 +126,17 @@ function loadState() {
 function saveState() {
     if (!alive() || demo) return;
     try {
-        const [x, y] = win.getPosition();
+        const { x, y } = natural();
         fs.mkdirSync(path.dirname(stateFile()), { recursive: true });
-        fs.writeFileSync(stateFile(), JSON.stringify({ x, y, ...size }));
+        fs.writeFileSync(stateFile(), JSON.stringify({ x, y, ...size, ...(host.anchor ? { anchor: host.anchor } : {}) }));
     } catch { /* not worth failing over */ }
+}
+// Where the writer left Clawd, now that they have: in VS Code's window, how far from its sides.
+function remember() {
+    if (!alive()) return;
+    if (tethered()) host.anchor = anchorOf(natural(), host.rect, scale);
+    saveState();
+    sendGaze();
 }
 function place(bounds) {
     size = { width: bounds.width, height: bounds.height };
@@ -133,12 +147,16 @@ function place(bounds) {
 function sendResized() {
     if (alive()) win.webContents.send("resized", size.width !== DEFAULT_W || size.height !== DEFAULT_H);
 }
-// A new size (never below the default), with the bottom-right corner (Clawd) where it was.
+// A new size (never below the default), with Clawd where he was.
 function resizeTo(width, height) {
-    const b = win.getBounds();
+    const n = natural();
     width = Math.max(DEFAULT_W, width);
     height = Math.max(DEFAULT_H, height);
-    place({ x: b.x + size.width - width, y: b.y + size.height - height, width, height });
+    const next = { x: n.x + n.width - width, y: n.y + n.height - height, width, height };
+    if (!tethered()) { place(next); return; }
+    size = { width, height };
+    placeNat(next);
+    sendResized();
 }
 // The bottom-right corner of the given screen (the primary one by default).
 function cornerBounds(display = screen.getPrimaryDisplay()) {
@@ -154,6 +172,16 @@ function clawdDisplay() {
 }
 function initialBounds() {
     const s = offscreen ? null : loadState();   // offscreen renders are the same everywhere
+    if (s && isAnchor(s.anchor)) host.anchor = s.anchor;
+    if (tethered()) {
+        // where it was in VS Code's window, at the size it had if that still fits
+        const width = clamp(Number.isFinite(s?.width) ? s.width : DEFAULT_W, DEFAULT_W, Math.max(DEFAULT_W, host.rect.width));
+        const height = clamp(Number.isFinite(s?.height) ? s.height : DEFAULT_H, DEFAULT_H, Math.max(DEFAULT_H, host.rect.height));
+        size = { width, height };
+        host.nat = placeAt(host.anchor || cornerAnchor(scale), size, host.rect, scale);
+        host.layout = layoutIn(host.nat, host.rect, scale);
+        return host.layout.bounds;
+    }
     if (s && Number.isFinite(s.x) && Number.isFinite(s.y)) {
         const right = s.x + (Number.isFinite(s.width) ? s.width : DEFAULT_W);
         const bottom = s.y + (Number.isFinite(s.height) ? s.height : DEFAULT_H);
@@ -173,11 +201,12 @@ function initialBounds() {
     return cornerBounds();
 }
 
-// Clawd looks toward the middle of the screen, where the writer's text usually is.
+// Clawd looks toward the middle of the screen (or of VS Code's window), where the writer's text
+// usually is.
 function sendGaze() {
     if (!alive()) return;
-    const b = win.getBounds(), d = screen.getDisplayMatching(b).workArea;
-    const clawdX = b.x + b.width - 40 * scale - 20;
+    const n = natural(), d = tethered() ? host.rect : screen.getDisplayMatching(win.getBounds()).workArea;
+    const clawdX = n.x + n.width - 40 * scale - 20;
     win.webContents.send("gaze", clawdX > d.x + d.width / 2 ? -1 : 1);
 }
 
@@ -217,13 +246,18 @@ const WM_MOUSEACTIVATE = 0x0021;
 let reshowing = false;
 function reshowInputWindow() {
     if (!alive() || reshowing) return;
-    reshowing = true;
     console.error("overlay: a click reached the window itself (Chromium's input window was hidden); resizing to restore it");
-    const [x, y] = win.getPosition();
-    win.setBounds({ x, y, width: size.width + 1, height: size.height });
+    resizeForInput();
+}
+function resizeForInput() {
+    if (!alive() || reshowing) return;
+    reshowing = true;
+    const b = win.getBounds();
+    win.setBounds({ ...b, width: b.width + 1 });
     setTimeout(() => {
         reshowing = false;
         if (!alive()) return;
+        if (tethered() && host.layout) { win.setBounds(host.layout.bounds); return; }
         const [nx, ny] = win.getPosition();
         win.setBounds({ x: nx, y: ny, ...size });
     }, 50);
@@ -236,7 +270,7 @@ function reshowInputWindow() {
 // own always-on-top window, which the overlay would then cover and take clicks from.
 let menuOpen = false;
 function keepOnTop() {
-    if (alive() && !offscreen && !menuOpen) win.setAlwaysOnTop(true, TOP_LEVEL);
+    if (alive() && !offscreen && !menuOpen && !tethered()) win.setAlwaysOnTop(true, TOP_LEVEL);
 }
 function popupMenu(template) {
     menuOpen = true;
@@ -265,6 +299,178 @@ function trackPointer() {
     win.webContents.send("pointer", at);
 }
 
+// ---------- staying in VS Code's window ----------
+// With euterpe.stayInWindow on, Euterpe behaves as if it were in VS Code's window, though it can't
+// be (it would have to be drawn by VS Code): it moves with that window, stays in it when dragged,
+// and isn't always on top any more but right above it, so another app's window covers it as it
+// covers VS Code, and it goes when VS Code is minimized or on another desktop. The window is the
+// one VS Code's main process (EUTERPE_VSCODE_PID) has active when the extension says VS Code has
+// the focus: at the start, or the next time it does; it's kept until it goes. Where windows can't
+// be followed (Wayland; the system's calls failing), Euterpe floats freely, as with the setting off.
+// The chat and the bubble stay in it too: the window isn't always where it would be with Clawd at
+// its bottom-right corner (`nat`, its natural bounds), but moved into VS Code's (tether.js's layoutIn),
+// and the page draws Clawd where he is in it.
+const FOLLOW_MS = 16;
+let hosts;   // host-window.js's calls; null where there are none
+const host = { id: 0, rect: null, anchor: null, nat: null, layout: null, own: 0, hiddenByUs: false, timer: null, looking: null, restacked: 0, reshown: 0, costs: [] };
+const tethered = () => stay && !!host.id && !!host.rect;
+let shown = false;   // the window has been shown once (ready-to-show)
+
+// The window as it would be with Clawd at its bottom-right corner: where he stands.
+function natural() {
+    if (tethered() && host.nat) return host.nat;
+    const [x, y] = win.getPosition();
+    return { x, y, ...size };
+}
+// Clawd where natural bounds `n` (his body in VS Code's window) say, and the window around him in
+// VS Code's. The chat keeps its side (above or below him) if `keep`.
+function placeNat(n, keep = false) {
+    const was = host.layout;
+    host.nat = n;
+    host.layout = layoutIn(n, host.rect, scale, was?.side, keep);
+    const b = host.layout.bounds, o = was?.bounds;
+    if (!o || o.x !== b.x || o.y !== b.y || o.width !== b.width || o.height !== b.height) win.setBounds(b);
+    if (!was || was.stage.right !== host.layout.stage.right || was.stage.bottom !== host.layout.stage.bottom
+        || was.side !== host.layout.side || was.held !== host.layout.held) sendPlace();
+}
+// For the page: where Clawd's stage is from the window's bottom-right corner, the chat's side, and
+// the sides of the chat VS Code's window holds.
+function placement() {
+    const l = tethered() ? host.layout : null;
+    return l ? { right: l.stage.right, bottom: l.stage.bottom, below: l.side === "below", held: l.held } : { right: 0, bottom: 0, below: false, held: "" };
+}
+function sendPlace() {
+    if (alive()) win.webContents.send("place", placement());
+}
+
+function openHosts() {
+    if (hosts === undefined) {
+        try {
+            hosts = offscreen ? null : hostWindow.open(Number(process.env.EUTERPE_VSCODE_PID) || 0, screen);
+        } catch (err) {
+            console.error(`VS Code's window can't be followed here: ${err.message}`);
+            hosts = null;
+        }
+    }
+    return hosts;
+}
+// A call to the system; failing, it's the last: Euterpe floats freely from then on.
+function sys(fn) {
+    if (!hosts) return null;
+    try { return fn(hosts); } catch (err) {
+        console.error(`following VS Code's window: ${err.message}; floating freely from now on`);
+        hosts = null;
+        letGo();
+        return null;
+    }
+}
+// VS Code has the focus: is its active window there to stay in?
+function findHost() {
+    if (!stay || host.id || !openHosts()) return !!host.id;
+    // (overlay/dev/check-tether.js names its stand-in for VS Code's window, which may not get the focus)
+    const id = Number(process.env.EUTERPE_DEV_HOST_WINDOW) || sys((h) => h.active());
+    const rect = id ? sys((h) => h.state(id)) : null;
+    if (!rect) return false;
+    host.id = id;
+    host.rect = rect;
+    console.log("staying in VS Code's window");
+    return true;
+}
+// ...looking for a second, in case the focus hasn't gone to it yet; then settling in it.
+function lookForHost() {
+    if (host.id || host.looking || !openHosts()) return;
+    let tries = 0;
+    host.looking = setInterval(() => {
+        if (findHost() || ++tries >= 20 || !stay) {
+            clearInterval(host.looking);
+            host.looking = null;
+            settle();
+        }
+    }, 50);
+}
+// In VS Code's window from now on: off the top, into it if it isn't, and following it.
+function settle() {
+    if (!alive() || !tethered()) return;
+    win.setAlwaysOnTop(false);
+    if (!host.own) host.own = hostWindow.ownId(win);
+    placeNat(clampInto(natural(), host.rect, scale));
+    remember();
+    if (!host.timer) host.timer = setInterval(follow, FOLLOW_MS);
+    follow();
+}
+// Floating freely again (the setting turned off, VS Code's window gone, the calls failing).
+function letGo() {
+    clearInterval(host.timer);
+    clearInterval(host.looking);
+    host.timer = host.looking = null;
+    const nat = host.layout && host.nat;
+    host.id = 0;
+    host.rect = host.nat = host.layout = null;
+    if (!alive()) return;
+    // the window back around Clawd, where he is
+    if (nat) { win.setBounds(nat); sendPlace(); }
+    if (host.hiddenByUs) showAgain();
+    host.hiddenByUs = false;
+    if (!offscreen && !menuOpen) win.setAlwaysOnTop(true, TOP_LEVEL);
+    sendGaze();
+}
+// Where VS Code's window is now, and the overlay with it: shown when it is, at the same place in
+// it, right above it.
+function follow() {
+    if (!alive() || !tethered() || !shown) return;
+    const t0 = process.hrtime.bigint();
+    try { followNow(); } finally {
+        host.costs.push(Number(process.hrtime.bigint() - t0) / 1e6);   // (for check-tether.js)
+        if (host.costs.length > 256) host.costs.shift();
+    }
+}
+function followNow() {
+    const s = sys((h) => h.state(host.id));
+    if (!s) {
+        if (hosts) console.log("VS Code's window is gone: floating freely");
+        letGo();
+        return;
+    }
+    if (!s.shown) {
+        if (!host.hiddenByUs && win.isVisible()) { win.hide(); host.hiddenByUs = true; }
+        return;
+    }
+    if (host.hiddenByUs) {
+        host.hiddenByUs = false;
+        showAgain();
+    } else if (Date.now() - host.reshown > 2000 && sys((h) => h.ownHidden(win))) {
+        // left on another virtual desktop than VS Code's: showing it again brings it to this one
+        host.reshown = Date.now();
+        win.hide();
+        showAgain();
+    }
+    const moved = s.x !== host.rect.x || s.y !== host.rect.y || s.width !== host.rect.width || s.height !== host.rect.height;
+    host.rect = s;
+    if (moved && !drag && !resize) placeNat(placeAt(host.anchor || cornerAnchor(scale), size, s, scale));
+    // (not again and again, should the system not have it)
+    if (!menuOpen && Date.now() - host.restacked > 100 && !sys((h) => h.above(host.id, host.own))) {
+        host.restacked = Date.now();
+        sys((h) => h.putAbove(win, host.id));
+    }
+}
+// Shown again after being hidden: Chromium leaves its child window that takes the clicks hidden
+// then (see reshowInputWindow), and a resize shows it again.
+function showAgain() {
+    win.showInactive();
+    if (isWindows) resizeForInput();
+}
+// The extension's word: VS Code has (or hasn't) the focus, and the setting.
+function onHost(s) {
+    if (!s || typeof s !== "object") return;
+    const was = stay;
+    stay = s.stay !== false;
+    if (!stay) {
+        if (was && host.id) { letGo(); console.log("floating freely (euterpe.stayInWindow is off)"); }
+        return;
+    }
+    if (!host.id && s.focused) lookForHost();
+}
+
 function createWindow() {
     fitHeight();
     win = new BrowserWindow({
@@ -278,6 +484,8 @@ function createWindow() {
         fullscreenable: false,
         focusable: false,
         skipTaskbar: true,
+        // On top at first even in VS Code's window (settle() takes it off before it shows): on
+        // Windows, a transparent window created otherwise is drawn opaque white, framed, for a while.
         alwaysOnTop: true,
         hasShadow: false,
         backgroundColor: "#00000000",
@@ -307,14 +515,20 @@ function createWindow() {
     if (!offscreen) {
         win.once("ready-to-show", () => {
             if (!alive()) return;
-            win.showInactive();
+            shown = true;
+            // (not while VS Code's window is minimized: it comes with it)
+            const s = tethered() ? sys((h) => h.state(host.id)) : null;
+            if (s && !s.shown) host.hiddenByUs = true;
+            else win.showInactive();
+            follow();
             setTimeout(handBackActivation, 250);   // in case launching made this the active app
         });
     }
+    settle();
     // Windows can drop the window below ordinary ones (see keepOnTop); elsewhere, where the page
     // may not hear about the pointer, trackPointer.
     const timer = offscreen ? null : isWindows ? setInterval(keepOnTop, 1000) : setInterval(trackPointer, 16);
-    win.on("closed", () => { clearInterval(timer); win = null; });
+    win.on("closed", () => { clearInterval(timer); clearInterval(host.timer); win = null; });
     // Closing the window (Alt+F4, Task Manager's End task) sends Euterpe off, as its menu's "End
     // writing session" does: a window that merely went away would be opened again by the extension.
     win.on("close", (e) => {
@@ -376,10 +590,18 @@ function createWindow() {
 // End-to-end test hook, inert unless EUTERPE_DEV_SCRIPT points at a JSON list of steps:
 // { "at": seconds, "js": "code run in the page", "write": "result.txt" (optional) },
 // { "at": seconds, "size": { "width": w, "height": h } } (as if the writer resized the chat),
+// { "at": seconds, "move": { "x": dx, "y": dy } } (as if the writer dragged Clawd),
 // { "at": seconds, "capture": "file.png" }, { "at": seconds, "probe": "state.json" } (the window's
-// and the app's focus state, see overlay/dev/check-focus.js) or { "at": seconds, "activate": true }
-// (make this the active app, as a click does on macOS 27). Captures are of this window's page only
-// (transparent background), never the desktop.
+// and the app's focus state, see overlay/dev/check-focus.js, and where it is in VS Code's window,
+// see overlay/dev/check-tether.js), { "at": seconds, "activate": true } (make this the active app,
+// as a click does on macOS 27) or { "at": seconds, "host": { "focused": true, "stay": true } } (as
+// the extension says). Captures are of this window's page only (transparent background), never
+// the desktop.
+// Where the page has Clawd's stage and the chat (when open), in the window.
+const PAGE_PROBE = `(() => {
+    const rect = (id) => { const el = document.getElementById(id), r = el.getBoundingClientRect(); return el.classList.contains("hidden") ? null : { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
+    return { stage: rect("stage"), chat: rect("chat-panel"), width: innerWidth, height: innerHeight };
+})()`;
 function runDevScript() {
     const file = process.env.EUTERPE_DEV_SCRIPT;
     if (!file) return;
@@ -391,16 +613,27 @@ function runDevScript() {
             if (!alive()) return;
             try {
                 if (s.size) resizeTo(s.size.width, s.size.height);
+                if (s.move) {
+                    const n = natural(), next = { x: n.x + s.move.x, y: n.y + s.move.y, ...size };
+                    if (tethered()) { placeNat(clampInto(next, host.rect, scale)); remember(); } else win.setBounds(next);
+                }
                 if (s.js) {
                     const result = await win.webContents.executeJavaScript(s.js);
                     if (s.write) fs.writeFileSync(path.join(dir, s.write), JSON.stringify({ result, focused: win.isFocused() }));
                 }
                 if (s.capture) fs.writeFileSync(path.join(dir, s.capture), (await win.webContents.capturePage()).toPNG());
                 if (s.activate) app.focus({ steal: true });
+                if (s.host) onHost(s.host);
                 if (s.probe) {
                     const state = {
                         visible: win.isVisible(), focused: win.isFocused(), focusable: win.isFocusable(),
                         onTop: win.isAlwaysOnTop(), pageFocused: await win.webContents.executeJavaScript("document.hasFocus()"),
+                        bounds: win.getBounds(), size, tethered: tethered(), host: host.rect, anchor: host.anchor,
+                        nat: tethered() ? host.nat : null, place: placement(), page: await win.webContents.executeJavaScript(PAGE_PROBE),
+                        above: tethered() ? !!sys((h) => h.above(host.id, host.own)) : null, active: openHosts() ? sys((h) => h.active()) : null,
+                        // (on Windows, a point by the middle of the window's left side, in the screen's pixels: see-through there)
+                        ...(isWindows ? { pixel: screen.dipToScreenPoint({ x: win.getBounds().x + 24, y: win.getBounds().y + (win.getBounds().height >> 1) }) } : {}),
+                        own: host.own, followMs: host.costs.length ? host.costs.slice().sort((a, b) => a - b)[host.costs.length >> 1] : null,
                         ...(isMac ? { appActive: app.isActive(), appHidden: app.isHidden(), allSpaces: win.isVisibleOnAllWorkspaces() } : {}),
                     };
                     fs.writeFileSync(path.join(dir, s.probe), JSON.stringify(state));
@@ -412,6 +645,7 @@ function runDevScript() {
 
 ipcMain.on("initial-mascot", (ev) => { ev.returnValue = initialMascot; });
 ipcMain.on("fallback-mascot", (ev) => { ev.returnValue = fallbackMascot; });
+ipcMain.on("initial-place", (ev) => { ev.returnValue = placement(); });
 
 ipcMain.on("set-ignore-mouse", (_ev, ignore) => {
     if (alive() && !offscreen) win.setIgnoreMouseEvents(!!ignore, { forward: true });
@@ -425,19 +659,22 @@ function endDrag() {
     if (!drag) return;
     clearInterval(drag.timer);
     drag = null;
-    saveState();
-    sendGaze();
+    remember();
 }
 ipcMain.on("drag-start", () => {
     if (!alive() || drag || resize) return;
-    const c = screen.getCursorScreenPoint(), [wx, wy] = win.getPosition();
-    drag = { ox: c.x - wx, oy: c.y - wy, x: wx, y: wy, t: Date.now(), timer: null };
+    const c = screen.getCursorScreenPoint(), n = natural();
+    drag = { ox: c.x - n.x, oy: c.y - n.y, x: n.x, y: n.y, t: Date.now(), timer: null };
     drag.timer = setInterval(() => {
         if (!alive() || !drag) { endDrag(); return; }
-        const p = screen.getCursorScreenPoint(), nx = Math.round(p.x - drag.ox), ny = Math.round(p.y - drag.oy);
+        const p = screen.getCursorScreenPoint();
+        let nx = Math.round(p.x - drag.ox), ny = Math.round(p.y - drag.oy);
+        // in VS Code's window, Clawd stops at its sides, and the chat stays in it
+        if (tethered()) ({ x: nx, y: ny } = clampInto({ x: nx, y: ny, ...size }, host.rect, scale));
         const now = Date.now(), dt = Math.max(1, now - drag.t);
         const vx = ((nx - drag.x) * 1000) / dt, vy = ((ny - drag.y) * 1000) / dt;
-        if (nx !== drag.x || ny !== drag.y) win.setBounds({ x: nx, y: ny, ...size });
+        if (tethered()) placeNat({ x: nx, y: ny, ...size });
+        else if (nx !== drag.x || ny !== drag.y) win.setBounds({ x: nx, y: ny, ...size });
         drag.x = nx; drag.y = ny; drag.t = now;
         win.webContents.send("drag-move", { vx, vy });
     }, 16);
@@ -448,46 +685,97 @@ ipcMain.on("drag-end", endDrag);
 // corner ("nw", "ne", "sw", "se"), that side of the window follows the cursor. The top and left
 // stop at the edges of the screen the window is on; the bottom and right, at those of Clawd's
 // screen, so Clawd isn't pushed off it. A window already past those limits isn't made smaller.
+// In VS Code's window, see resizeInHost.
 const EDGES = ["n", "s", "e", "w", "nw", "ne", "sw", "se"];
 let resize = null;
 function endResize() {
     if (!resize) return;
     clearInterval(resize.timer);
     resize = null;
-    saveState();
-    sendGaze();
+    remember();
 }
 ipcMain.on("resize-start", (_ev, edge) => {
-    if (!alive() || drag || resize || !EDGES.includes(edge)) return;
-    const b = win.getBounds(), c = screen.getCursorScreenPoint();
+    if (!alive() || drag || resize || !EDGES.includes(edge) || (tethered() && !host.layout)) return;
+    const c = screen.getCursorScreenPoint(), inHost = tethered();
+    const step = inHost ? resizeInHost(edge) : resizeOnScreen(edge);
+    resize = { timer: null };
+    resize.timer = setInterval(() => {
+        if (!alive() || !resize || tethered() !== inHost) { endResize(); return; }
+        const p = screen.getCursorScreenPoint();
+        step(p.x - c.x, p.y - c.y);
+    }, 16);
+});
+function resizeOnScreen(edge) {
+    const b = win.getBounds();
     const left = b.x, top = b.y, right = b.x + size.width, bottom = b.y + size.height, start = { ...size };
     const d = screen.getDisplayMatching(b).workArea, home = clawdDisplay().workArea;
     const maxW = edge.includes("w") ? right - d.x : edge.includes("e") ? home.x + home.width - left : start.width;
     const maxH = edge.includes("n") ? bottom - d.y : edge.includes("s") ? home.y + home.height - top : start.height;
     const sign = (side, neg) => (edge.includes(side) ? 1 : edge.includes(neg) ? -1 : 0);
-    resize = { timer: null };
-    resize.timer = setInterval(() => {
-        if (!alive() || !resize) { endResize(); return; }
-        const p = screen.getCursorScreenPoint();
-        const width = clamp(start.width + sign("e", "w") * (p.x - c.x), DEFAULT_W, Math.max(DEFAULT_W, start.width, maxW));
-        const height = clamp(start.height + sign("s", "n") * (p.y - c.y), DEFAULT_H, Math.max(DEFAULT_H, start.height, maxH));
+    return (dx, dy) => {
+        const width = clamp(start.width + sign("e", "w") * dx, DEFAULT_W, Math.max(DEFAULT_W, start.width, maxW));
+        const height = clamp(start.height + sign("s", "n") * dy, DEFAULT_H, Math.max(DEFAULT_H, start.height, maxH));
         if (width === size.width && height === size.height) return;
         place({ x: edge.includes("w") ? right - width : left, y: edge.includes("n") ? bottom - height : top, width, height });
-    }, 16);
-});
+    };
+}
+// In VS Code's window, the chat's sides stop at its sides, and a side VS Code's window holds (the
+// chat pushed against it) doesn't move. The chat's side nearest Clawd carries him along: its bottom
+// with the chat above him, its top with the chat below; its right, if he's at its right end (or
+// once it reaches him). The chat keeps its side meanwhile.
+function resizeInHost(edge) {
+    const l = host.layout, h = host.rect, n0 = host.nat, lim = limits(h, scale);
+    const free = (side, held) => edge.includes(side) && !l.held.includes(held);
+    const W = free("w", "l"), E = free("e", "r"), N = free("n", "t"), S = free("s", "b");
+    const a = l.bounds, below = l.side === "below";
+    const w0 = n0.width, h0 = n0.height, cx0 = n0.x + w0, cy0 = n0.y + h0, top0 = cy0 - h0;
+    const stageTop0 = cy0 - STAGE.h * scale, atRight = a.x + a.width === cx0;
+    return (dx, dy) => {
+        let w = w0, ht = h0, cx = cx0, cy = cy0;
+        if (W) w = clamp(w0 - dx, DEFAULT_W, Math.max(DEFAULT_W, w0, a.x + a.width - h.x));
+        if (E) {
+            const right = clamp(a.x + a.width + dx, a.x + DEFAULT_W, Math.max(a.x + a.width, h.x + h.width));
+            w = right - a.x;
+            cx = atRight ? right : Math.min(cx0, right);
+        }
+        if (!below && N) ht = clamp(h0 - dy, DEFAULT_H, Math.max(DEFAULT_H, h0, cy0 - h.y));
+        if (!below && S) {
+            ht = clamp(h0 + dy, Math.max(DEFAULT_H, lim.minBottom - top0), Math.max(DEFAULT_H, h0, lim.maxBottom - top0));
+            cy = top0 + ht;
+        }
+        if (below && N) {
+            const d = clamp(dy, lim.minBottom - cy0, Math.min(h0 - DEFAULT_H, lim.maxBottom - cy0));
+            cy = cy0 + d;
+            ht = h0 - d;
+        }
+        if (below && S) ht = clamp(h0 + dy, DEFAULT_H, Math.max(DEFAULT_H, h0, h.y + h.height - stageTop0));
+        const n = { x: cx - w, y: cy - ht, width: w, height: ht };
+        if (n.x === host.nat.x && n.y === host.nat.y && w === size.width && ht === size.height) return;
+        size = { width: w, height: ht };
+        placeNat(n, true);
+        sendResized();
+    };
+}
 ipcMain.on("resize-end", endResize);
 ipcMain.on("default-size", () => {
     if (!alive() || resize) return;
     resizeTo(DEFAULT_W, DEFAULT_H);
-    saveState();
+    remember();
 });
 
+// The bottom-right corner of VS Code's window, or of the screen Clawd is on.
+function backToCorner() {
+    if (!alive()) return;
+    if (tethered()) placeNat(placeAt(cornerAnchor(scale), size, host.rect, scale));
+    else place(cornerBounds(clawdDisplay()));
+    remember();
+}
 ipcMain.on("show-context-menu", () => {
     if (!alive()) return;
     const send = (cmd) => alive() && win.webContents.send("menu", cmd);
     popupMenu([
         { label: "Talk to Euterpe", click: () => send("talk") },
-        { label: "Back to the corner", click: () => { if (!alive()) return; place(cornerBounds(clawdDisplay())); saveState(); sendGaze(); } },
+        { label: "Back to the corner", click: backToCorner },
         { type: "separator" },
         { label: "End writing session", click: () => send("close") },
     ]);
@@ -513,13 +801,14 @@ ipcMain.on("open-external", (_ev, url) => {
 ipcMain.on("focus-window", () => {
     if (!alive()) return;
     setFocusable(true);
-    win.setAlwaysOnTop(true, TOP_LEVEL);
+    if (!tethered()) win.setAlwaysOnTop(true, TOP_LEVEL);
     // A panel takes the keyboard without activating the app, unless the app is hidden.
     if (isMac && app.isHidden()) app.show();
     win.focus();
     win.webContents.focus();
 });
 ipcMain.on("set-focusable", (_ev, on) => setFocusable(!!on));
+ipcMain.on("host", (_ev, s) => onHost(s));
 // Hand the keyboard back to the window the writer came from.
 ipcMain.on("blur-window", () => {
     if (!alive()) return;
@@ -527,10 +816,11 @@ ipcMain.on("blur-window", () => {
         // Deactivating a window activates the next visible one below it, which for an always-on-top
         // window is the taskbar or another always-on-top window, not the editor. Out of the topmost
         // band for a moment, the window sits right above the one that was active before it: that one
-        // gets the keyboard. (setFocusable(false) deactivates.)
+        // gets the keyboard. (setFocusable(false) deactivates.) In VS Code's window, it's always
+        // right above VS Code.
         win.setAlwaysOnTop(false);
         setFocusable(false);
-        win.setAlwaysOnTop(true, TOP_LEVEL);
+        if (!tethered()) win.setAlwaysOnTop(true, TOP_LEVEL);
         return;
     }
     if (win.isFocused()) win.blur();
@@ -551,6 +841,8 @@ app.whenReady().then(() => {
     // ⌘C, ⌘V, ⌘X, ⌘A and ⌘Z in the chat come from the Edit menu (unseen: an app without a Dock
     // icon has no menu bar).
     Menu.setApplicationMenu(isMac ? Menu.buildFromTemplate([{ role: "editMenu" }]) : null);
+    // VS Code's active window, if VS Code had the focus: Clawd appears in it
+    if (stay && hostFocusedAtStart && !findHost() && openHosts()) console.log("VS Code's window isn't the active one: floating freely until VS Code has the focus");
     createWindow();
     watchHost();
     powerMonitor.on("suspend", () => console.log("the computer is going to sleep"));

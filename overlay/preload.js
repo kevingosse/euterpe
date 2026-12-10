@@ -3,6 +3,8 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("euterpe", {
     initialMascot: () => ipcRenderer.sendSync("initial-mascot"),
     fallbackMascot: () => ipcRenderer.sendSync("fallback-mascot"),
+    initialPlace: () => ipcRenderer.sendSync("initial-place"),
+    onPlace: (cb) => ipcRenderer.on("place", (_e, place) => cb(place)),
     setIgnoreMouse: (ignore) => ipcRenderer.send("set-ignore-mouse", ignore),
     dragStart: () => ipcRenderer.send("drag-start"),
     dragEnd: () => ipcRenderer.send("drag-end"),
@@ -20,6 +22,7 @@ contextBridge.exposeInMainWorld("euterpe", {
     openExternal: (url) => ipcRenderer.send("open-external", url),
     focusWindow: () => ipcRenderer.send("focus-window"),
     setFocusable: (on) => ipcRenderer.send("set-focusable", on),
+    host: (state) => ipcRenderer.send("host", state),
     blurWindow: () => ipcRenderer.send("blur-window"),
     quit: () => ipcRenderer.send("quit"),
     onLeave: (cb) => ipcRenderer.on("leave", () => cb()),

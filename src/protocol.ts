@@ -95,7 +95,15 @@ export type ToOverlay =
     /** A new window for the session (the last one went away): what the old one showed, without acting it out again. */
     | { type: "history"; rows: HistoryRow[]; notes: number; expression: Expression | null; thinking: boolean }
     /** Session over: play the exit animation, then quit. The extension kills the process if it lingers. */
-    | { type: "shutdown" };
+    | { type: "shutdown" }
+    /** VS Code has (or lost) the focus, or euterpe.stayInWindow changed: the window stays in VS Code's, or anywhere. */
+    | { type: "host"; focused: boolean; stay: boolean };
+
+/** What the window needs to stay in VS Code's: whether VS Code has the focus (its active window is then the one), and euterpe.stayInWindow. */
+export interface HostState {
+    focused: boolean;
+    stay: boolean;
+}
 
 /** A row of the chat log, as a new window gets it back. */
 export type HistoryRow =

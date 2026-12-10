@@ -101,12 +101,14 @@ window.Clawd = window.Clawd || {};
             return { x: (clientX - r.left) / this.cssPx - this.gx, y: (clientY - r.top) / this.cssPx - (this.gy + C.mascot.eyeY) };
         }
 
-        // The resting head position in client coordinates (bubble tail, badge).
+        // The resting head position in client coordinates (bubble tail, badge), and the bottom of
+        // his shadow (a bubble or the chat below Clawd).
         anchor() {
             const r = this.canvas.getBoundingClientRect(), m = C.mascot;
             return {
                 x: r.left + this.gx * this.cssPx,
                 headTop: r.top + (this.gy + m.top - 1) * this.cssPx,
+                ground: r.top + (this.gy + 2) * this.cssPx,
                 left: r.left + (this.gx - m.halfWidth) * this.cssPx,
                 right: r.left + (this.gx + m.halfWidth) * this.cssPx,
             };

@@ -20,7 +20,7 @@ import { PerceptionWriter } from "./perception";
 import { choosePersona, Persona } from "./personas";
 import { assemblePrompt, platformName } from "./prompt";
 import { Decision, EditProposals } from "./proposals";
-import { MindResponse } from "./protocol";
+import { HostState, MindResponse } from "./protocol";
 import { Endpoint, Provider } from "./providers";
 import { displayName, isWatchable, Sensors } from "./sensors";
 
@@ -95,6 +95,8 @@ export class WritingSession implements vscode.Disposable {
     private sensors: Sensors | null = null;
     private proposals: EditProposals | null = null;
     private tools: McpServer | null = null;
+    /** What the session listens to of VS Code's own, until it ends. */
+    private readonly watchers: vscode.Disposable[] = [];
     private readonly writer = new PerceptionWriter();
     /** Events for the next perception, until a turn carrying them succeeds. */
     private readonly events: string[] = [];
@@ -168,9 +170,15 @@ export class WritingSession implements vscode.Disposable {
             // Off Claude, a pack that doesn't hold up leaves the default pack on stage, never Clawd.
             fallbackMascotFile: provider === "claude" ? null : findMascot(defaultMascot(provider), bundledMascots, "", provider)?.file ?? null,
             theme: provider,
+            host: hostState(),
             log,
         });
         this.overlay = overlay;
+        // The window stays in VS Code's (the one with the focus), or anywhere: it hears when either changes.
+        this.watchers.push(
+            vscode.window.onDidChangeWindowState(() => overlay.host(hostState())),
+            vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration("euterpe.stayInWindow")) { overlay.host(hostState()); } }),
+        );
 
         const debug = cfg.get<boolean>("debugMind") ?? false;
         if (debug) {
@@ -504,6 +512,7 @@ export class WritingSession implements vscode.Disposable {
         this.proposals?.dispose();   // an edit still under review is withdrawn, its diff closed
         this.tools?.close();
         this.overlay?.dispose();
+        for (const w of this.watchers.splice(0)) { w.dispose(); }
         // Terminal stays open for post-mortem reading; the next session replaces it.
         this.console?.sessionEnded();
         // The mind read these when it started; a restart (--resume) happens before teardown.
@@ -635,6 +644,11 @@ export type MindRuntime =
     | { provider: "claude"; claudePath: string }
     | { provider: "openai"; endpoint: Endpoint; apiKey: string; model: string; chatgpt?: PlanAuth }
     | { provider: "copilot"; model: string; context: number; api: ModelApi };
+
+/** VS Code's focus, and whether Euterpe stays in its window (euterpe.stayInWindow). */
+function hostState(): HostState {
+    return { focused: vscode.window.state.focused, stay: vscode.workspace.getConfiguration("euterpe").get<boolean>("stayInWindow") ?? true };
+}
 
 /** Time to read Euterpe's last words before the overlay plays its exit. */
 function readingDelay(say: string | null): number {

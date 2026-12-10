@@ -3,7 +3,7 @@ import * as crypto from "crypto";
 import { EventEmitter } from "events";
 import { WebSocket, WebSocketServer } from "ws";
 import { linuxSwitches, needsNoSandbox } from "./electronRuntime";
-import { Expression, FromOverlay, HistoryRow, ToOverlay } from "./protocol";
+import { Expression, FromOverlay, HistoryRow, HostState, ToOverlay } from "./protocol";
 
 /**
  * A window that went away unasked opens again after these waits (a computer waking up can take a
@@ -26,6 +26,10 @@ export interface OverlayOptions {
     fallbackMascotFile?: string | null;
     /** The colours of the chat and its buttons, the mind's provider's: Claude's clay, OpenAI's blue, Copilot's purple. */
     theme?: "claude" | "openai" | "copilot";
+    /** VS Code's focus and euterpe.stayInWindow, as the window opens (then: host()). */
+    host?: HostState;
+    /** The process that owns VS Code's windows: the extension host's parent, VS Code's main process. */
+    vscodePid?: number;
     log: (msg: string) => void;
     /** Waits before opening a new window (tests); RESPAWN_DELAYS_MS by default. */
     respawnDelaysMs?: number[];
@@ -157,6 +161,8 @@ export class OverlayBridge extends EventEmitter {
                     socket.send(JSON.stringify(msg));
                 }
             }
+            // (what it heard when it opened may be old by now)
+            if (this.opts.host) { socket.send(JSON.stringify({ type: "host", ...this.opts.host } satisfies ToOverlay)); }
             socket.on("message", (data) => {
                 try {
                     const msg = JSON.parse(data.toString()) as FromOverlay;
@@ -189,6 +195,14 @@ export class OverlayBridge extends EventEmitter {
     /** The body a new window wears (the writer changed it during the session). */
     wear(mascotFile: string | null): void {
         this.opts.mascotFile = mascotFile;
+    }
+
+    /** VS Code's focus, or euterpe.stayInWindow, changed: the window hears of it now, a new one when it opens. */
+    host(state: HostState): void {
+        this.opts.host = state;
+        if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+            this.socket.send(JSON.stringify({ type: "host", ...state } satisfies ToOverlay));
+        }
     }
 
     /** Ask the overlay to play its exit and quit; kill it if it lingers. */
@@ -249,7 +263,11 @@ export class OverlayBridge extends EventEmitter {
         // every user of the computer can read the command lines of the others' processes, and
         // whoever holds the token can talk to the mind as the writer. The overlay leaves once
         // this process (the extension host) is gone.
-        const env: NodeJS.ProcessEnv = { ...process.env, EUTERPE_OVERLAY_TOKEN: this.token, EUTERPE_HOST_PID: String(process.pid) };
+        // It stays in the window of VS Code's main process that has the focus (overlay/host-window.js).
+        const env: NodeJS.ProcessEnv = {
+            ...process.env, EUTERPE_OVERLAY_TOKEN: this.token, EUTERPE_HOST_PID: String(process.pid),
+            EUTERPE_VSCODE_PID: String(this.opts.vscodePid ?? process.ppid),
+        };
         delete env.ELECTRON_RUN_AS_NODE;
         const proc = this.run(bin, [
             this.opts.overlayDir,
@@ -258,6 +276,8 @@ export class OverlayBridge extends EventEmitter {
             ...(this.opts.mascotFile ? [`--euterpe-mascot=${this.opts.mascotFile}`] : []),
             ...(this.opts.fallbackMascotFile ? [`--euterpe-fallback-mascot=${this.opts.fallbackMascotFile}`] : []),
             ...(this.opts.theme && this.opts.theme !== "claude" ? [`--euterpe-theme=${this.opts.theme}`] : []),
+            `--euterpe-stay=${this.opts.host?.stay === false ? 0 : 1}`,
+            ...(this.opts.host?.focused ? ["--euterpe-host-focused"] : []),
             ...linuxSwitches(noSandbox),
         ], {
             stdio: ["ignore", "pipe", "pipe"],

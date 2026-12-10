@@ -264,6 +264,12 @@
               "Largest (6)"
             ],
             "markdownDescription": "How big Euterpe is on screen: each pixel of its art becomes N × N pixels. Takes effect at the next session."
+          },
+          "euterpe.stayInWindow": {
+            "type": "boolean",
+            "default": true,
+            "order": 4,
+            "markdownDescription": "Keep Euterpe in VS Code's window: it moves with it, and other windows cover it as they cover VS Code. Off: always on top, anywhere on your screens."
           }
         }
       },
@@ -446,6 +452,7 @@
     "@vscode/vsce": "^4.0.0",
     "electron": "44.4.5",
     "esbuild": "^0.28.2",
+    "koffi": "3.5.0",
     "svg2ttf": "^6.1.0",
     "typescript": "^5.5.0"
   }

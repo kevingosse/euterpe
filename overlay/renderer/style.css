@@ -54,7 +54,8 @@ html, body {
 /* ---------- the stage ---------- */
 
 /* Under the UI, and transparent to the mouse: app.js hit-tests Clawd's own pixels, so the
-   canvas's empty area never blocks the bubble, the badge or the chat. */
+   canvas's empty area never blocks the bubble, the badge or the chat. At the window's
+   bottom-right corner, unless app.js's applyPlace puts it elsewhere. */
 #stage {
     position: absolute;
     right: 0;
@@ -99,6 +100,17 @@ html, body {
 }
 @keyframes bubble-out {
     to { opacity: 0; transform: translateY(6px) scale(0.95); }
+}
+/* below Clawd (in VS Code's window, when there's no room above him): the tail on top */
+#bubble.below { transform-origin: top right; animation-name: bubble-in-below; }
+#bubble.below.leaving { animation-name: bubble-out-below; }
+#bubble.below #bubble-tail { top: auto; bottom: 100%; transform: scaleY(-1); }
+@keyframes bubble-in-below {
+    from { opacity: 0; transform: translateY(-8px) scale(0.92); }
+    to { opacity: 1; transform: none; }
+}
+@keyframes bubble-out-below {
+    to { opacity: 0; transform: translateY(-6px) scale(0.95); }
 }
 #bubble-tail {
     position: absolute;
@@ -198,6 +210,16 @@ html, body {
 }
 .resize-edge[data-edge="se"]::after { left: auto; top: auto; right: calc(var(--px) + 7px); bottom: calc(var(--px) + 7px); transform: rotate(180deg); }
 .resize-edge.grip:hover::after { opacity: 0.95; }
+/* Sides VS Code's window holds (the chat pushed against its side: main.js) don't resize; corners
+   on one of them resize along the other side only. */
+#chat-panel.held-l [data-edge="w"], #chat-panel.held-r [data-edge="e"],
+#chat-panel.held-t [data-edge="n"], #chat-panel.held-b [data-edge="s"],
+#chat-panel.held-l.held-t [data-edge="nw"], #chat-panel.held-r.held-t [data-edge="ne"],
+#chat-panel.held-l.held-b [data-edge="sw"], #chat-panel.held-r.held-b [data-edge="se"] { display: none; }
+#chat-panel.held-l [data-edge="nw"], #chat-panel.held-l [data-edge="sw"],
+#chat-panel.held-r [data-edge="ne"], #chat-panel.held-r [data-edge="se"] { cursor: ns-resize; }
+#chat-panel.held-t [data-edge="nw"], #chat-panel.held-t [data-edge="ne"],
+#chat-panel.held-b [data-edge="sw"], #chat-panel.held-b [data-edge="se"] { cursor: ew-resize; }
 #chat-title { font-weight: 700; font-size: 13px; letter-spacing: 0.6px; color: var(--cream); }
 #chat-hint { flex: 1; font-size: 11px; color: rgba(255, 245, 226, 0.65); }
 #chat-close, #chat-default-size {

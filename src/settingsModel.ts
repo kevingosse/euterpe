@@ -49,6 +49,7 @@ export const SETTINGS = {
     persona: (v: unknown) => (typeof v === "string" && isPersonaId(v) ? v : null),
     mascot: (v: unknown) => (typeof v === "string" && isMascotId(v) ? v : null),
     avatarScale: oneOf(AVATAR_SCALES as readonly number[]),
+    stayInWindow: bool,
     provider: oneOf(PROVIDERS as readonly string[]),
     model: modelValue,
     openaiModel: modelValue,
