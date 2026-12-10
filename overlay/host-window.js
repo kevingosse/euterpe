@@ -252,7 +252,7 @@ function linux(koffi, pid, screen) {
         if (!r) return null;
         try {
             const n = treeChildrenLength(r);
-            return { parent: treeParent(r), children: n > 0 ? koffi.decode(treeChildren(r), "uint32", n) : [] };
+            return { parent: treeParent(r), children: n > 0 ? Array.from(koffi.decode(treeChildren(r), "uint32", n)) : [] };   // (not a Uint32Array: mapped to cookies below)
         } finally { free(r); }
     };
     // The window among the root's children that holds `w`: the window manager's frame around a
