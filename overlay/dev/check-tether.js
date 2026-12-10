@@ -162,6 +162,23 @@ async function main() {
     });
     const timers = moves.map((m) => setTimeout(() => tell(m.cmd), m.at * 1000));
     let inputShown = null, seeThrough = null;
+    // Linux: the window manager's stacking (bottom to top) and both windows' states, to show when
+    // the overlay isn't right above the stand-in (xprop, from x11-utils, if it's there).
+    const stacking = [];
+    if (process.platform === "linux") {
+        for (const at of [5.5, 13.3]) {
+            timers.push(setTimeout(() => {
+                try {
+                    const own = JSON.parse(fs.readFileSync(path.join(work, "start.json"), "utf8")).own;
+                    const x = (...a) => execFileSync("xprop", a, { encoding: "utf8" }).trim();
+                    const hex = (n) => `0x${Number(n).toString(16)}`;
+                    stacking.push(`at ${at} s: stand-in ${hex(id)}, overlay ${hex(own)}\n  ${x("-root", "_NET_CLIENT_LIST_STACKING")}`
+                        + `\n  overlay: ${x("-id", String(own), "_NET_WM_STATE", "_NET_WM_WINDOW_TYPE", "WM_TRANSIENT_FOR").replace(/\n/g, "; ")}`
+                        + `\n  stand-in: ${x("-id", id, "_NET_WM_STATE", "_NET_WM_WINDOW_TYPE").replace(/\n/g, "; ")}`);
+                } catch (err) { stacking.push(`at ${at} s: ${err.message}`); }
+            }, at * 1000));
+        }
+    }
     if (process.platform === "win32") {
         const koffi = require("koffi"), user32 = koffi.load("user32.dll"), gdi32 = koffi.load("gdi32.dll");
         // Windows: once the window has been hidden with VS Code's and shown again, Chromium's child
@@ -213,6 +230,7 @@ async function main() {
         for (const [k, v] of wrong) console.log(`    expected ${k}${typeof v === "function" ? "" : ` = ${v}`}`);
         failed ||= wrong.length > 0;
     }
+    if (failed && stacking.length) console.log(`stacking:\n${stacking.join("\n")}`);
     if (process.platform === "win32") {
         console.log(`${inputShown ? "✓" : "✗"} the window that takes the clicks is there after VS Code's came back`);
         failed ||= !inputShown;

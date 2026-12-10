@@ -52,9 +52,17 @@ jobs:
       # Electron runs it there, the one whose sandbox is set up above.
       - name: Install a window manager (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y openbox
+        run: sudo apt-get update && sudo apt-get install -y openbox x11-utils
       - name: Check that the overlay stays in VS Code's window
-        run: ${{ runner.os == 'Linux' && 'xvfb-run -a sh -c "openbox & sleep 2; node overlay/dev/check-tether.js"' || 'node overlay/dev/check-tether.js --bundled' }}
+        if: runner.os != 'Linux'
+        run: node overlay/dev/check-tether.js --bundled
+      - name: Check that the overlay stays in VS Code's window (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          status=0
+          xvfb-run -a sh -c 'openbox --debug > openbox.log 2>&1 & sleep 2; node overlay/dev/check-tether.js' || status=$?
+          if [ "$status" != 0 ]; then grep -i -E "restack|raise|lower|stack" openbox.log | tail -60; fi
+          exit $status
       - uses: actions/upload-artifact@v7
         with:
           name: overlay-${{ matrix.os }}
