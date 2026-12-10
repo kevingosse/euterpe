@@ -212,6 +212,13 @@ function linux(koffi, pid, screen) {
     const translateReply = xcb.func("void *xcb_translate_coordinates_reply(void *c, EuterpeXcbCookie cookie, _Out_ void **error)");
     const getAttributes = xcb.func("EuterpeXcbCookie xcb_get_window_attributes(void *c, uint32 window)");
     const getAttributesReply = xcb.func("void *xcb_get_window_attributes_reply(void *c, EuterpeXcbCookie cookie, _Out_ void **error)");
+    const queryTree = xcb.func("EuterpeXcbCookie xcb_query_tree(void *c, uint32 window)");
+    const queryTreeReply = xcb.func("void *xcb_query_tree_reply(void *c, EuterpeXcbCookie cookie, _Out_ void **error)");
+    const treeParent = (r) => koffi.decode(r, 12, "uint32");   // xcb_query_tree_reply_t: response_type, pad, sequence, length, root, parent
+    const treeChildren = xcb.func("void *xcb_query_tree_children(void *reply)");
+    const treeChildrenLength = xcb.func("int xcb_query_tree_children_length(void *reply)");
+    const configureChecked = xcb.func("EuterpeXcbCookie xcb_configure_window_checked(void *c, uint32 window, uint16 mask, const uint32 *values)");
+    const requestCheck = xcb.func("void *xcb_request_check(void *c, EuterpeXcbCookie cookie)");
     const free = self.func("void free(void *p)");
 
     const c = connect(null, [0]);
@@ -239,6 +246,33 @@ function linux(koffi, pid, screen) {
     };
     // X11 coordinates are device pixels; Electron's, on X11, those divided by one scale factor.
     const toDip = (v) => v / (screen.getPrimaryDisplay().scaleFactor || 1);
+    // A window's parent and, for the root, its children (bottom to top); null if it's gone.
+    const tree = (w) => {
+        const r = reply(queryTreeReply, queryTree(c, w));
+        if (!r) return null;
+        try {
+            const n = treeChildrenLength(r);
+            return { parent: treeParent(r), children: n > 0 ? koffi.decode(treeChildren(r), "uint32", n) : [] };
+        } finally { free(r); }
+    };
+    // The window among the root's children that holds `w`: the window manager's frame around a
+    // window it manages, the window itself for one it doesn't (this one: Electron leaves a window
+    // that takes no focus to itself, override-redirect). Known for a second.
+    const tops = new Map();
+    const topOf = (w) => {
+        const known = tops.get(w);
+        if (known && Date.now() - known.at < 1000) return known.top;
+        let top = w;
+        for (let i = 0; i < 16; i++) {
+            const t = tree(top);
+            if (!t) return 0;
+            if (t.parent === root || !t.parent) break;
+            top = t.parent;
+        }
+        tops.set(w, { top, at: Date.now() });
+        return top;
+    };
+    const XCB_CONFIG_WINDOW_SIBLING = 32, XCB_CONFIG_WINDOW_STACK_MODE = 64, XCB_STACK_MODE_ABOVE = 0, XCB_MAP_STATE_VIEWABLE = 2;
     return {
         active() {
             const [w] = prop(root, "_NET_ACTIVE_WINDOW");
@@ -253,12 +287,25 @@ function linux(koffi, pid, screen) {
             return { x: toDip(t.dst_x), y: toDip(t.dst_y), width: toDip(g.width), height: toDip(g.height), shown: viewable };
         },
         above(w, own) {
-            // The window manager's stacking order, bottom to top.
-            const stack = prop(root, "_NET_CLIENT_LIST_STACKING");
-            const i = stack.indexOf(w);
-            return i >= 0 && stack[i + 1] === own;
+            // The X server's stacking (the window manager's list leaves this window out), bottom
+            // to top: nothing shown between VS Code's frame and this window.
+            const frame = topOf(w), mine = topOf(own), stack = frame && mine ? tree(root)?.children : null;
+            if (!stack) return false;
+            const i = stack.indexOf(frame), j = stack.indexOf(mine);
+            if (i < 0 || j <= i) return false;
+            const between = stack.slice(i + 1, j);
+            if (between.length > 64) return false;
+            // (every reply taken, or XCB keeps it)
+            const states = between.map((b) => getAttributes(c, b)).map((cookie) => reply(getAttributesReply, cookie, AttributesReply)?.map_state);
+            return states.every((s) => s !== XCB_MAP_STATE_VIEWABLE);
         },
-        putAbove(win, w) { win.moveAbove(`window:${w}:0`); },
+        putAbove(win, w) {
+            const frame = topOf(w), mine = topOf(ownId(win));
+            // a window the window manager manages is restacked through it; this one, by the X server
+            if (!frame || !mine || mine !== ownId(win)) { win.moveAbove(`window:${w}:0`); return; }
+            const err = requestCheck(c, configureChecked(c, mine, XCB_CONFIG_WINDOW_SIBLING | XCB_CONFIG_WINDOW_STACK_MODE, [frame, XCB_STACK_MODE_ABOVE]));
+            if (err) { free(err); tops.clear(); }
+        },
         ownHidden: () => false,
     };
 }

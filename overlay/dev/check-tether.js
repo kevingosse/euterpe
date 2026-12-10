@@ -59,7 +59,7 @@ app.whenReady().then(() => {
 });
 `;
 
-// What the stand-in does, and when (seconds after the overlay starts); what the overlay's probes
+// What the stand-in does, and when (seconds after the overlay opens its window); what the overlay's probes
 // find, a bit after.
 const moves = [
     { at: 4, cmd: "bounds 350 230 1000 700" },
@@ -160,30 +160,38 @@ async function main() {
         env: { ...env, EUTERPE_DEV_SCRIPT: script, EUTERPE_VSCODE_PID: pid, EUTERPE_DEV_HOST_WINDOW: id },
         stdio: "inherit",
     });
-    const timers = moves.map((m) => setTimeout(() => tell(m.cmd), m.at * 1000));
+    // What follows is timed from when the overlay opened its window, as its own steps are (on a
+    // slow runner that's seconds after it starts): its first probe, a second in, says when.
+    const timers = [];
+    const opened = new Promise((resolve) => {
+        const poll = setInterval(() => {
+            if (fs.existsSync(path.join(work, "early.json"))) { clearInterval(poll); resolve(Date.now() - 1000); }
+        }, 25);
+        child.on("exit", () => { clearInterval(poll); resolve(null); });
+    });
+    const after = (s, fn) => opened.then((t0) => { if (t0 !== null) timers.push(setTimeout(fn, Math.max(0, t0 + s * 1000 - Date.now()))); });
+    moves.forEach((m) => after(m.at, () => tell(m.cmd)));
     let inputShown = null, seeThrough = null;
-    // Linux: the window manager's stacking (bottom to top) and both windows' states, to show when
-    // the overlay isn't right above the stand-in (xprop, from x11-utils, if it's there).
+    // Linux: the X server's stacking (bottom to top), to show when the overlay isn't right above
+    // the stand-in (xwininfo, from x11-utils, if it's there).
     const stacking = [];
     if (process.platform === "linux") {
         for (const at of [5.5, 13.3]) {
-            timers.push(setTimeout(() => {
+            after(at, () => {
                 try {
                     const own = JSON.parse(fs.readFileSync(path.join(work, "start.json"), "utf8")).own;
-                    const x = (...a) => execFileSync("xprop", a, { encoding: "utf8" }).trim();
                     const hex = (n) => `0x${Number(n).toString(16)}`;
-                    stacking.push(`at ${at} s: stand-in ${hex(id)}, overlay ${hex(own)}\n  ${x("-root", "_NET_CLIENT_LIST_STACKING")}`
-                        + `\n  overlay: ${x("-id", String(own), "_NET_WM_STATE", "_NET_WM_WINDOW_TYPE", "WM_TRANSIENT_FOR").replace(/\n/g, "; ")}`
-                        + `\n  stand-in: ${x("-id", id, "_NET_WM_STATE", "_NET_WM_WINDOW_TYPE").replace(/\n/g, "; ")}`);
+                    const tree = execFileSync("xwininfo", ["-root", "-children"], { encoding: "utf8" }).split("\n").filter((l) => /^\s+0x/.test(l));
+                    stacking.push(`at ${at} s: stand-in ${hex(id)}, overlay ${hex(own)}; the root's children, top to bottom:\n${tree.slice(0, 30).join("\n")}`);
                 } catch (err) { stacking.push(`at ${at} s: ${err.message}`); }
-            }, at * 1000));
+            });
         }
     }
     if (process.platform === "win32") {
         const koffi = require("koffi"), user32 = koffi.load("user32.dll"), gdi32 = koffi.load("gdi32.dll");
         // Windows: once the window has been hidden with VS Code's and shown again, Chromium's child
         // window that takes the clicks is still there (without it, Clawd would only hear right-clicks).
-        timers.push(setTimeout(() => {
+        after(11.5, () => {
             try {
                 const own = JSON.parse(fs.readFileSync(path.join(work, "start.json"), "utf8")).own;
                 const FindWindowExW = user32.func("intptr_t __stdcall FindWindowExW(intptr_t parent, intptr_t after, const char16_t *cls, const char16_t *title)");
@@ -191,7 +199,7 @@ async function main() {
                 const child = Number(FindWindowExW(own, 0, "Chrome_RenderWidgetHostHWND", null));
                 inputShown = !!child && IsWindowVisible(child);
             } catch (err) { console.error(`input window: ${err.message}`); inputShown = false; }
-        }, 11_500));
+        });
         // ...and from the start, VS Code's window shows through where the overlay draws nothing (a
         // transparent window can be drawn opaque white, framed, for a while: see createWindow).
         user32.func("bool __stdcall SetProcessDpiAwarenessContext(intptr_t context)")(-4);   // the screen's own pixels
@@ -199,7 +207,7 @@ async function main() {
         const ReleaseDC = user32.func("int __stdcall ReleaseDC(intptr_t hwnd, intptr_t dc)");
         const GetPixel = gdi32.func("uint32 __stdcall GetPixel(intptr_t dc, int x, int y)");
         for (const at of [2.2, 2.8, 3.4]) {
-            timers.push(setTimeout(() => {
+            after(at, () => {
                 let p;
                 try { p = JSON.parse(fs.readFileSync(path.join(work, "early.json"), "utf8")).pixel; } catch { return; }
                 const dc = GetDC(0), c = GetPixel(dc, p.x, p.y);
@@ -209,7 +217,7 @@ async function main() {
                 // the stand-in's background is #1e1e1e
                 if (rgb.some((v) => Math.abs(v - 0x1e) > 12)) seeThrough = `rgb(${rgb.join(", ")}) at ${at} s`;
                 else seeThrough ??= true;
-            }, at * 1000));
+            });
         }
     }
     const killer = setTimeout(() => child.kill(), 45_000);
