@@ -39,11 +39,16 @@ export class McpServer {
         return `http://127.0.0.1:${this.port}/mcp`;
     }
 
+    /** What a client sends with each request: only the mind's config knows it. */
+    get headers(): Record<string, string> {
+        return { Authorization: `Bearer ${this.token}` };
+    }
+
     /** The --mcp-config document that points claude at this server. */
     config(): object {
         return {
             mcpServers: {
-                [this.name]: { type: "http", url: this.url, headers: { Authorization: `Bearer ${this.token}` } },
+                [this.name]: { type: "http", url: this.url, headers: this.headers },
             },
         };
     }

@@ -125,7 +125,7 @@ module.exports = {
             world: () => ({ provider: "openai", globalState: { ...planState } }),
             async run(t) {
                 await check(t, "signed-out", "Not signed in", "");
-                await t.secret(LOGIN, JSON.stringify({ ...ACCOUNT, ended: "Euterpe's ChatGPT sign-in has ended: it expired.", at: Date.now() - 3600_000 }));
+                await t.secret(LOGIN, JSON.stringify({ ...ACCOUNT, ended: "Your ChatGPT sign-in expired: sign in again.", at: Date.now() - 3600_000 }));
                 await check(t, "ended", "A sign-in that ended", "");
                 await t.secret(LOGIN, login());
                 t.world.spec.chatgpt = { models: [] };

@@ -110,6 +110,20 @@ test("on GitHub Copilot: the models it offers, and the one named if it's none of
     assert.deepEqual(modelViews("", "copilot", true).map((m) => m.id), []);
 });
 
+test("on Antigravity: its default, the models it offers, and the one named if it's none of them", () => {
+    assert.deepEqual(checkSetting("provider", "antigravity"), { key: "provider", value: "antigravity" });
+    assert.deepEqual(checkSetting("agyModel", "gemini-4-neon"), { key: "agyModel", value: "gemini-4-neon" });
+    assert.deepEqual(checkSetting("agyModel", ""), { key: "agyModel", value: "" });
+    assert.deepEqual(checkSetting("agyPath", " ~/.local/bin/agy "), { key: "agyPath", value: "~/.local/bin/agy" });
+    const offered = [{ id: "", name: "Antigravity's default", detail: "" }, { id: "gemini-4-neon", name: "Gemini 4 Neon", detail: "" }];
+    assert.deepEqual(modelViews("", "antigravity", false, offered).map((m) => m.id), ["", "gemini-4-neon"]);
+    assert.deepEqual(modelViews("gemini-9", "antigravity", false, offered).at(-1), { id: "gemini-9", name: "gemini-9", detail: "Antigravity doesn't offer it here" });
+    const view: ApiView = { value: "", endpoint: endpointFor(""), key: "missing" };
+    assert.match(modelProblem("antigravity", "gemini-9", view, offered) ?? "", /^Antigravity doesn't offer the model gemini-9 here/);
+    assert.equal(modelProblem("antigravity", "", view, offered), undefined);
+    assert.equal(modelProblem("antigravity", "gemini-9", view, []), undefined, "not listed: the CLI's own problem");
+});
+
 test("what keeps a session from starting on the model as set, for the window to show", () => {
     const view = (url: string, more: Partial<ApiView> = {}): ApiView => ({ value: url, endpoint: endpointFor(url), key: "set", ...more });
     const offered = [{ id: "auto", name: "Auto", detail: "" }, { id: "gpt-5-mini", name: "GPT-5 mini", detail: "" }];

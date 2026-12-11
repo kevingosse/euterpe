@@ -355,19 +355,22 @@
             "enum": [
               "claude",
               "openai",
-              "copilot"
+              "copilot",
+              "antigravity"
             ],
             "enumItemLabels": [
               "Claude",
               "OpenAI and others",
-              "GitHub Copilot"
+              "GitHub Copilot",
+              "Antigravity"
             ],
             "enumDescriptions": [
               "Claude, through Claude Code, on your Claude login (a subscription or an API key)",
               "Your ChatGPT plan (sign in with ChatGPT), OpenAI's API, or any OpenAI-compatible one (OpenRouter, a local Ollama or LM Studio…) with your own key",
-              "Your GitHub Copilot plan: the models Copilot offers you in VS Code, with no key"
+              "Your GitHub Copilot plan: the models Copilot offers you in VS Code, with no key",
+              "Gemini, through the Antigravity CLI (agy), on your Antigravity sign-in"
             ],
-            "markdownDescription": "What Euterpe's mind runs on: **Claude**, through Claude Code and your Claude login; **OpenAI and others**: your ChatGPT plan ([Sign In with ChatGPT](command:euterpe.signIn)), OpenAI's API, or any OpenAI-compatible one with your own key (`#euterpe.openaiBaseUrl#`, [Set API Key](command:euterpe.setApiKey)); or **GitHub Copilot**: the models your Copilot plan offers in VS Code. Clawd, Claude Code's mascot, only comes with Claude. Takes effect at the next session. [Euterpe's settings](command:euterpe.openSettings?%5B%22mind%22%5D) set it all up."
+            "markdownDescription": "What Euterpe's mind runs on: **Claude**, through Claude Code and your Claude login; **OpenAI and others**: your ChatGPT plan ([Sign In with ChatGPT](command:euterpe.signIn)), OpenAI's API, or any OpenAI-compatible one with your own key (`#euterpe.openaiBaseUrl#`, [Set API Key](command:euterpe.setApiKey)); **GitHub Copilot**: the models your Copilot plan offers in VS Code; or **Antigravity**: Gemini, through the Antigravity CLI and your sign-in there. Clawd, Claude Code's mascot, only comes with Claude. Takes effect at the next session. [Euterpe's settings](command:euterpe.openSettings?%5B%22mind%22%5D) set it all up."
           },
           "euterpe.model": {
             "type": "string",
@@ -394,10 +397,16 @@
             "order": 5,
             "markdownDescription": "The model Euterpe's mind thinks with on **GitHub Copilot** (`#euterpe.provider#`): one Copilot offers you in VS Code, by its id. Empty: Euterpe's pick, Copilot's Auto (Copilot chooses the model). [Choose a model](command:euterpe.chooseModel): it also switches during a session."
           },
+          "euterpe.agyModel": {
+            "type": "string",
+            "default": "",
+            "order": 6,
+            "markdownDescription": "The model Euterpe's mind thinks with on **Antigravity** (`#euterpe.provider#`): one `agy models` lists, like `gemini-4-neon`, at the effort `#euterpe.effort#` asks for. Empty: the model Antigravity starts on. [Choose a model](command:euterpe.chooseModel): it also switches during a session."
+          },
           "euterpe.effort": {
             "type": "string",
             "default": "low",
-            "order": 6,
+            "order": 7,
             "enum": [
               "low",
               "medium",
@@ -416,7 +425,7 @@
               "",
               "The slowest, most deliberate replies"
             ],
-            "markdownDescription": "How hard Euterpe thinks before each turn (`claude --effort`, the API's reasoning effort, or GitHub Copilot's Effort Level). Lower: snappier chat replies, and cheaper looks. Not every model takes every level: on an API, Euterpe moves to the nearest one it does; on GitHub Copilot, a model that doesn't take it thinks at its own default. Takes effect at the next session."
+            "markdownDescription": "How hard Euterpe thinks before each turn (`claude --effort`, the API's reasoning effort, GitHub Copilot's Effort Level, or `agy --effort`). Lower: snappier chat replies, and cheaper looks. Not every model takes every level: on an API or Antigravity, Euterpe moves to the nearest one it does; on GitHub Copilot, a model that doesn't take it thinks at its own default. Takes effect at the next session."
           }
         }
       },
@@ -480,17 +489,24 @@
             "order": 3,
             "markdownDescription": "The `claude` executable. Empty: found automatically on PATH, then where the native installer, Homebrew, WinGet and npm put it, then inside the Claude Code VS Code extension. User settings only: a workspace can't point it elsewhere."
           },
-          "euterpe.electronPath": {
+          "euterpe.agyPath": {
             "type": "string",
             "default": "",
             "scope": "machine",
             "order": 4,
+            "markdownDescription": "The `agy` executable (the Antigravity CLI), for **Antigravity** (`#euterpe.provider#`). Empty: found automatically on PATH, then where its installer puts it. User settings only: a workspace can't point it elsewhere."
+          },
+          "euterpe.electronPath": {
+            "type": "string",
+            "default": "",
+            "scope": "machine",
+            "order": 5,
             "markdownDescription": "An Electron executable of your own for Euterpe's avatar window. Empty: the Electron 44 that comes with Euterpe. User settings only."
           },
           "euterpe.debugMind": {
             "type": "boolean",
             "default": false,
-            "order": 5,
+            "order": 6,
             "markdownDescription": "Debug the mind: an **Euterpe Mind** terminal shows a live, readable transcript (perceptions, replies, tool calls, each turn's cache and token usage; type into it to talk to Euterpe), and the raw stream-json traffic goes to the Euterpe log."
           }
         }

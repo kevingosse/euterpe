@@ -170,7 +170,7 @@ test("on a plan, a sign-in that ended holds the look; signed in again, the look 
     let ended = true;
     const plan: PlanAuth = {
         headers: async () => {
-            if (ended) { throw new SignInNeeded("Euterpe's ChatGPT sign-in has ended: OpenAI didn't renew it."); }
+            if (ended) { throw new SignInNeeded("Your ChatGPT sign-in expired: sign in again."); }
             return { Authorization: "Bearer fresh" };
         },
     };
@@ -178,7 +178,7 @@ test("on a plan, a sign-in that ended holds the look; signed in again, the look 
     h.mind.start();
     const look = h.mind.requestPerception("session_start");
     await until(() => h.mind.waitingForSignIn);
-    assert.ok(h.events.includes("signed-out:Euterpe's ChatGPT sign-in has ended: OpenAI didn't renew it."), h.events.join("\n"));
+    assert.ok(h.events.includes("signed-out:Your ChatGPT sign-in expired: sign in again."), h.events.join("\n"));
     assert.equal(h.api.bodies.length, 0);
     // a later look joins the one that waits
     const another = h.mind.requestPerception("pause");

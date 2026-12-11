@@ -1,11 +1,13 @@
 import * as assert from "node:assert/strict";
 import { test } from "node:test";
-import { endpointFor, OPENAI_BASE_URL, PRESETS, providerFor, secretName } from "../providers";
+import { endpointFor, OPENAI_BASE_URL, PRESETS, providerFor, providerName, PROVIDERS, secretName } from "../providers";
 
-test("the provider is Claude unless the setting says openai or copilot", () => {
+test("the provider is Claude unless the setting says openai, copilot or antigravity", () => {
     assert.equal(providerFor("openai"), "openai");
     assert.equal(providerFor("copilot"), "copilot");
-    for (const v of ["claude", "", undefined, "gemini", 3]) { assert.equal(providerFor(v), "claude", String(v)); }
+    assert.equal(providerFor("antigravity"), "antigravity");
+    for (const v of ["claude", "", undefined, "gemini", "toString", 3]) { assert.equal(providerFor(v), "claude", String(v)); }
+    assert.deepEqual(PROVIDERS.map(providerName), ["Claude Code", "OpenAI", "GitHub Copilot", "Antigravity"]);
 });
 
 test("an empty address is the ChatGPT plan: OpenAI's API, signed in rather than keyed", () => {

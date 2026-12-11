@@ -161,17 +161,17 @@ function setAuto(m) {
 }
 inbox.on("mind-auto", setAuto);
 
-// The fake Claude Code's turns and control requests (it talks to the host through the server).
+// The fake Claude Code's and Antigravity CLI's turns, and Claude Code's control requests (they talk to the host through the server).
 const procs = new Map();
 inbox.on("proc-hello", (m, env) => {
     procs.set(env.from, m);
-    if (m.kind === "claude-mind") { router.lastInstructions = m.systemPrompt; }
+    if (m.kind === "claude-mind" || m.kind === "agy-mind") { router.lastInstructions = m.systemPrompt; }
     post({ type: "proc", op: "hello", proc: env.from, kind: m.kind, args: m.args, systemPrompt: m.systemPrompt });
     router.events.emit("proc", { proc: env.from, ...m });
 });
 inbox.on("proc-bye", (m, env) => { procs.delete(env.from); post({ type: "proc", op: "bye", proc: env.from, code: m.code }); });
 inbox.on("mind-turn", async (m, env) => {
-    const reply = await router.turn({ api: "claude", model: m.model, text: m.text, proc: env.from });
+    const reply = await router.turn({ api: m.api || "claude", model: m.model, effort: m.effort || undefined, text: m.text, proc: env.from });
     send("proc", { type: "reply", turnId: m.turnId, reply }, { proc: env.from });
 });
 inbox.on("mind-control", (m, env) => {
@@ -246,7 +246,7 @@ async function start(init) {
     const net = createNetwork(world, router, log);
     bench.network = net;   // (GitHub Copilot's turns, through vscode.lm, are answered there too)
     globalThis.fetch = net.fetch;
-    const cp = createChildProcess(world, { spawned: (kind, file, args) => log(`runs ${kind === "claude" ? "Claude Code" : "Electron"}: ${file} ${args.join(" ").slice(0, 200)}`) });
+    const cp = createChildProcess(world, { spawned: (kind, file, args) => log(`runs ${{ claude: "Claude Code", agy: "the Antigravity CLI" }[kind] || "Electron"}: ${file} ${args.join(" ").slice(0, 200)}`) });
 
     const bundle = init.bundle;
     const load = Module._load;
@@ -309,7 +309,7 @@ async function start(init) {
         outputText: () => outputText,
         warp: (ms) => { warp += ms; log(`(time jumps ${Math.round(ms / 1000)} s ahead)`); },
         secret: (key, value) => (value === null ? context.secrets.delete(key) : context.secrets.store(key, value)),
-        /** Stop a stand-in (the overlay's window closing, Claude Code crashing). */
+        /** Stop a stand-in (the overlay's window closing, Claude Code or agy crashing). */
         kill: (kind, code = 0) => {
             for (const [id, p] of procs) { if (p.kind === kind) { send("proc", { type: "exit", code }, { proc: id }); } }
         },

@@ -237,7 +237,7 @@ module.exports = {
             world: () => ({ provider: "openai", globalState: { ...planState } }),
             async run(t) {
                 await open(t);
-                await t.screen("top", "In blue, signed out", "Off Claude, the window wears Inky's blue (Clawd stays with Claude). Right under the mind's switch, the plan's account: not signed in yet.");
+                await t.screen("top", "In periwinkle, signed out", "On OpenAI & others, the window wears Codex's periwinkle (Clawd stays with Claude). Right under the mind's switch, the plan's account: not signed in yet.");
                 await t.webview.do("scroll", "#mind");
                 await t.screen("signed-out", "No models yet", "Not until the writer signs in.");
                 await t.webview.do("top");
@@ -258,10 +258,10 @@ module.exports = {
             id: "settings-plan-problems",
             title: "The plan, when something's off",
             summary: "A sign-in that ended, and the plan's models that can't be listed.",
-            world: () => ({ provider: "openai", globalState: { ...planState }, secrets: { [LOGIN]: JSON.stringify({ ...ACCOUNT, ended: "Euterpe's ChatGPT sign-in has ended: OpenAI didn't renew it, and asks you to log in again.", freshLogin: true, at: Date.now() - 3600_000 }) } }),
+            world: () => ({ provider: "openai", globalState: { ...planState }, secrets: { [LOGIN]: JSON.stringify({ ...ACCOUNT, ended: "Your ChatGPT sign-in expired: sign in again.", freshLogin: true, at: Date.now() - 3600_000 }) } }),
             async run(t) {
                 await open(t);
-                await t.screen("ended", "A sign-in that ended", "Why, in place of \"Not signed in yet\".");
+                await t.screen("ended", "A sign-in that expired", "In place of \"Not signed in yet\".");
                 t.world.spec.chatgpt = { models: { status: 502, body: { detail: "Bad gateway" } } };
                 await t.secret(LOGIN, signedIn());
                 await t.wait(1500);

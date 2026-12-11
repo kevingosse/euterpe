@@ -6,6 +6,7 @@ import * as fs from "fs";
 import { APIError } from "openai";
 import * as path from "path";
 import * as vscode from "vscode";
+import { agyFamilies, agyOffers, AgyStatus } from "./agyCli";
 import { ChatGptLogin, EndedLogin, planDefault, PlanModel, SignInNeeded } from "./chatgpt";
 import { resolveClaude } from "./claudeCli";
 import { buildMindEnv } from "./claudeMind";
@@ -34,6 +35,8 @@ export interface SetupContext {
     /** The models GitHub Copilot offers in VS Code, and whether VS Code lets Euterpe use one (undefined: it hasn't asked yet). */
     copilotModels(): Promise<CopilotModel[]>;
     copilotAccess(id: string): Promise<boolean | undefined>;
+    /** The Antigravity CLI and the models it offers, or what stands in the way. */
+    antigravity(): Promise<AgyStatus>;
 }
 
 interface Line { ok: boolean; text: string }
@@ -56,6 +59,8 @@ export async function checkSetup(ctx: SetupContext): Promise<void> {
             await checkClaude(cfg, ctx, add);
         } else if (provider === "copilot") {
             await checkCopilot(cfg, ctx, add);
+        } else if (provider === "antigravity") {
+            await checkAgy(cfg, ctx, add);
         } else {
             await checkApi(cfg, ctx, add);
         }
@@ -184,11 +189,11 @@ async function checkApi(cfg: vscode.WorkspaceConfiguration, ctx: SetupContext, a
 
 /** The ChatGPT plan: the sign-in, and the models it offers. */
 async function checkPlan(cfg: vscode.WorkspaceConfiguration, ctx: SetupContext, add: Add): Promise<void> {
-    const again = "Continue with ChatGPT in Euterpe's settings (or Euterpe: Sign In with ChatGPT).";
+    const expired = "Your ChatGPT sign-in expired: sign in again in Euterpe's settings (or Euterpe: Sign In with ChatGPT).";
     const login = await ctx.chatgptLogin();
     if (!login) {
         const ended = await ctx.chatgptEnded();
-        add(false, ended ? `${ended.ended} ${again}` : "Euterpe isn't signed in to ChatGPT yet: continue with ChatGPT in Euterpe's settings (or Euterpe: Sign In with ChatGPT).");
+        add(false, ended ? expired : "Euterpe isn't signed in to ChatGPT yet: continue with ChatGPT in Euterpe's settings (or Euterpe: Sign In with ChatGPT).");
         return;
     }
     let models: PlanModel[];
@@ -196,7 +201,7 @@ async function checkPlan(cfg: vscode.WorkspaceConfiguration, ctx: SetupContext, 
         models = await ctx.planModels();
     } catch (err) {
         // The sign-in ended as the check renewed it.
-        if (err instanceof SignInNeeded) { add(false, `${err.message} ${again}`); return; }
+        if (err instanceof SignInNeeded) { add(false, expired); return; }
         add(true, `Signed in to ChatGPT${login.email ? ` as ${login.email}` : ""}, with the use of your plan`);
         add(false, (err as Error).message);
         return;
@@ -236,6 +241,22 @@ async function checkCopilot(cfg: vscode.WorkspaceConfiguration, ctx: SetupContex
     if (await ctx.copilotAccess(model.id).catch(() => undefined) === false) {
         add(false, "VS Code doesn't let Euterpe use GitHub Copilot's models: you declined when it asked.");
     }
+}
+
+/** The Antigravity CLI, its sign-in (it lists its models only when signed in), and the model. */
+async function checkAgy(cfg: vscode.WorkspaceConfiguration, ctx: SetupContext, add: Add): Promise<void> {
+    const found = await ctx.antigravity();
+    if (!found.ok) {
+        add(false, found.message);
+        return;
+    }
+    add(true, `Mind: Antigravity CLI ${found.agy.version} (${found.agy.path}, from ${found.agy.source})`);
+    const chosen = (cfg.get<string>("agyModel") ?? "").trim();
+    if (!agyOffers(found.models, chosen)) {
+        add(false, `Antigravity doesn't offer the model ${chosen} here (it offers ${agyFamilies(found.models).map((f) => f.id).join(", ")}): choose another in Euterpe's settings.`);
+        return;
+    }
+    add(true, `Model: ${chosen ? agyFamilies(found.models).find((f) => f.id.toLowerCase() === chosen.toLowerCase())?.name ?? chosen : "Antigravity's default"}`);
 }
 
 /** `claude auth status` (JSON): null if it couldn't say. */

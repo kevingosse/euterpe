@@ -5,6 +5,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import { linuxSwitches, needsNoSandbox } from "./electronRuntime";
 import { Presence, Scene } from "./presence";
 import { Arrival, FromOverlay, HostState, ToOverlay } from "./protocol";
+import type { Provider } from "./providers";
 
 /**
  * A window that went away unasked opens again after these waits (a computer waking up can take a
@@ -23,8 +24,8 @@ export interface OverlayOptions {
     mascotFile?: string | null;
     /** The pack to wear when the chosen one doesn't hold up; null: Clawd. */
     fallbackMascotFile?: string | null;
-    /** The colours of the chat and its buttons, the mind's provider's: Claude's clay, OpenAI's blue, Copilot's purple. */
-    theme?: "claude" | "openai" | "copilot";
+    /** The colours of the chat and its buttons, the mind's provider's: Claude's clay, Codex's periwinkle on OpenAI & others, Copilot's purple, Antigravity's blue. */
+    theme?: Provider;
     /** VS Code's focus and euterpe.stayInWindow, as the window opens (then: host()). */
     host?: HostState;
     /** The process that owns VS Code's windows: the extension host's parent, VS Code's main process. */

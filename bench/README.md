@@ -21,7 +21,7 @@ Everything is kept in `bench/review.json`: the comments (each with the element's
 
 ## What's real
 
-Nothing on screen is a copy of Euterpe's text: the bench runs the real extension, overlay and settings window, against stand-ins for VS Code (`host/vscode.js`, GitHub Copilot's models included), Electron (`fake/electron.js`), Claude Code (`fake/claude.js`) and the network (`host/network.js`). Each scenario runs in a writer's machine of its own, in a folder (`bench/.worlds/<scenario>`, see `host/world.js`). Nothing leaves the machine.
+Nothing on screen is a copy of Euterpe's text: the bench runs the real extension, overlay and settings window, against stand-ins for VS Code (`host/vscode.js`, GitHub Copilot's models included), Electron (`fake/electron.js`), Claude Code (`fake/claude.js`), the Antigravity CLI (`fake/agy.js`) and the network (`host/network.js`). Each scenario runs in a writer's machine of its own, in a folder (`bench/.worlds/<scenario>`, see `host/world.js`). Nothing leaves the machine.
 
 ### Where it isn't quite the real thing
 

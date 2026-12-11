@@ -9,6 +9,7 @@ import * as vscode from "vscode";
 import { panelHtml } from "./panelPage";
 import { Presence, Scene } from "./presence";
 import { Arrival, FromOverlay, FromPanel, ToOverlay, ToPanel } from "./protocol";
+import type { Provider } from "./providers";
 
 /** The view (package.json): it shows while a session is in it (IN_PANEL). */
 export const PANEL_VIEW = "euterpe.panel";
@@ -92,7 +93,7 @@ export interface PanelOptions {
     pageDir: string;
     /** Avatar pixel scale (1..6): his size where the panel has room for it. */
     scale: number;
-    theme: "claude" | "openai" | "copilot";
+    theme: Provider;
     mascot: Worn | null;
     fallback: Worn | null;
     /** The session's scene: a page that wasn't the first, or the first after a window, shows the session so far. */

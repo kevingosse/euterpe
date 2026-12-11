@@ -90,6 +90,9 @@ export interface EndedLogin {
  * Signing in again is the only way on: the sign-in is gone, expired, or was revoked. `detail`: OpenAI's
  * own answer, for the log. `freshLogin`: the next sign-in asks the writer to log in to OpenAI again.
  */
+/** What the writer hears when the ChatGPT sign-in ends, whatever ended it (OpenAI's answer goes to the log). */
+export const SIGN_IN_EXPIRED = "Your ChatGPT sign-in expired: sign in again.";
+
 export class SignInNeeded extends Error {
     constructor(message: string, readonly detail?: string, readonly freshLogin = false) { super(message); }
 }
@@ -372,16 +375,12 @@ export async function refreshLogin(login: ChatGptLogin, f: typeof fetch = fetch)
         const dead = ["invalid_grant", "invalid_refresh_token", "token_expired", "refresh_token_expired", "refresh_token_invalidated", "refresh_token_reused", "invalid_client"];
         if (dead.includes(code) || dead.includes(String(errorBody(text)?.error ?? "")) || status === 401) {
             // Whatever the code says, the writer's way on is the same: a new sign-in.
-            const why = code === "refresh_token_reused" ? "its renewal was used elsewhere"
-                : code === "invalid_client" ? "its registration with your account is gone"
-                : code === "refresh_token_expired" || code === "token_expired" ? "it expired"
-                : undefined;
-            if (why) { return new SignInNeeded(`Euterpe's ChatGPT sign-in has ended: ${why}.`, answer(status, text, requestId)); }
             // Refused (refresh_token_invalidated: "A fresh sign-in is required"): as of October 2026,
             // OpenAI won't renew a sign-in made on a browser login from before the account's last
             // security change (Advanced Account Security turned on or off), though signing in goes
-            // on with that login, unasked. Once the writer logs in again, renewals go through.
-            return new SignInNeeded("Euterpe's ChatGPT sign-in has ended: OpenAI didn't renew it, and asks you to log in again.", answer(status, text, requestId), true);
+            // on with that login, unasked. Once the writer logs in again (freshLogin), renewals go through.
+            const fresh = !["refresh_token_reused", "invalid_client", "refresh_token_expired", "token_expired"].includes(code);
+            return new SignInNeeded(SIGN_IN_EXPIRED, answer(status, text, requestId), fresh);
         }
         return new Error(`Euterpe couldn't renew its ChatGPT sign-in (${status}): ${errorMessage(text)}`);
     });

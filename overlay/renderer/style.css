@@ -11,7 +11,7 @@
     --clay: #D97757;
     --clay-lt: #F2A283;
     --clay-dk: #A84D33;
-    /* The chat's colour: Claude's clay; ink blue on OpenAI & others (theme-openai); GitHub's purple on Copilot (theme-copilot). */
+    /* The chat's colour: Claude's clay; Codex's periwinkle on OpenAI & others (theme-openai); GitHub's purple on Copilot (theme-copilot); Antigravity's blue on Antigravity (theme-antigravity). */
     --accent: var(--clay);
     --accent-lt: var(--clay-lt);
     --accent-dk: var(--clay-dk);
@@ -24,10 +24,10 @@
 }
 
 .theme-openai {
-    --accent: #4E73D2;          /* Inky's ink */
-    --accent-lt: #8AA8F0;
-    --accent-dk: #2E4893;
-    --accent-user: #2F3F6B;
+    --accent: #6769DF;          /* Codex's periwinkle (#7C7EE3), deep enough for cream text */
+    --accent-lt: #A3A5EC;
+    --accent-dk: #4548D7;
+    --accent-user: #35376E;
 }
 
 .theme-copilot {
@@ -35,6 +35,13 @@
     --accent-lt: #B392F0;
     --accent-dk: #6639BA;
     --accent-user: #4A3375;
+}
+
+.theme-antigravity {
+    --accent: #1A73E8;          /* Google's blue, as Antigravity's site wears it: its logo's #3186FF is too light for cream text */
+    --accent-lt: #8AB4F8;
+    --accent-dk: #1557B0;
+    --accent-user: #1B3A6B;
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }

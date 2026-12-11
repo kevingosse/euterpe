@@ -1,19 +1,23 @@
 // child_process for the extension: the programs it runs are stand-ins when they live in the world
 // and say so (a JSON note in place of the executable, see world.js). Claude Code becomes
-// fake/claude.js, Electron fake/electron-host.js, both real Node processes, so the extension gets
-// real pipes, exit codes and errors. Anything else runs for real.
+// fake/claude.js, the Antigravity CLI fake/agy.js, Electron fake/electron-host.js, all real Node
+// processes, so the extension gets real pipes, exit codes and errors. Anything else runs for real.
 "use strict";
 
 const fs = require("fs");
 const path = require("path");
 const real = require("child_process");
 
-const FAKES = { claude: path.join(__dirname, "..", "fake", "claude.js"), electron: path.join(__dirname, "..", "fake", "electron-host.js") };
+const FAKES = {
+    claude: path.join(__dirname, "..", "fake", "claude.js"),
+    agy: path.join(__dirname, "..", "fake", "agy.js"),
+    electron: path.join(__dirname, "..", "fake", "electron-host.js"),
+};
 
 function createChildProcess(world, hooks = {}) {
     const inWorld = (p) => typeof p === "string" && path.resolve(p).toLowerCase().startsWith(world.dir.toLowerCase());
 
-    /** "claude", "electron", or null: what a world executable stands for. */
+    /** "claude", "agy", "electron", or null: what a world executable stands for. */
     function fakeOf(file) {
         if (!inWorld(file)) { return null; }
         try {

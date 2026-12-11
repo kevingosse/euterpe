@@ -5,6 +5,7 @@ import {
     ChatGptAuth, ChatGptLogin, EndedLogin, endLogin, fileLock, LoginStore, loginTime, MANAGE_USAGE_URL, newHostId, parseEnded, parseLogin, planDefault, PlanModel, planModels,
     PlanNotAllowed, Registration, revokeLogin, signIn, SignInCancelled, SignInNeeded,
 } from "./chatgpt";
+import { agyEnv, agyFamilies, agyOffers, AgyStatus, findAgy } from "./agyCli";
 import { ClaudeInstall, resolveClaude } from "./claudeCli";
 import { updateSetting } from "./config";
 import { COPILOT_VENDOR, copilotApi, copilotDefault, CopilotModel, copilotModelsOf } from "./copilot";
@@ -12,7 +13,7 @@ import { AvatarRuntime } from "./avatarRuntime";
 import { bundledElectron, findElectron, sweepStorage, unpackElectron } from "./electronRuntime";
 import { chooseMascotCommand, installMascot, previewMascot } from "./mascotCommands";
 import { chooseModelCommand } from "./modelCommands";
-import { defaultModel, modelName, rememberCopilotModels, sameModel } from "./models";
+import { defaultModel, modelName, rememberCopilotModels, rememberModels, sameModel } from "./models";
 import { PANEL_VIEW, PanelHost } from "./panel";
 import { choosePersonaCommand, installPersona, newPersona } from "./personaCommands";
 import { EditProposals } from "./proposals";
@@ -103,6 +104,8 @@ const host: SettingsHost = {
     planModels: () => listPlanModels(),
     copilotModels: () => listCopilotModels(),
     setUpCopilot: () => setUpCopilot(),
+    antigravity: () => antigravity(),
+    agyModels: () => agyModels(),
 };
 
 /** Returned from activate(): lets scripts (and tests) observe sessions. */
@@ -159,7 +162,7 @@ export function activate(context: vscode.ExtensionContext): EuterpeApi {
         vscode.commands.registerCommand("euterpe.checkSetup", () => checkSetup({
             output, extensionRoot: root, storageDir: storage, bundledClaude: bundledClaude(), runtime: () => runtime.status(), apiKey,
             chatgptLogin: () => loginStore.load(), chatgptEnded: endedSignIn, planModels: listPlanModels,
-            copilotModels: listCopilotModels, copilotAccess,
+            copilotModels: listCopilotModels, copilotAccess, antigravity: () => antigravity(true),
         })),
         vscode.commands.registerCommand("euterpe.choosePersona", () => choosePersonaCommand(host)),
         vscode.commands.registerCommand("euterpe.newPersona", () => newPersona(host)),
@@ -248,8 +251,8 @@ function setStatus(state: "idle" | "starting" | "active" | "signed-out" | "leavi
         case "signed-out":
             // Until the writer signs in again: a notice slips into the notification center, this stays.
             statusItem.text = "$(euterpe-active) Euterpe $(sign-in)";
-            statusItem.tooltip = withSettingsLink("Euterpe's ChatGPT sign-in has ended: click to continue with ChatGPT. Euterpe waits meanwhile.");
-            statusItem.accessibilityInformation = { label: "Euterpe waits for you: continue with ChatGPT" };
+            statusItem.tooltip = withSettingsLink("Your ChatGPT sign-in expired: click to sign in again.");
+            statusItem.accessibilityInformation = { label: "Your ChatGPT sign-in expired: sign in again" };
             statusItem.command = "euterpe.signIn";
             statusItem.backgroundColor = new vscode.ThemeColor("statusBarItem.warningBackground");
             break;
@@ -400,6 +403,7 @@ async function obtainMind(provider: Provider): Promise<MindRuntime | null> {
         return claude ? { provider, claudePath: claude.path } : null;
     }
     if (provider === "copilot") { return obtainCopilotMind(); }
+    if (provider === "antigravity") { return obtainAgyMind(); }
     const cfg = vscode.workspace.getConfiguration("euterpe");
     let endpoint: Endpoint;
     try {
@@ -580,6 +584,49 @@ async function obtainCopilotMind(): Promise<MindRuntime | null> {
         model: async (id) => (await vscode.lm.selectChatModels({ vendor: COPILOT_VENDOR, id }))[0],
     });
     return { provider: "copilot", model: model.id, context: model.maxInputTokens, api };
+}
+
+/**
+ * The mind on Antigravity: its CLI, signed in, and the model the writer chose among those it offers
+ * (none: the one Antigravity starts on). Looked for afresh: the writer may have just signed in.
+ */
+async function obtainAgyMind(): Promise<MindRuntime | null> {
+    const found = await antigravity(true);
+    if (!found.ok) {
+        showSettings(found.message, "provider");
+        return null;
+    }
+    const chosen = (vscode.workspace.getConfiguration("euterpe").get<string>("agyModel") ?? "").trim();
+    if (!agyOffers(found.models, chosen)) {
+        showSettings(`Antigravity doesn't offer the model ${chosen} here`, "mind");
+        return null;
+    }
+    log(`agy: ${found.agy.path} (${found.agy.version}, from ${found.agy.source}); mind: ${chosen || "Antigravity's default"}, of ${agyFamilies(found.models).map((f) => f.id).join(", ")}`);
+    return { provider: "antigravity", agyPath: found.agy.path, models: found.models };
+}
+
+/** The Antigravity CLI as last found, for a while (the settings window asks at every change); a problem is looked at again at the next ask. */
+let agyFound: { key: string; at: number; status: Promise<AgyStatus> } | undefined;
+const AGY_TTL_MS = 60_000;
+
+/** The Antigravity CLI and the models it offers, or what stands in the way; `again`: not from what was found earlier. */
+function antigravity(again = false): Promise<AgyStatus> {
+    const setting = vscode.workspace.getConfiguration("euterpe").get<string>("agyPath") || "";
+    if (!again && agyFound && agyFound.key === setting && Date.now() - agyFound.at < AGY_TTL_MS) { return agyFound.status; }
+    const status = findAgy(setting, agyEnv(process.env), log).then((s) => {
+        if (s.ok) { rememberModels("antigravity", agyFamilies(s.models)); }
+        else if (agyFound?.status === status) { agyFound = undefined; }
+        return s;
+    });
+    agyFound = { key: setting, at: Date.now(), status };
+    return status;
+}
+
+/** The models Antigravity offers; throws what stands in the way. */
+async function agyModels() {
+    const found = await antigravity();
+    if (!found.ok) { throw new Error(found.message); }
+    return found.models;
 }
 
 /** The models the writer's GitHub Copilot plan offers in VS Code (none without Copilot, or signed out of it). */

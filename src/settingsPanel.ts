@@ -9,7 +9,8 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
-import { ChatGptLogin, EndedLogin, MANAGE_USAGE_URL, planDefault, PlanModel } from "./chatgpt";
+import { AGY_SETUP_URL, agyChoices, AgyStatus } from "./agyCli";
+import { ChatGptLogin, EndedLogin, MANAGE_USAGE_URL, planDefault, PlanModel, SIGN_IN_EXPIRED } from "./chatgpt";
 import type { RuntimeStatus } from "./avatarRuntime";
 import { CLAUDE_SETUP_URL, ClaudeNotFound, resolveClaude } from "./claudeCli";
 import { UnknownSettingError, updateSetting } from "./config";
@@ -20,7 +21,7 @@ import {
 } from "./mascotCommands";
 import { buildMindEnv } from "./claudeMind";
 import { ModelHost, useModel } from "./modelCommands";
-import { defaultModel, modelSetting } from "./models";
+import { defaultModel, modelSetting, settingProvider } from "./models";
 import { apiClient } from "./openaiMind";
 import { editPersona, installPersona, newPersona, openPersonasFolder, PersonaHost, personaDirs, usePersona } from "./personaCommands";
 import { choosePersona, listPersonas } from "./personas";
@@ -54,6 +55,8 @@ export interface SettingsHost extends MascotHost, PersonaHost, ModelHost {
     signOut(): Promise<void>;
     /** The models the writer's ChatGPT plan offers. */
     planModels(): Promise<PlanModel[]>;
+    /** The Antigravity CLI as a session would find it, and the models it offers. */
+    antigravity(): Promise<AgyStatus>;
 }
 
 /**
@@ -229,8 +232,8 @@ export class SettingsPanel implements vscode.Disposable {
             const { bundled, mine } = mascotDirs(host);
             const m = listMascots(bundled, mine, this.provider()).find((x) => x.id === value);
             if (m) { await wearMascot(host, m); }
-        } else if (key === "model" || key === "openaiModel" || key === "copilotModel") {
-            await useModel(host, value as string, key === "model" ? "claude" : key === "openaiModel" ? "openai" : "copilot");
+        } else if (key === "model" || key === "openaiModel" || key === "copilotModel" || key === "agyModel") {
+            await useModel(host, value as string, settingProvider(key));
         } else if (key === "openaiBaseUrl") {
             // (the plan is OpenAI's API too, with its own models)
             const which = () => { const e = this.endpoint(); return e?.chatgpt ? "chatgpt" : e?.origin; };
@@ -279,6 +282,7 @@ export class SettingsPanel implements vscode.Disposable {
             case "listModels": void this.listModels(); break;
             case "setUpCopilot": await host.setUpCopilot(); break;
             case "installClaude": await vscode.env.openExternal(vscode.Uri.parse(CLAUDE_SETUP_URL)); break;
+            case "installAgy": await vscode.env.openExternal(vscode.Uri.parse(AGY_SETUP_URL)); break;
             case "retryRuntime": host.prepareRuntime(true); break;
             case "electronSetting": await vscode.commands.executeCommand("workbench.action.openSettings", "euterpe.electronPath"); break;
             case "manageAccounts": await manageAccounts(); break;
@@ -328,7 +332,7 @@ export class SettingsPanel implements vscode.Disposable {
         const folder = key === "homeDir" || key === "claudeConfigDir";
         const current = vscode.workspace.getConfiguration("euterpe").get<string>(key)?.trim();
         const [uri] = await vscode.window.showOpenDialog({
-            title: { homeDir: "Euterpe's Home", claudeConfigDir: "Claude Code Config Folder", claudePath: "The claude Executable" }[key],
+            title: { homeDir: "Euterpe's Home", claudeConfigDir: "Claude Code Config Folder", claudePath: "The claude Executable", agyPath: "The agy Executable" }[key],
             canSelectFiles: !folder,
             canSelectFolders: folder,
             canSelectMany: false,
@@ -388,7 +392,14 @@ export class SettingsPanel implements vscode.Disposable {
         // On a ChatGPT plan or GitHub Copilot, the models it offers (Euterpe picks one for an empty setting).
         let listed: ModelView[] | undefined;
         let copilot: SettingsState["copilot"];
-        if (provider === "openai" && api.endpoint?.chatgpt && api.account) {
+        let antigravity: SettingsState["antigravity"];
+        if (provider === "antigravity") {
+            const found = await host.antigravity();
+            listed = found.ok ? agyChoices(found.models) : [];
+            antigravity = found.ok
+                ? { ok: true, version: found.agy.version, text: `In use: Antigravity CLI ${found.agy.version}, ${found.agy.path}` }
+                : { ok: false, missing: found.missing, text: found.message };
+        } else if (provider === "openai" && api.endpoint?.chatgpt && api.account) {
             const plan = await this.planModels(api);
             listed = plan?.map((m) => ({ id: m.id, name: m.name, detail: m.detail })) ?? [];
         } else if (provider === "copilot") {
@@ -410,6 +421,7 @@ export class SettingsPanel implements vscode.Disposable {
             liveProvider: active?.provider,
             api,
             ...(copilot ? { copilot } : {}),
+            ...(antigravity ? { antigravity } : {}),
             values,
             workspace,
             personas: personas.map(personaView),
@@ -419,7 +431,7 @@ export class SettingsPanel implements vscode.Disposable {
             mascot: live?.wearing.id ?? chooseMascot(String(values.mascot ?? ""), md.bundled, md.mine, provider).mascot.id,
             defaultMascot: defaultMascot(provider),
             models: modelViews(liveModel ?? String(values[modelKey] ?? ""), provider, api.endpoint?.openai ?? false, listed),
-            modelDefault: provider === "copilot" ? copilotDefault(listed ?? []) ?? "" : listed ? planDefault(listed) ?? "" : defaultModel(provider, api.endpoint?.openai ?? false),
+            modelDefault: provider === "copilot" ? copilotDefault(listed ?? []) ?? "" : provider === "antigravity" ? "" : listed ? planDefault(listed) ?? "" : defaultModel(provider, api.endpoint?.openai ?? false),
             modelProblem: modelProblem(provider, String(values[modelKey] ?? ""), api, listed),
             liveModel,
             paths: this.paths(values),
@@ -438,7 +450,7 @@ export class SettingsPanel implements vscode.Disposable {
         if (endpoint.chatgpt) {
             const login = await this.host.chatgptLogin();
             const ended = login ? undefined : (await this.host.chatgptEnded())?.ended;
-            return { value, endpoint, key: "missing", account: login ? { email: login.email } : null, ...(ended ? { ended } : {}), signingIn: this.host.signingIn() };
+            return { value, endpoint, key: "missing", account: login ? { email: login.email } : null, ...(ended ? { ended: SIGN_IN_EXPIRED } : {}), signingIn: this.host.signingIn() };
         }
         const key = endpoint.local ? "local" : (await this.host.apiKey(endpoint)) ? "set" : "missing";
         return { value, endpoint, key };
@@ -481,10 +493,12 @@ export class SettingsPanel implements vscode.Disposable {
             ? { value: configDir, hint: at("claudeConfigDir"), problem: fs.existsSync(at("claudeConfigDir")) ? undefined : `${at("claudeConfigDir")} doesn't exist: a session would refuse to start. It should be a Claude Code config folder, like ~/.claude.` }
             : { value: "", hint: `In use: ${process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude")}` };
 
-        const claude = value("claudePath");
-        out.claudePath = claude
-            ? { value: claude, hint: at("claudePath") === claude ? "" : at("claudePath"), problem: fs.existsSync(at("claudePath")) ? undefined : `${at("claudePath")} doesn't exist.` }
-            : { value: "", hint: "" };
+        for (const key of ["claudePath", "agyPath"] as const) {
+            const exe = value(key);
+            out[key] = exe
+                ? { value: exe, hint: at(key) === exe ? "" : at(key), problem: fs.existsSync(at(key)) ? undefined : `${at(key)} doesn't exist.` }
+                : { value: "", hint: "" };
+        }
 
         return out;
     }
@@ -509,7 +523,7 @@ export class SettingsPanel implements vscode.Disposable {
     <title>Euterpe Settings</title>
 </head>
 <body>
-    <main id="app" data-icon="${uri("media", "icon.png")}" data-icon-openai="${uri("media", "icon-openai.png")}" data-icon-copilot="${uri("media", "icon-copilot.png")}" aria-busy="true"></main>
+    <main id="app" data-icon="${uri("media", "icon.png")}" data-icon-openai="${uri("media", "icon-openai.png")}" data-icon-copilot="${uri("media", "icon-copilot.png")}" data-icon-antigravity="${uri("media", "icon-antigravity.png")}" aria-busy="true"></main>
 ${scripts.map((s) => `    <script nonce="${nonce}" src="${s}"></script>`).join("\n")}
 </body>
 </html>`;

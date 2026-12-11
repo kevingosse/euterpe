@@ -36,7 +36,7 @@ module.exports = {
                 turn.reply({ ...HELLO, say: "Hey you. Inky, on OpenAI's API today. A benchmark post that admits the benchmark lied? I'm hooked." });
                 await answered;
                 await t.overlay.bubble();
-                await t.screen("session", "A session on OpenAI's API", "In blue, in Inky.");
+                await t.screen("session", "A session on OpenAI's API", "In Codex's periwinkle, in Inky.");
             },
         },
         {

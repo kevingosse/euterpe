@@ -15,9 +15,10 @@ Euterpe needs a mind, one of:
 - **[Claude Code](https://code.claude.com)**, with a Claude subscription or an API key (the default);
 - **a ChatGPT Plus or Pro plan**;
 - **an API key** for any OpenAI-compatible provider, or a model server on your computer (Ollama, LM Studio);
-- **a GitHub Copilot plan**, signed in to Copilot in VS Code.
+- **a GitHub Copilot plan**, signed in to Copilot in VS Code;
+- **[the Antigravity CLI](https://antigravity.google/docs/install/)** (`agy`), signed in, for Gemini.
 
-For the others, switch *Mind* in **Euterpe: Open Settings**: to **OpenAI & others**, then sign in or set your key; or to **GitHub Copilot**, and allow Euterpe when VS Code asks. A local model must support tool calls, with a context of 16K tokens or more.
+For the others, switch *Mind* in **Euterpe: Open Settings**: to **OpenAI & others**, then sign in or set your key; to **GitHub Copilot**, and allow Euterpe when VS Code asks; or to **Antigravity**. A local model must support tool calls, with a context of 16K tokens or more.
 
 Then click **Euterpe** in the status bar (or run **Euterpe: Start Writing Session**). If something's missing (Claude Code, a sign-in, a key), Euterpe opens its settings where that's shown instead.
 
@@ -71,7 +72,7 @@ Clawd only comes with a mind on Claude: it's Claude Code's mascot. On other mind
 
 ## What it costs
 
-Euterpe takes a short look whenever you pause, mostly served from the prompt cache: at API prices, about $1–2 per hour of writing with Sonnet, the default. On a subscription, a ChatGPT plan or a Copilot plan, the looks count toward your usage limits; a *relaxed* or *light* `euterpe.attention` looks less often.
+Euterpe takes a short look whenever you pause, mostly served from the prompt cache: at API prices, about $1–2 per hour of writing with Sonnet, the default. On a subscription, a ChatGPT, Copilot or Antigravity plan, the looks count toward your usage limits; a *relaxed* or *light* `euterpe.attention` looks less often.
 
 ## Settings
 
@@ -79,12 +80,13 @@ Euterpe takes a short look whenever you pause, mostly served from the prompt cac
 
 | Setting | Default | |
 |---|---|---|
-| `euterpe.provider` | `claude` | What Euterpe's mind runs on: `claude` (through Claude Code), `openai` (your ChatGPT plan, OpenAI's API, or any OpenAI-compatible one with your key) or `copilot` (the models your GitHub Copilot plan offers in VS Code). |
+| `euterpe.provider` | `claude` | What Euterpe's mind runs on: `claude` (through Claude Code), `openai` (your ChatGPT plan, OpenAI's API, or any OpenAI-compatible one with your key), `copilot` (the models your GitHub Copilot plan offers in VS Code) or `antigravity` (Gemini, through the Antigravity CLI). |
 | `euterpe.model` | *(Sonnet)* | The Claude model Euterpe thinks with: `haiku` (the quickest and cheapest), `sonnet`, `opus` (more thoughtful, and pricier), `fable` (the most thoughtful, and by far the most expensive), each Claude Code's latest of its kind, or any model Claude Code knows (**Choose Model**, which also switches it mid-session). |
 | `euterpe.openaiModel` | *(your plan's Sol; GPT-6.1 Sol on OpenAI's API)* | The model on `openai`: one your ChatGPT plan offers; on OpenAI's API `gpt-6.1-sol`, `gpt-6-astra`, `gpt-6-luna`, or any model it knows. Another provider has no default: name one. |
 | `euterpe.openaiBaseUrl` | *(your ChatGPT plan)* | The OpenAI-compatible API, by its base URL: `https://api.openai.com/v1` (OpenAI's API), `https://openrouter.ai/api/v1`, `http://localhost:11434/v1` (Ollama)… Its key is set with **Euterpe: Set API Key**; the plan's sign-in with **Euterpe: Sign In with ChatGPT**. User settings only. |
 | `euterpe.copilotModel` | *(Copilot's Auto: Copilot chooses)* | The model on `copilot`, by its id: one Copilot offers you (**Choose Model** lists them). |
-| `euterpe.effort` | `low` | Reasoning effort (`low`, `medium`, `high` or `xhigh`). Lower = snappier chat replies and cheaper looks. On GitHub Copilot, a model that doesn't take the level thinks at its own default. |
+| `euterpe.agyModel` | *(the one Antigravity starts on)* | The model on `antigravity`: one `agy models` lists, like `gemini-4-neon`, run at `euterpe.effort` (**Choose Model** lists them). |
+| `euterpe.effort` | `low` | Reasoning effort (`low`, `medium`, `high` or `xhigh`). Lower = snappier chat replies and cheaper looks. On an API or Antigravity, a model that doesn't take the level runs at the nearest one it does; on GitHub Copilot, at its own default. |
 | `euterpe.attention` | `close` | How closely Euterpe reads along: `close`, `relaxed` or `light` — fewer looks, less of your usage. |
 | `euterpe.persona` | `cheeky` | Who Euterpe is: `cheeky`, `warm`, `editor`, `coach`, `drill-sergeant`, `fan`, or one of yours in `~/.euterpe/personas/` (**Choose Persona**). |
 | `euterpe.mascot` | `clawd` | Euterpe's body: `clawd` (on Claude; Inky otherwise), `boo`, `mochi`, `inky`, `clippy`, or one of yours in `~/.euterpe/mascots/` (**Choose Mascot**). |
@@ -95,6 +97,7 @@ Euterpe takes a short look whenever you pause, mostly served from the prompt cac
 | `euterpe.claudeConfigDir` | *(inherited)* | Claude Code config folder for the mind (`CLAUDE_CONFIG_DIR`): which login pays, which settings it reads. Useful if you keep several Claude Code setups, say a personal subscription and a work API key. |
 | `euterpe.homeDir` | `~/.euterpe` | Euterpe's home: memory, your personas and mascots, the mind's working directory. A synced folder shares them between machines. User settings only. |
 | `euterpe.claudePath` | *(automatic)* | The `claude` executable. Found by default on PATH, where the native installer, Homebrew, WinGet and npm put it, or inside the Claude Code VS Code extension. |
+| `euterpe.agyPath` | *(automatic)* | The `agy` executable. Found by default on PATH, or where its installer puts it. |
 | `euterpe.electronPath` | *(bundled)* | An Electron executable of your own for the avatar's window. |
 | `euterpe.debugMind` | `false` | Opens an **Euterpe Mind** terminal with a live transcript (perceptions, replies, tool calls, token usage) and logs the raw traffic. |
 

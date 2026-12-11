@@ -1,6 +1,8 @@
 import * as assert from "node:assert/strict";
 import { test } from "node:test";
-import { CLAUDE_DEFAULT_MODEL, defaultModel, MODELS, modelName, modelSetting, modelsFor, OPENAI_DEFAULT_MODEL, OPENAI_MODELS, sameModel } from "../models";
+import {
+    CLAUDE_DEFAULT_MODEL, defaultModel, MODELS, modelName, modelSetting, modelsFor, OPENAI_DEFAULT_MODEL, OPENAI_MODELS, rememberModels, sameModel, settingProvider,
+} from "../models";
 
 test("a model goes by its name, whatever its spelling", () => {
     assert.equal(modelName("sonnet"), "Sonnet");
@@ -36,4 +38,16 @@ test("GitHub Copilot's models are its own: no picks, no default, a setting of th
     assert.deepEqual(modelsFor("copilot"), []);
     assert.equal(defaultModel("copilot", true), "", "Euterpe picks among the models Copilot offers (copilotDefault)");
     assert.deepEqual(["claude", "openai", "copilot"].map((p) => modelSetting(p as "claude")), ["model", "openaiModel", "copilotModel"]);
+});
+
+test("Antigravity's models are its own too: \"\" is the one Antigravity starts on, and they go by the names it lists", () => {
+    assert.deepEqual(modelsFor("antigravity"), []);
+    assert.equal(defaultModel("antigravity", true), "");
+    assert.equal(modelSetting("antigravity"), "agyModel");
+    for (const k of ["model", "openaiModel", "copilotModel", "agyModel"] as const) { assert.equal(modelSetting(settingProvider(k)), k); }
+    assert.equal(modelName("", "antigravity"), "Antigravity's default");
+    assert.equal(modelName("gemini-4-neon", "antigravity"), "gemini-4-neon");
+    rememberModels("antigravity", [{ id: "gemini-4-neon", name: "Gemini 4 Neon" }]);
+    assert.equal(modelName("Gemini-4-Neon", "antigravity"), "Gemini 4 Neon");
+    assert.equal(modelName("gemini-4-neon", "copilot"), "gemini-4-neon", "each provider's own names");
 });

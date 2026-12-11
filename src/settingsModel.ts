@@ -15,7 +15,7 @@ export const EFFORTS = ["low", "medium", "high", "xhigh"] as const;
 /** Avatar sizes: screen pixels per art pixel. */
 export const AVATAR_SCALES = [1, 2, 3, 4, 5, 6] as const;
 /** The settings that are paths on this computer (machine-scoped: the writer's own settings only). */
-export const PATH_SETTINGS = ["homeDir", "claudeConfigDir", "claudePath"] as const;
+export const PATH_SETTINGS = ["homeDir", "claudeConfigDir", "claudePath", "agyPath"] as const;
 export type PathSetting = typeof PATH_SETTINGS[number];
 /** Settings the window leaves to VS Code's settings page: an Electron of the writer's own, instead of Euterpe's. */
 export const OUTSIDE_WINDOW = ["electronPath"] as const;
@@ -56,6 +56,7 @@ export const SETTINGS = {
     openaiModel: modelValue,
     openaiBaseUrl: urlValue,
     copilotModel: modelValue,
+    agyModel: modelValue,
     effort: oneOf(EFFORTS as readonly string[]),
     attention: oneOf(Object.keys(ATTENTION)),
     followActiveEditor: bool,
@@ -63,6 +64,7 @@ export const SETTINGS = {
     homeDir: pathValue,
     claudeConfigDir: pathValue,
     claudePath: pathValue,
+    agyPath: pathValue,
 } satisfies Record<string, (v: unknown) => string | number | boolean | null>;
 
 export type SettingKey = keyof typeof SETTINGS;
@@ -138,6 +140,16 @@ export interface ClaudeFound {
     text: string;
 }
 
+/** The Antigravity CLI as a session would find it: for the choice of mind, and Setup. */
+export interface AgyFound {
+    ok: boolean;
+    version?: string;
+    /** Nowhere Euterpe looks (rather than not what euterpe.agyPath names, or not signed in). */
+    missing?: boolean;
+    /** What's wrong, when it isn't ok; else where it is. */
+    text: string;
+}
+
 /** A path setting, as the window shows it. */
 export interface PathView {
     value: string;
@@ -160,6 +172,8 @@ export interface SettingsState {
     api: ApiView;
     /** On GitHub Copilot: why it offers no models, when it doesn't (no Copilot here, or signed out of it); else the GitHub account, when VS Code is signed in to just one. */
     copilot?: { problem?: string; account?: string };
+    /** On Antigravity: its CLI as found, or what's wrong (not installed, not signed in). */
+    antigravity?: AgyFound;
     values: Record<SettingKey, SettingValue>;
     /** Settings this workspace's own settings set: the window changes them there. */
     workspace: SettingKey[];
@@ -198,8 +212,9 @@ export const mascotView = (m: Mascot): MascotView =>
  */
 export function modelProblem(provider: Provider, chosen: string, api: ApiView, listed?: readonly ModelView[]): string | undefined {
     const model = chosen.trim();
-    if (provider === "copilot") {
-        return listed?.length && model && !listed.some((m) => sameModel(m.id, model)) ? `GitHub Copilot doesn't offer the model ${model} here: choose another.` : undefined;
+    if (provider === "copilot" || provider === "antigravity") {
+        const who = provider === "copilot" ? "GitHub Copilot" : "Antigravity";
+        return listed?.length && model && !listed.some((m) => sameModel(m.id, model)) ? `${who} doesn't offer the model ${model} here: choose another.` : undefined;
     }
     if (provider !== "openai" || !api.endpoint) { return undefined; }
     if (api.endpoint.chatgpt) {
@@ -220,7 +235,7 @@ export function modelViews(current: string, provider: Provider = "claude", opena
         : listed ? [...listed]
         : provider === "openai" && openaiApi ? modelsFor("openai").map((m) => ({ id: m.id, name: m.name, detail: m.detail })) : [];
     if (current.trim() && !views.some((v) => sameModel(v.id, current))) {
-        views.push({ id: current.trim(), name: modelName(current, provider), detail: provider === "copilot" ? "GitHub Copilot doesn't offer it here" : openaiApi ? "A model you named" : "The model you named" });
+        views.push({ id: current.trim(), name: modelName(current, provider), detail: provider === "copilot" ? "GitHub Copilot doesn't offer it here" : provider === "antigravity" ? "Antigravity doesn't offer it here" : openaiApi ? "A model you named" : "The model you named" });
     }
     return views;
 }

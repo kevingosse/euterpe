@@ -1,7 +1,8 @@
 // A scenario's world: a writer's machine in a folder of its own. Their home (where ~/.euterpe and
 // ~/.claude are), VS Code's storage for the extension, the extension's own folder (with the Electron
 // its package carries: a stand-in, see fake/electron-host.js), a workspace with a draft, Claude Code
-// where its installer would put it (a stand-in: see fake/claude.js), and what VS Code would know:
+// where its installer would put it (a stand-in: see fake/claude.js), the Antigravity CLI on a
+// writer who chose it (fake/agy.js), and what VS Code would know:
 // the settings, the secrets, the extension's remembered state, whether the folder is trusted, the
 // models GitHub Copilot offers there.
 "use strict";
@@ -39,6 +40,16 @@ const COPILOT_MODELS = [
     { id: "gpt-6.1-sol", name: "GPT-6.1 Sol", family: "gpt-6.1-sol", version: "gpt-6.1-sol-2026-09-18", maxInputTokens: 128000 },
     { id: "gpt-5-mini", name: "GPT-5 mini", family: "gpt-5-mini", version: "gpt-5-mini", maxInputTokens: 128000 },
     { id: "gemini-3-pro", name: "Gemini 3 Pro", family: "gemini-3-pro", version: "gemini-3-pro-preview", maxInputTokens: 128000 },
+];
+
+/** The models the Antigravity CLI lists (`agy models`) on a writer signed in to it, unless a world says otherwise. */
+const AGY_MODELS = [
+    { id: "gemini-4-neon-low", name: "Gemini 4 Neon (Low)" },
+    { id: "gemini-4-neon-medium", name: "Gemini 4 Neon (Medium)" },
+    { id: "gemini-4-neon-high", name: "Gemini 4 Neon (High)" },
+    { id: "gemini-4-neon-xhigh", name: "Gemini 4 Neon (XHigh)" },
+    { id: "gemini-4-flash-low", name: "Gemini 4 Flash (Low)" },
+    { id: "gemini-4-flash-high", name: "Gemini 4 Flash (High)" },
 ];
 
 /** The settings VS Code knows for Euterpe, from package.json: defaults and scopes. */
@@ -132,6 +143,15 @@ function buildWorld(dir, spec = {}) {
             } else if (c.install === "at") { writeFake(where(c.at), claudeNote(c)); }
         }
     }
+    // The Antigravity CLI: on a writer whose mind is on Antigravity (or a world that says so), where
+    // its installer puts it, signed in. `agy`: null (not installed), or { install: "native", "path"
+    // or "at" (with `at`), version, signedIn, models, permissionMode }.
+    const agy = spec.agy === null || (spec.agy === undefined && spec.provider !== "antigravity") ? null
+        : { install: "native", version: "1.5.28", signedIn: true, models: AGY_MODELS, ...(spec.agy || {}) };
+    if (agy) {
+        const agyNote = { bench: "agy", version: agy.version, signedIn: agy.signedIn, models: agy.models, permissionMode: agy.permissionMode };
+        writeFake(agy.install === "path" ? path.join(bin, "agy.exe") : agy.install === "at" ? where(agy.at) : path.join(localAppData, "agy", "bin", "agy.exe"), agyNote);
+    }
     if (spec.claudeSettings) { fs.writeFileSync(path.join(claudeDir, "settings.json"), JSON.stringify(spec.claudeSettings, null, 2)); }
 
     // Electron: where a Windows package carries it (build/package.js), unless the scenario says
@@ -174,6 +194,7 @@ function buildWorld(dir, spec = {}) {
         applyEditFails: !!spec.applyEditFails,
         openExternalFails: !!spec.openExternalFails,
         claude,
+        agy,
         copilot,
         where,
         fill,
@@ -211,4 +232,4 @@ function buildWorld(dir, spec = {}) {
     return world;
 }
 
-module.exports = { buildWorld, REPO, PKG, EXT_ID, DRAFT, COPILOT_MODELS };
+module.exports = { buildWorld, REPO, PKG, EXT_ID, DRAFT, COPILOT_MODELS, AGY_MODELS };

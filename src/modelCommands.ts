@@ -1,7 +1,8 @@
 // The model command: which model Euterpe's mind thinks with, on Claude, on an OpenAI-compatible API,
-// or on GitHub Copilot.
+// on GitHub Copilot, or on Antigravity.
 
 import * as vscode from "vscode";
+import { agyChoices, AgyModel } from "./agyCli";
 import { planDefault, PlanModel } from "./chatgpt";
 import { updateSetting } from "./config";
 import { COPILOT_SIGNED_OUT, copilotDefault, copilotDetail, CopilotModel } from "./copilot";
@@ -17,6 +18,8 @@ export interface ModelHost {
     copilotModels(): Promise<CopilotModel[]>;
     /** VS Code's own way to sign in to GitHub Copilot. */
     setUpCopilot(): Promise<void>;
+    /** The models the Antigravity CLI offers (throws what stands in the way: not installed, not signed in). */
+    agyModels(): Promise<AgyModel[]>;
 }
 
 type Item = vscode.QuickPickItem & { model?: string; other?: boolean };
@@ -35,7 +38,7 @@ function endpointNow(): Endpoint | null {
 export async function chooseModelCommand(host: ModelHost): Promise<void> {
     const cfg = vscode.workspace.getConfiguration("euterpe");
     const provider = providerNow(host);
-    const claude = provider === "claude", copilot = provider === "copilot";
+    const claude = provider === "claude", copilot = provider === "copilot", agy = provider === "antigravity";
     const endpoint = provider === "openai" ? endpointNow() : null;
     const openai = !!endpoint?.openai, plan = !!endpoint?.chatgpt;
     let picks: readonly ModelChoice[] = claude || openai ? modelsFor(provider) : [];
@@ -51,6 +54,13 @@ export async function chooseModelCommand(host: ModelHost): Promise<void> {
         if (!picks.length) {
             const pick = await vscode.window.showErrorMessage(COPILOT_SIGNED_OUT, "Set Up Copilot");
             if (pick) { await host.setUpCopilot(); }
+            return;
+        }
+    } else if (agy) {
+        try {
+            picks = agyChoices(await host.agyModels());
+        } catch (err) {
+            void vscode.window.showErrorMessage((err as Error).message);
             return;
         }
     } else if (plan) {
@@ -70,8 +80,8 @@ export async function chooseModelCommand(host: ModelHost): Promise<void> {
     }
     for (const i of items) { if (sameModel(i.model!, shown)) { i.description = "current"; } }
     const who = claude ? "Claude Code" : plan ? "your ChatGPT plan" : openai ? "OpenAI's API" : "your provider";
-    // (Copilot's list is all it offers)
-    if (!copilot) {
+    // (Copilot's list and Antigravity's are all they offer)
+    if (!copilot && !agy) {
         items.push(
             ...(items.length ? [{ label: "", kind: vscode.QuickPickItemKind.Separator } as Item] : []),
             { label: "$(edit) Another Model…", detail: `Any model ${who} knows, by name`, other: true },

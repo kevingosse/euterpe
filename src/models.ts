@@ -37,31 +37,47 @@ export const OPENAI_MODELS: readonly ModelChoice[] = [
 ];
 export const OPENAI_DEFAULT_MODEL = "gpt-6.1-sol";
 
-/** The picks for a provider (OpenAI's are for its own API). GitHub Copilot's are the ones it offers, listed then. */
+/** The picks for a provider (OpenAI's are for its own API). GitHub Copilot's and Antigravity's are the ones they offer, listed then. */
 export function modelsFor(provider: Provider): readonly ModelChoice[] {
     return provider === "claude" ? MODELS : provider === "openai" ? OPENAI_MODELS : [];
 }
 
+export type ModelSetting = "model" | "openaiModel" | "copilotModel" | "agyModel";
+
 /** The setting that holds a provider's model. */
-export function modelSetting(provider: Provider): "model" | "openaiModel" | "copilotModel" {
-    return provider === "claude" ? "model" : provider === "openai" ? "openaiModel" : "copilotModel";
+export function modelSetting(provider: Provider): ModelSetting {
+    return ({ claude: "model", openai: "openaiModel", copilot: "copilotModel", antigravity: "agyModel" } as const)[provider];
+}
+
+/** The provider whose model a setting holds. */
+export function settingProvider(key: ModelSetting): Provider {
+    return ({ model: "claude", openaiModel: "openai", copilotModel: "copilot", agyModel: "antigravity" } as const)[key];
 }
 
 /**
  * The model a session starts on when the setting is empty: Euterpe's default on Claude, or on
  * OpenAI's API. Another provider's: none, the writer names one. (On GitHub Copilot, Euterpe picks
- * among the models it offers: copilotDefault.)
+ * among the models it offers: copilotDefault. On Antigravity, "" is the model the writer chose in
+ * Antigravity.)
  */
 export function defaultModel(provider: Provider, openaiApi: boolean): string {
     return provider === "claude" ? CLAUDE_DEFAULT_MODEL : provider === "openai" && openaiApi ? OPENAI_DEFAULT_MODEL : "";
 }
 
-/** GitHub Copilot's models by id, as it named them when it last listed them. */
-const copilotNames = new Map<string, string>();
+/** What Antigravity's "" is, to the writer. */
+export const AGY_DEFAULT_NAME = "Antigravity's default";
 
-/** What GitHub Copilot calls its models (copilot.ts lists them): for the names shown later. */
+/** The models GitHub Copilot and Antigravity offer, by id, as they named them when they last listed them. */
+const listedNames: Record<"copilot" | "antigravity", Map<string, string>> = { copilot: new Map(), antigravity: new Map() };
+
+/** What GitHub Copilot or Antigravity calls its models (copilot.ts, agyCli.ts list them): for the names shown later. */
+export function rememberModels(provider: "copilot" | "antigravity", models: readonly { id: string; name: string }[]): void {
+    for (const m of models) { listedNames[provider].set(m.id.toLowerCase(), m.name); }
+}
+
+/** What GitHub Copilot calls its models: for the names shown later. */
 export function rememberCopilotModels(models: readonly { id: string; name: string }[]): void {
-    for (const m of models) { copilotNames.set(m.id.toLowerCase(), m.name); }
+    rememberModels("copilot", models);
 }
 
 /** The same model, whatever the case, and with or without the [1m] suffix. */
@@ -72,7 +88,9 @@ export function sameModel(a: string, b: string): boolean {
 
 /** A model as the writer knows it: "Sonnet", Euterpe's default for "" on Claude, else its name for the API. */
 export function modelName(id: string, provider: Provider = "claude"): string {
-    if (!id.trim()) { return provider === "claude" ? modelName(CLAUDE_DEFAULT_MODEL) : provider === "copilot" ? "Euterpe's pick" : "no model yet"; }
-    if (provider === "copilot") { return copilotNames.get(id.trim().toLowerCase()) ?? id.trim(); }
+    if (!id.trim()) {
+        return provider === "claude" ? modelName(CLAUDE_DEFAULT_MODEL) : provider === "copilot" ? "Euterpe's pick" : provider === "antigravity" ? AGY_DEFAULT_NAME : "no model yet";
+    }
+    if (provider === "copilot" || provider === "antigravity") { return listedNames[provider].get(id.trim().toLowerCase()) ?? id.trim(); }
     return modelsFor(provider).find((m) => sameModel(m.id, id))?.name ?? id.trim();
 }

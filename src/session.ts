@@ -3,8 +3,10 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import { agentTools } from "./agentTools";
+import type { AgyModel } from "./agyCli";
+import { agentDefinition, AgyMind, agyMcpConfig } from "./agyMind";
 import { Attention, attentionFor } from "./attention";
-import { MANAGE_USAGE_URL } from "./chatgpt";
+import { MANAGE_USAGE_URL, SIGN_IN_EXPIRED } from "./chatgpt";
 import { ClaudeMind, MCP_SERVER_NAME, mindSettings } from "./claudeMind";
 import { updateSetting } from "./config";
 import { COPILOT_NAME, describeCopilotFailure } from "./copilot";
@@ -23,7 +25,7 @@ import { choosePersona, Persona } from "./personas";
 import { assemblePrompt, platformName } from "./prompt";
 import { Decision, EditProposals } from "./proposals";
 import { Arrival, FromOverlay, HostState, MindResponse, ToOverlay } from "./protocol";
-import { Endpoint, Provider } from "./providers";
+import { Endpoint, Provider, providerName } from "./providers";
 import { displayName, isWatchable, Sensors } from "./sensors";
 
 const GOODBYE_TIMEOUT_MS = 25_000;
@@ -157,7 +159,7 @@ export class WritingSession implements vscode.Disposable {
         this.mascot = mascot;
         log(`mascot: ${mascot.name}${mascot.file ? ` (${mascot.file})` : ""}`);
         // The API's own web search is OpenAI's (its API's, or the plan's); elsewhere the mind fetches pages.
-        const webSearch = runtime.provider === "claude" || (runtime.provider === "openai" && (runtime.endpoint.openai || runtime.endpoint.chatgpt));
+        const webSearch = runtime.provider === "claude" || runtime.provider === "antigravity" || (runtime.provider === "openai" && (runtime.endpoint.openai || runtime.endpoint.chatgpt));
         const prompt = this.assemblePrompt(home, persona, attention, mascot, provider, webSearch);
         // mkdtemp makes it 0700 on macOS and Linux, where the temp dir can be shared.
         this.tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "euterpe-"));
@@ -259,6 +261,22 @@ export class WritingSession implements vscode.Disposable {
                 debug,
                 onTraffic: this.console ? (dir, line) => this.console?.traffic(dir, line) : undefined,
             });
+        } else if (runtime.provider === "antigravity") {
+            const tools = new McpServer(MCP_SERVER_NAME, ownTools, log);
+            this.tools = tools;
+            this.writePrivate(path.join(".agents", "agents", "euterpe.md"), agentDefinition(prompt));
+            mind = new AgyMind({
+                ...perception,
+                agyPath: runtime.agyPath,
+                model: cfg.get<string>("agyModel")?.trim() ?? "",
+                effort,
+                models: runtime.models,
+                memoryDir: home,
+                sessionDir: this.tmpDir,
+                compactWindow: attention.compactWindow,
+                debug,
+                onEvent: this.console ? (e) => this.console?.event(e) : undefined,
+            });
         } else if (runtime.provider === "copilot") {
             const window = runtime.context > 0 ? Math.floor(runtime.context * COPILOT_WINDOW_SHARE) : API_COMPACT_WINDOW;
             mind = new OpenAIMind({
@@ -341,12 +359,12 @@ export class WritingSession implements vscode.Disposable {
             log(`mind waits for a sign-in: ${why}`);
             this.signedOutWhy = why;
             this.show({ type: "status", state: "idle" });
-            this.show({ type: "error", text: "Euterpe's ChatGPT sign-in has ended: continue with ChatGPT in VS Code to go on." });
+            this.show({ type: "error", text: SIGN_IN_EXPIRED });
             this.hooks.onSignInWait?.(true);
             this.askToSignIn();
         });
         mind.on("restricted", (mode: string) => {
-            void vscode.window.showWarningMessage(`Your Claude Code setup doesn't let Euterpe skip permission prompts (it runs in "${mode}" mode, perhaps by your organization's policy), and nobody is there to answer them: Euterpe can read along and talk, but its tools — memory, edits, the web — will be refused.`);
+            void vscode.window.showWarningMessage(`Your ${providerName(provider)} setup doesn't let Euterpe skip permission prompts (it runs in "${mode}" mode, perhaps by your organization's policy), and nobody is there to answer them: Euterpe can read along and talk, but its tools — memory, edits, the web — will be refused.`);
         });
         // A usage limit on the writer's ChatGPT plan: the way to its settings, once a session (the looks would hit it again).
         let limitShown = false;
@@ -364,7 +382,7 @@ export class WritingSession implements vscode.Disposable {
             if (sameModel(settings.get<string>(key) ?? "", failed)) {
                 void updateSetting(key, back);
             }
-            const who = runtime.provider === "claude" ? "Claude Code" : runtime.provider === "copilot" ? COPILOT_NAME : runtime.endpoint.name;
+            const who = runtime.provider === "openai" ? runtime.endpoint.name : providerName(runtime.provider);
             // (Copilot only offers models that exist, and that the writer has)
             const maybe = runtime.provider === "copilot" ? "" : ": it may not exist, or you may not have access to it";
             void vscode.window.showWarningMessage(`${who} can't run Euterpe on ${modelName(failed, provider)}${maybe}. Euterpe is back on ${modelName(back, provider)}.`);
@@ -374,7 +392,7 @@ export class WritingSession implements vscode.Disposable {
             await body.start();
             if (this.tools) {
                 await this.tools.start();
-                this.writePrivate("tools.json", JSON.stringify(this.tools.config()));
+                this.writeToolsConfig(this.tools, ownTools.map((t) => t.name));
             }
         } catch (err) {
             this.teardown();
@@ -430,7 +448,7 @@ export class WritingSession implements vscode.Disposable {
         const signIn = this.hooks.signIn;
         if ((this.askingSignIn && !again) || !signIn || this.ending) { return; }
         this.askingSignIn = true;
-        void vscode.window.showWarningMessage(`${this.signedOutWhy} Continue with ChatGPT to go on: Euterpe waits meanwhile.`, "Continue with ChatGPT").then(async (pick) => {
+        void vscode.window.showWarningMessage(this.signedOutWhy, "Continue with ChatGPT").then(async (pick) => {
             try {
                 if (pick && !this.ending && await signIn()) { this.signedIn(); }
             } finally {
@@ -611,11 +629,21 @@ export class WritingSession implements vscode.Disposable {
         return full;
     }
 
-    /** Write one of the session's files, readable by the writer only; returns its path. */
+    /** Write one of the session's files (`name` may be in a folder of its own), readable by the writer only; returns its path. */
     private writePrivate(name: string, content: string): string {
         const file = path.join(this.tmpDir, name);
+        fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
         fs.writeFileSync(file, content, { encoding: "utf8", mode: 0o600 });
         return file;
+    }
+
+    /** Where the mind finds the extension's tool server, now that it listens: Claude Code's --mcp-config, or agy's `.agents/`. */
+    private writeToolsConfig(tools: McpServer, names: string[]): void {
+        if (this.runtime.mind.provider === "antigravity") {
+            this.writePrivate(path.join(".agents", "mcp_config.json"), JSON.stringify(agyMcpConfig(MCP_SERVER_NAME, tools.url, tools.headers, names)));
+        } else {
+            this.writePrivate("tools.json", JSON.stringify(tools.config()));
+        }
     }
 
     private assemblePrompt(home: string, persona: Persona, attention: Attention, mascot: Mascot, provider: Provider, webSearch: boolean): string {
@@ -720,10 +748,12 @@ export interface SessionRuntime {
 /**
  * What the mind runs on: Claude Code (claudeCli.ts), or an OpenAI-compatible API with the writer's
  * key, or their ChatGPT plan with their sign-in (`chatgpt`, chatgpt.ts), or the models their GitHub
- * Copilot plan offers in VS Code (`api`, copilot.ts; `context`: the model's window, in tokens).
+ * Copilot plan offers in VS Code (`api`, copilot.ts; `context`: the model's window, in tokens), or
+ * the Antigravity CLI (agyCli.ts) and the models it offers.
  */
 export type MindRuntime =
     | { provider: "claude"; claudePath: string }
+    | { provider: "antigravity"; agyPath: string; models: AgyModel[] }
     | { provider: "openai"; endpoint: Endpoint; apiKey: string; model: string; chatgpt?: PlanAuth }
     | { provider: "copilot"; model: string; context: number; api: ModelApi };
 

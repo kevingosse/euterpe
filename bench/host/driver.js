@@ -285,7 +285,7 @@ function createDriver(ctx) {
         },
         /** Time jumps ahead, as the extension reads it (Date.now). */
         warp: (ms) => ctx.warp(ms),
-        /** Stop a stand-in: "electron" (the overlay's window closes) or "claude-mind" (Claude Code exits, with `code`). */
+        /** Stop a stand-in: "electron" (the overlay's window closes), "claude-mind" (Claude Code exits, with `code`) or "agy-mind" (the Antigravity CLI does). */
         kill: (kind, code) => ctx.kill(kind, code),
         /** A page of VS Code's own, or a document the bench shows, in an editor tab. */
         openPage: (page, label, extra) => wb.openPage(page, label, extra),

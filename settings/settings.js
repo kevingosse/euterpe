@@ -38,6 +38,7 @@
         ["claude", "Claude", "Claude, through Claude Code, on your Claude login: a subscription or an API key."],
         ["openai", "OpenAI & others", "Your ChatGPT plan, OpenAI's API, or any OpenAI-compatible one (OpenRouter, a local Ollama or LM Studio…)."],
         ["copilot", "GitHub Copilot", "Your GitHub Copilot plan: the models Copilot offers you in VS Code."],
+        ["antigravity", "Antigravity", "Gemini, through the Antigravity CLI, on your Antigravity sign-in."],
     ];
     // One click to a provider (src/providers.ts PRESETS); any other OpenAI-compatible address works too.
     // The ChatGPT plan is the setting's default (""): it's OpenAI's API too, signed in rather than keyed.
@@ -53,6 +54,7 @@
         ["homeDir", "Euterpe's home", "Its memory, your personas and mascots, and where its mind runs. A synced folder shares them between your computers.", "~/.euterpe"],
         ["claudeConfigDir", "Claude Code config folder", "Which Claude Code setup the mind uses: its login (a subscription or an API key) and its settings. For when you keep several.", "Inherited from VS Code's environment", "claude"],
         ["claudePath", "Claude Code", "The claude executable.", "Found automatically", "claude"],
+        ["agyPath", "Antigravity CLI", "The agy executable.", "Found automatically", "antigravity"],
     ];
 
     let state = null;
@@ -84,7 +86,7 @@
         if (!state) return;
         const focus = focused();
         stashPuppets();
-        for (const p of ["openai", "copilot"]) document.body.classList.toggle(`provider-${p}`, state.provider === p);   // (the provider's colour)
+        for (const p of ["openai", "copilot", "antigravity"]) document.body.classList.toggle(`provider-${p}`, state.provider === p);   // (the provider's colour)
         app.innerHTML = piece(h`
             ${header()}
             ${runtimeBanner()}
@@ -110,7 +112,7 @@
 
     function header() {
         return h`<header class="top">
-            <img class="mark" src="${claude() ? app.dataset.icon : onCopilot() ? app.dataset.iconCopilot : app.dataset.iconOpenai}" alt="" width="44" height="44">
+            <img class="mark" src="${claude() ? app.dataset.icon : onCopilot() ? app.dataset.iconCopilot : onAgy() ? app.dataset.iconAntigravity : app.dataset.iconOpenai}" alt="" width="44" height="44">
             <h1>Euterpe</h1>
         </header>`;
     }
@@ -146,13 +148,13 @@
 
     /**
      * What the mind runs on: everything below follows it, colours included. Right under it, what it
-     * takes: the API and its key, the ChatGPT sign-in, Copilot in VS Code, Claude Code (which has its own login).
+     * takes: the API and its key, the ChatGPT sign-in, Copilot in VS Code, Claude Code or the Antigravity CLI (which have their own sign-ins).
      */
     function providerSwitch() {
         const p = PROVIDERS.find(([v]) => v === state.provider) || PROVIDERS[0];
         const other = state.session === "active" && state.liveProvider && state.liveProvider !== state.provider;
         const liveName = other ? (PROVIDERS.find(([v]) => v === state.liveProvider) || PROVIDERS[0])[1] : "";
-        const access = state.provider === "openai" ? apiFields() : onCopilot() ? copilotField() : claudeField();
+        const access = state.provider === "openai" ? apiFields() : onCopilot() ? copilotField() : onAgy() ? agyField() : claudeField();
         return h`<div id="provider" class="provider-block">
             <div class="provider" role="group" aria-labelledby="provider-label">
                 <span class="provider-label" id="provider-label">Mind</span>
@@ -240,8 +242,7 @@
                 </button>
             </div>`;
         });
-        return section("mascot", "Mascot", "What Euterpe looks like",
-            "The body it wears on your screen. Point at one, and it looks at you.",
+        return section("mascot", "Mascot", "What Euterpe looks like", "",
             h`<div class="stage-row">
                 <div class="stage" data-scale="${scale}">
                     <span class="puppet-slot" data-puppet="@stage"></span>
@@ -281,7 +282,8 @@
     // ---------- mind ----------
     const claude = () => state.provider === "claude";
     const onCopilot = () => state.provider === "copilot";
-    const modelKey = () => (claude() ? "model" : onCopilot() ? "copilotModel" : "openaiModel");
+    const onAgy = () => state.provider === "antigravity";
+    const modelKey = () => (claude() ? "model" : onCopilot() ? "copilotModel" : onAgy() ? "agyModel" : "openaiModel");
     const onOpenAI = () => state.provider === "openai" && !!(state.api.endpoint && state.api.endpoint.openai);
     const onPlan = () => state.provider === "openai" && !!(state.api.endpoint && state.api.endpoint.chatgpt);
     /** The model the next turn runs on: the live one, else the setting (empty: the provider's default, if it has one). */
@@ -308,13 +310,15 @@
         const ids = own && listed && listed.ids ? listed.ids : null;
         const signedOut = onPlan() && !state.api.account;
         const copilotProblem = onCopilot() && state.copilot && state.copilot.problem;
+        const agyProblem = onAgy() && state.antigravity && !state.antigravity.ok;
         return section("mind", "Mind", "How Euterpe thinks", "",
             h`<div class="field">
                 <div class="field-label">Model ${ws(modelKey())}</div>
                 ${state.modelProblem ? need(state.modelProblem) : ""}
                 ${models.length ? h`<div class="grid grid-choices">${models}</div>` : ""}
                 ${copilotProblem ? h`<p class="muted small">Copilot's models appear here once you're signed in.</p>` : ""}
-                ${onCopilot() ? "" : signedOut ? h`<p class="muted small">Sign in with ChatGPT to see the models your plan offers.</p>` : h`<form class="other-model" data-form="model">
+                ${agyProblem ? h`<p class="muted small">Antigravity's models appear here once its CLI lists them.</p>` : ""}
+                ${onCopilot() || onAgy() ? "" : signedOut ? h`<p class="muted small">Sign in with ChatGPT to see the models your plan offers.</p>` : h`<form class="other-model" data-form="model">
                     <label for="other-model">${another}</label>
                     <input id="other-model" type="text" spellcheck="false" autocomplete="off" placeholder="${claude() ? "model name" : onOpenAI() || onPlan() ? "gpt-5.6-sol" : "model id"}" data-focus="other-model"${ids ? raw(' list="api-models"') : ""}>
                     <button class="btn" type="submit">Use It</button>
@@ -389,6 +393,20 @@
             </div>`;
     }
 
+    /** The Antigravity CLI, as a session would find it: there and signed in, or what's wrong (with the way to fix it). */
+    function agyField() {
+        const a = state.antigravity;
+        const line = !a ? h`<p class="key-line"><span class="key-dot" aria-hidden="true"></span>Looking for the Antigravity CLI…</p>`
+            : a.ok ? h`<p class="key-line"><span class="key-dot key-set" aria-hidden="true"></span>Antigravity CLI ${a.version} is installed.</p>`
+            : a.missing ? need("The Antigravity CLI isn't installed.", h`<button class="btn btn-primary" data-run="installAgy">Install the Antigravity CLI…</button>`)
+            // not signed in, or not what euterpe.agyPath names
+            : need(a.text, state.values.agyPath ? h`<button class="btn btn-primary" data-run="browse" data-arg="agyPath">Choose a File…</button>` : "");
+        return h`<div class="field">
+                <div class="field-label">Antigravity CLI</div>
+                ${line}
+            </div>`;
+    }
+
     /** Claude Code, as a session would find it: there, or what's wrong (with the way to fix it). */
     function claudeField() {
         const folder = state.paths.claudeConfigDir.problem;
@@ -431,7 +449,7 @@
     function isCurrent(key, value) {
         if (key === "persona") return value === state.persona;
         if (key === "mascot") return value === state.mascot;
-        if (key === "model" || key === "openaiModel" || key === "copilotModel") return sameModel(value, currentModel());
+        if (key === "model" || key === "openaiModel" || key === "copilotModel" || key === "agyModel") return sameModel(value, currentModel());
         if (key === "openaiBaseUrl") return !otherUrl && value === state.values.openaiBaseUrl;
         return value === state.values[key];
     }
@@ -469,7 +487,7 @@
     function setupSection() {
         const rows = PATHS.filter(([, , , , only]) => !only || only === state.provider).map(([key, label, desc, empty]) => {
             const p = state.paths[key];
-            const hint = key === "claudePath" && !p.value && detected ? detected : null;
+            const hint = key === "claudePath" && !p.value && detected ? detected : key === "agyPath" && !p.value && state.antigravity ? state.antigravity : null;
             return h`<div class="path-row">
                 <label class="field-label" for="path-${key}">${label}</label>
                 <p class="muted small">${desc}</p>
@@ -531,7 +549,7 @@
             const key = t.dataset.set, value = t.dataset.type === "number" ? +t.dataset.value : t.dataset.value;
             if (isCurrent(key, value)) return;
             if (key === "mascot") cheer(value);
-            if (key === "model" || key === "openaiModel" || key === "copilotModel") state.liveModel = undefined;
+            if (key === "model" || key === "openaiModel" || key === "copilotModel" || key === "agyModel") state.liveModel = undefined;
             if (key === "openaiBaseUrl") otherUrl = false;
             if (key === "provider") { state.liveModel = undefined; listed = null; otherUrl = false; }
             set(key, value);

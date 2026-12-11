@@ -64,7 +64,9 @@ function form(t) {
     const say = el("textarea", { placeholder: "What Euterpe says (empty: it stays silent)" });
     const notes = el("input", { type: "number", min: 0, value: 0, style: { width: "60px" }, title: "Notes it's holding" });
     const send = (reply) => net.host({ type: "mind-reply", id: t.id, reply });
-    const why = el("input", { type: "text", placeholder: "Why it fails, as Claude Code or the API says it", value: t.api === "claude" ? "API Error: 529 Overloaded" : "Service unavailable" });
+    // (Claude Code and agy fail a turn with their words; an API, with an HTTP error)
+    const cli = t.api === "claude" || t.api === "antigravity";
+    const why = el("input", { type: "text", placeholder: "Why it fails, as the CLI or the API says it", value: t.api === "claude" ? "API Error: 529 Overloaded" : t.api === "antigravity" ? "You have exhausted your capacity on this model." : "Service unavailable" });
     const f = el("div", { class: "mind-form" },
         el("div", { class: "row" }, expr, act, el("span", { class: "small muted", text: "notes" }), notes),
         say,
@@ -72,6 +74,6 @@ function form(t) {
             el("button", { class: "btn primary", text: "Answer", onclick: () => send({ expression: expr.value, say: say.value.trim() || null, notes: +notes.value || 0, action: act.value || null }) }),
             el("button", { class: "btn", text: "Stay silent", onclick: () => send({ expression: expr.value, say: null, notes: +notes.value || 0, action: null }) })),
         el("div", { class: "row" }, why,
-            el("button", { class: "btn danger", text: "Fail the turn", onclick: () => { const w = why.value.trim(); if (w) { send(t.api === "claude" ? { error: w } : { error: { status: 503, message: w } }); } } })));
+            el("button", { class: "btn danger", text: "Fail the turn", onclick: () => { const w = why.value.trim(); if (w) { send(cli ? { error: w } : { error: { status: 503, message: w } }); } } })));
     return f;
 }

@@ -213,23 +213,23 @@ test("renewing: form-encoded, with the issued client and the resource; the refre
     }
     // as OpenAI answers a renewal it refuses (one made on a login from before a security change): the
     // precise reason under the OAuth error, kept for the log with the request's ID; the writer hears
-    // it has ended, and that they'll log in again
+    // it expired, and to sign in again
     const invalidated = fakeOpenAI(() => ({
         status: 400, headers: { "x-request-id": "req_1" },
         body: { error: "invalid_grant", error_reason: "refresh_token_invalidated", error_description: "The refresh token has been invalidated. A fresh sign-in is required." },
     }));
     const ended = await refreshLogin(login(), invalidated.f).catch((e) => e);
     assert.ok(ended instanceof SignInNeeded);
-    assert.equal(ended.message, "Euterpe's ChatGPT sign-in has ended: OpenAI didn't renew it, and asks you to log in again.");
+    assert.equal(ended.message, "Your ChatGPT sign-in expired: sign in again.");
     assert.equal(ended.detail, '400 invalid_grant/refresh_token_invalidated "The refresh token has been invalidated. A fresh sign-in is required." request req_1');
     assert.equal(ended.freshLogin, true);
     const bare = await refreshLogin(login(), fakeOpenAI(() => ({ status: 400, body: { error: "invalid_grant" } })).f).catch((e) => e);
-    assert.deepEqual([bare.message, bare.detail, bare.freshLogin], ["Euterpe's ChatGPT sign-in has ended: OpenAI didn't renew it, and asks you to log in again.", "400 invalid_grant", true]);
+    assert.deepEqual([bare.message, bare.detail, bare.freshLogin], ["Your ChatGPT sign-in expired: sign in again.", "400 invalid_grant", true]);
     const unknown = await refreshLogin(login(), fakeOpenAI(() => ({ status: 400, body: { error: "invalid_grant", error_reason: "something_new", error_description: "Nope." } })).f).catch((e) => e);
     assert.deepEqual([unknown instanceof SignInNeeded, unknown.detail, unknown.freshLogin], [true, '400 invalid_grant/something_new "Nope."', true]);
     // Codex's spelling of a reused token
     const reused = await refreshLogin(login(), fakeOpenAI(() => ({ status: 401, body: { error: { code: "refresh_token_reused", message: "Already used." } } })).f).catch((e) => e);
-    assert.deepEqual([reused.message, reused.detail, reused.freshLogin], ["Euterpe's ChatGPT sign-in has ended: its renewal was used elsewhere.", '401 refresh_token_reused "Already used."', false]);
+    assert.deepEqual([reused.message, reused.detail, reused.freshLogin], ["Your ChatGPT sign-in expired: sign in again.", '401 refresh_token_reused "Already used."', false]);
     const down = fakeOpenAI(() => ({ status: 503, body: "Service Unavailable" }));
     await assert.rejects(refreshLogin(login(), down.f), (e: Error) => !(e instanceof SignInNeeded) && /couldn't renew/.test(e.message));
 });
@@ -292,7 +292,7 @@ test("a renewal OpenAI refuses ends the sign-in: its tokens go, why and whose it
     const auth = new ChatGptAuth(ending, store, f);
     const err = await auth.headers().catch((e) => e);
     assert.ok(err instanceof SignInNeeded);
-    assert.equal(err.message, "Euterpe's ChatGPT sign-in has ended: OpenAI didn't renew it, and asks you to log in again.");
+    assert.equal(err.message, "Your ChatGPT sign-in expired: sign in again.");
     assert.equal(store.kept, undefined);
     // the next sign-in has the writer log in again (freshLogin)
     assert.deepEqual({ ...store.ended, at: 0 }, { clientId: "oaiapp_1", subject: "user-1", email: "writer@example.com", idToken: "id-1", ended: err.message, freshLogin: true, at: 0 });

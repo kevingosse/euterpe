@@ -52,7 +52,7 @@ module.exports = {
                 turn.reply(BLUE_HELLO);
                 await answered;
                 await t.overlay.bubble();
-                await t.screen("session", "A session on the plan", "In blue rather than Claude's clay, and in Inky rather than Clawd (who stays with Claude).", { focus: "status-tooltip" });
+                await t.screen("session", "A session on the plan", "In Codex's periwinkle rather than Claude's clay, and in Inky rather than Clawd (who stays with Claude).", { focus: "status-tooltip" });
             },
         },
         {
@@ -113,16 +113,15 @@ module.exports = {
         {
             id: "plan-renewal-fails",
             title: "Renewals OpenAI refuses",
-            summary: "Each reason a renewal of the sign-in fails, as the next session hears it; and another window that holds on to the renewal.",
+            summary: "A renewal of the sign-in OpenAI refuses for good, as the next session hears it; one that fails for now; and another window that holds on to the renewal.",
             world: plan({ signedIn: false }),
             async run(t) {
                 const soon = () => JSON.stringify({ ...ACCOUNT, access: "plan-access-0", refresh: "plan-refresh-0", expires: Date.now() + 60_000, scopes: SCOPES });
-                for (const [mode, key, title] of [["reused", "reused", "Its renewal was used elsewhere"], ["expired", "expired", "It expired"], ["client", "client", "Its registration is gone"]]) {
-                    t.world.spec.chatgpt = { refresh: mode };
-                    await t.secret(LOGIN, soon());
-                    await settingsInstead(t, { selector: '[data-run="signIn"]' });
-                    await t.screen(key, title, "Renewing the sign-in as the session starts, OpenAI refuses: Euterpe's settings open where the sign-in is, saying why it ended.");
-                }
+                // (whatever OpenAI's reason, the writer hears the same: it expired)
+                t.world.spec.chatgpt = { refresh: "reused" };
+                await t.secret(LOGIN, soon());
+                await settingsInstead(t, { selector: '[data-run="signIn"]' });
+                await t.screen("expired", "It expired", "Renewing the sign-in as the session starts, OpenAI refuses: Euterpe's settings open where the sign-in is.");
                 t.world.spec.chatgpt = { refresh: "down" };
                 await t.secret(LOGIN, soon());
                 t.run("euterpe.startSession");
@@ -217,7 +216,7 @@ module.exports = {
             world: plan(),
             async run(t) {
                 await startSession(t, { hello: BLUE_HELLO });
-                await t.screen("session", "On the plan", "The status bar, the overlay in blue, Inky.", { focus: "status-tooltip" });
+                await t.screen("session", "On the plan", "The status bar, the overlay in periwinkle, Inky.", { focus: "status-tooltip" });
                 t.world.spec.network = { ...(t.world.spec.network || {}), hold: ["/models"] };
                 t.run("euterpe.chooseModel");
                 await t.wait(800);
@@ -268,9 +267,9 @@ module.exports = {
                 t.world.spec.chatgpt = { refresh: "invalidated" };
                 t.warp(3600_000);
                 await t.type(" One more sentence.", { at: "end" });
-                const n = await t.notification({ text: /Continue with ChatGPT to go on/, timeout: 30_000 });
+                const n = await t.notification({ text: /sign-in expired/, timeout: 30_000 });
                 await t.wait(800);
-                await t.screen("ended", "The sign-in has ended", "A notice in VS Code (it slips into the notification center), the status bar item asking for a sign-in, and a line in the chat.", { focus: "status-tooltip" });
+                await t.screen("ended", "The sign-in expired", "A notice in VS Code (it slips into the notification center), the status bar item asking for a sign-in, and a line in the chat.", { focus: "status-tooltip" });
                 await t.overlay.do("openChat");
                 await t.overlay.do("type", "Are you there?");
                 await t.overlay.chat("answers once you continue");
@@ -308,11 +307,11 @@ module.exports = {
             world: () => ({
                 provider: "openai",
                 globalState: { "chatgpt.hostId": "urn:uuid:5c1f0b1e-bench", "chatgpt.registration": { ...ACCOUNT } },
-                secrets: { [LOGIN]: JSON.stringify({ ...ACCOUNT, ended: "Euterpe's ChatGPT sign-in has ended: OpenAI didn't renew it, and asks you to log in again.", freshLogin: true, at: Date.now() - 86400_000 }) },
+                secrets: { [LOGIN]: JSON.stringify({ ...ACCOUNT, ended: "Your ChatGPT sign-in expired: sign in again.", freshLogin: true, at: Date.now() - 86400_000 }) },
             }),
             async run(t) {
                 await settingsInstead(t, { selector: '[data-run="signIn"]' });
-                await t.screen("ask", "The sign-in has ended", "Euterpe's settings open where the sign-in is: why it ended, then how to go on.");
+                await t.screen("ask", "The sign-in expired", "Euterpe's settings open where the sign-in is.");
             },
         },
         {
