@@ -7,7 +7,7 @@ const { app, BrowserWindow, Menu, clipboard, ipcMain, powerMonitor, screen, shel
 const fs = require("fs");
 const path = require("path");
 const hostWindow = require("./host-window.js");
-const { BODY, STAGE, anchorOf, aroundFeet, arrivalFeet, clampInto, cornerAnchor, isAnchor, layoutIn, limits, placeAt } = require("./tether.js");
+const { BODY, STAGE, anchorOf, aroundFeet, arrivalFeet, bodyOf, clampInto, cornerAnchor, isAnchor, layoutIn, limits, placeAt } = require("./tether.js");
 
 // The extension also runs this app to draw a model sheet (a mascot's preview): no window then.
 if (process.argv.some((a) => a.startsWith("--euterpe-sheet="))) {
@@ -684,13 +684,29 @@ let drag = null;
 function endDrag() {
     if (!drag) return;
     clearInterval(drag.timer);
+    const from = drag.from;
     drag = null;
     remember();
+    if (alive()) win.webContents.send("dropped", whereabouts(from));
+}
+// Where the writer put Clawd down (for the mind; handling.ts says it in words): his body's box as
+// fractions of VS Code's window, or of the screen when he isn't held in it. Null if he's about
+// where he was picked up.
+const MOVED = 100;   // DIPs
+function whereabouts(from) {
+    const n = natural();
+    if (Math.hypot(n.x - from.x, n.y - from.y) < MOVED) return null;
+    const room = tethered() ? host.rect : screen.getDisplayMatching(n).bounds, b = bodyOf(n, scale);
+    const fx = (v) => (v - room.x) / room.width, fy = (v) => (v - room.y) / room.height;
+    return {
+        in: tethered() ? "window" : "screen", left: fx(b.left), top: fy(b.top), right: fx(b.right), bottom: fy(b.bottom),
+        ...(!tethered() && screen.getDisplayMatching(n).id !== screen.getDisplayMatching(from).id ? { newScreen: true } : {}),
+    };
 }
 ipcMain.on("drag-start", () => {
     if (!alive() || drag || resize) return;
     const c = screen.getCursorScreenPoint(), n = natural();
-    drag = { ox: c.x - n.x, oy: c.y - n.y, x: n.x, y: n.y, t: Date.now(), timer: null };
+    drag = { ox: c.x - n.x, oy: c.y - n.y, x: n.x, y: n.y, t: Date.now(), timer: null, from: n };
     drag.timer = setInterval(() => {
         if (!alive() || !drag) { endDrag(); return; }
         const p = screen.getCursorScreenPoint();

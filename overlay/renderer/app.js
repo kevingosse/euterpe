@@ -410,11 +410,22 @@
             thinkingRow = null;
         }
     }
+    // One more note than a moment ago: the badge hops, so the new one gets noticed. (The first
+    // note's badge pops in anyway.)
+    let notes = 0;
     function setNotes(n) {
+        const more = notes > 0 && n > notes;
+        notes = n;
         badgeCount.textContent = String(n);
         badge.classList.toggle("hidden", !n);
+        badge.classList.remove("bump");
+        if (more) {
+            void badge.offsetWidth;   // (so the hop starts over)
+            badge.classList.add("bump");
+        }
         layout();
     }
+    badge.addEventListener("animationend", (e) => { if (e.animationName === "badge-bump") badge.classList.remove("bump"); });
 
     // The window only takes the keyboard while the chat is open (see main.js).
     function openChat(focus) {
@@ -456,6 +467,7 @@
                 // a mood repeated in silence is the mind keeping its face steady, not a new feeling
                 director.setExpression(msg.expression || "neutral", t, { fresh: !!(msg.say || msg.action) });
                 if (msg.action) director.play(msg.action, t);
+                else if (msg.looked) director.looked(t);
                 setNotes(Math.max(0, msg.notes | 0));
                 if (msg.say || (msg.offers && msg.offers.length)) say(msg.say || "", msg.offers || []);
                 break;
@@ -707,12 +719,34 @@
         press = null;
         if (!dragging) return;
         dragging = false;
-        if (PANEL) { carry = null; E.saveSpot(spot); }
-        else E.dragEnd();
-        director.dragEnd(now());
+        // shaken: as the director sees it (dizzy, see its drop)
+        const d = director.dragEnd(now()), shaken = !!d && d.shakes >= 3;
+        if (PANEL) {
+            const moved = !!carry && Math.hypot(feet.x - carry.x0, feet.y - carry.y0) >= MOVED;
+            carry = null;
+            E.saveSpot(spot);
+            carried(shaken, moved ? inPanel() : null);
+        } else {
+            dropping = { shaken };
+            E.dragEnd();
+        }
+    }
+    // The mind hears where the writer put Clawd, and whether they shook him (handling.ts). Where
+    // is main.js's to say in a window of his own ("dropped"); in a panel, it's the page's.
+    const MOVED = 60;   // CSS px
+    let dropping = null;   // Clawd put down, main.js yet to say where
+    function carried(shaken, to) {
+        if (shaken || to) send({ type: "carried", shaken, to });
+    }
+    E.onDropped((to) => { if (dropping) carried(dropping.shaken, to || null); dropping = null; });
+    // Clawd's body as fractions of the panel
+    function inPanel() {
+        const c = stage.canvas.getBoundingClientRect(), b = stage.box, W = window.innerWidth, H = window.innerHeight;
+        if (!b || !W || !H) return null;
+        return { in: "panel", left: (c.left + b.x) / W, top: (c.top + b.y) / H, right: (c.left + b.x + b.w) / W, bottom: (c.top + b.y + b.h) / H };
     }
     function carryStart(e) {
-        carry = { dx: e.clientX - feet.x, dy: e.clientY - feet.y, x: feet.x, y: feet.y, t: performance.now() };
+        carry = { dx: e.clientX - feet.x, dy: e.clientY - feet.y, x: feet.x, y: feet.y, x0: feet.x, y0: feet.y, t: performance.now() };
     }
     function carryMove(e) {
         const frac = (v, a, b) => (b > a ? Math.max(0, Math.min(1, (v - a) / (b - a))) : 0.5);
@@ -732,6 +766,7 @@
         if (dragging) { if (carry) carryMove(e); return; }
         if (Math.hypot(e.screenX - press.x, e.screenY - press.y) > 4) {
             dragging = true;
+            dropping = null;
             if (PANEL) carryStart(e);
             else E.dragStart();
             director.dragStart(now());
@@ -768,7 +803,8 @@
             el.removeEventListener("pointerup", end);
             el.removeEventListener("pointercancel", end);
             el.removeEventListener("lostpointercapture", end);
-            if (moving && dragging) { dragging = false; E.dragEnd(); director.dragEnd(now()); }
+            // (moving the chat isn't carrying Clawd: the mind doesn't hear of it)
+            if (moving && dragging) { dragging = false; dropping = null; E.dragEnd(); director.dragEnd(now()); }
         };
         el.addEventListener("pointermove", move);
         el.addEventListener("pointerup", end);

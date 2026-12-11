@@ -170,6 +170,13 @@ html, body {
     animation: bubble-in 0.2s steps(3, end);
 }
 #notes-badge:hover { background: #fff0a8; }
+/* one more note: a hop, a pixel at a time (app.js, setNotes) */
+#notes-badge.bump { animation: bubble-in 0.2s steps(3, end), badge-bump 0.27s linear; }
+@keyframes badge-bump {
+    0%, 33% { transform: translateY(calc(-2 * var(--px))); }
+    34%, 66% { transform: translateY(calc(-1 * var(--px))); }
+    67%, 100% { transform: none; }
+}
 #notes-icon {
     width: 10px;
     height: 12px;

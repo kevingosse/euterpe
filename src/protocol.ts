@@ -89,8 +89,11 @@ export function isAction(x: unknown): x is Action {
 
 /** Extension -> overlay */
 export type ToOverlay =
-    /** A mind turn completed; with the edits it offered, if it did. */
-    | { type: "mind"; expression: Expression; say: string | null; notes: number; action: Action | null; offers?: Offer[] }
+    /**
+     * A mind turn completed; with the edits it offered, if it did. `looked`: it read what the writer
+     * had just written, at their pause, and said and did nothing: the body may nod along.
+     */
+    | { type: "mind"; expression: Expression; say: string | null; notes: number; action: Action | null; offers?: Offer[]; looked?: boolean }
     /** A chat turn is in flight ("thinking") or done ("idle"). Perception turns never show thinking. */
     | { type: "status"; state: "thinking" | "idle" }
     /** Echo of what the writer said (overlay chat, "Talk to Euterpe" box, debug console), for the chat log. */
@@ -140,7 +143,24 @@ export type FromOverlay =
     /** The writer asked for Euterpe in VS Code's panel (her window's menu). */
     | { type: "panel" }
     /** A window that opened where Euterpe stood in the panel (Arrival) shows her: the panel can let go. */
-    | { type: "arrived" };
+    | { type: "arrived" }
+    /** The writer put Euterpe down after carrying it: whether they shook it, and where it stands if that's somewhere else (null: about where it was). */
+    | { type: "carried"; shaken: boolean; to: Whereabouts | null };
+
+/**
+ * Where the writer put Euterpe down: its body's box as fractions of the room it stands in (0 to 1,
+ * left to right and top to bottom). The room is VS Code's window ("window"), the panel Euterpe is in
+ * ("panel"), or the screen, when Euterpe floats free of VS Code's window ("screen"; `newScreen`: not
+ * the one it was carried from).
+ */
+export interface Whereabouts {
+    in: "window" | "panel" | "screen";
+    left: number;
+    top: number;
+    right: number;
+    bottom: number;
+    newScreen?: boolean;
+}
 
 /**
  * Where Euterpe stands in the panel, on the screen, for a window to open with her there (rather

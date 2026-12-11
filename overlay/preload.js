@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld("euterpe", {
     dragStart: () => ipcRenderer.send("drag-start"),
     dragEnd: () => ipcRenderer.send("drag-end"),
     onDragMove: (cb) => ipcRenderer.on("drag-move", (_e, v) => cb(v)),
+    onDropped: (cb) => ipcRenderer.on("dropped", (_e, at) => cb(at)),
     resizeStart: (edge) => ipcRenderer.send("resize-start", edge),
     resizeEnd: () => ipcRenderer.send("resize-end"),
     defaultSize: () => ipcRenderer.send("default-size"),

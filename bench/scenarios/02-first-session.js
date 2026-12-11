@@ -19,14 +19,15 @@ module.exports = {
                 const first = t.mind.turn({ kind: "session_start" });
                 t.run("euterpe.startSession");
                 const turn = await first;
+                if (!/## Your first session together/.test(t.mind.instructions || "")) { throw new t.ScenarioError("a first session's instructions should have the first meeting (mind/first-meeting.md)"); }
                 await t.overlay.ready();
                 await t.wait(1500);
                 await t.screen("arriving", "Euterpe arrives", "The overlay's window comes up in the corner of the screen and Euterpe walks in. Its first turn reads its memory and the draft, so it reads for a while before it speaks.");
                 const answered = t.session.response();
-                turn.reply(HELLO);
+                turn.reply({ ...HELLO, say: "Hey you. A benchmark post that admits the benchmark lied? I'm hooked. I'll read along quietly; small catches go in my notes, and a click on me opens our chat." });
                 await answered;
                 await t.overlay.bubble();
-                await t.screen("hello", "Hello", "Euterpe's first words, in its bubble (written by the mind: the bench's stand-in here). The status bar item shows it's with you.", { focus: "status-tooltip" });
+                await t.screen("hello", "Hello", "Euterpe's first words, in its bubble (written by the mind: the bench's stand-in here). The first time it meets a writer, its instructions ask it to break the ice: say what it does in a few words, react once to what they write, then let them write (mind/first-meeting.md). The status bar item shows it's with you.", { focus: "status-tooltip" });
             },
         },
         {

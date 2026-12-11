@@ -17,6 +17,7 @@ window.Clawd = window.Clawd || {};
     const EXIT = 1.6;        // turn, walk off
     const CALM = new Set(["neutral", "reading", "happy", "curious", "bored"]);
     const OPEN_MOUTHS = new Set(["open", "O", "laugh", "yawn", "wail", "grin"]);
+    const NOD_GAP = 18;      // a small nod (looked) at most this often, so it stays small
 
     class Director {
         constructor(opts = {}) {
@@ -26,6 +27,7 @@ window.Clawd = window.Clawd || {};
             this.talks = [];        // [t0, t1]
             this.boops = [];
             this.hiccups = [];
+            this.nods = [];         // small nods (looked)
             this.drags = [];        // { t0, t1, samples: [[t, vx, vy]], maxV }
             this.drag = null;
             this.enterT = null;
@@ -78,6 +80,19 @@ window.Clawd = window.Clawd || {};
         }
         boop(t) { this.boops.push(t); if (this.boops.length > 4) this.boops.shift(); }
         hiccup(t) { this.hiccups.push(t); if (this.hiccups.length > 4) this.hiccups.shift(); }
+        // The mind read what the writer had just written and let them be: a small nod, when nothing
+        // else is going on (not while entering or leaving, gesturing, talking, carried, dozing,
+        // booped or dizzy; not when its face just changed, which says enough), and not too often.
+        looked(t) {
+            const at = t + LEAD;
+            if ((this.enterT != null && at < this.enterT + ENTER) || this.exitT != null) return;
+            if (this.busyUntil(at) > at || this.talkingAt(at) || this.dragAt(at) || this.dropAt(at)) return;
+            if (this.expressionAt(at) === "sleepy" || this.latest(this.boops, at, 0.6) != null || this.latest(this.hiccups, at, 2.2) != null) return;
+            if (this.keys[this.keys.length - 1].t > t - 0.5) return;
+            if (this.nods.length && at - this.nods[this.nods.length - 1] < NOD_GAP) return;
+            this.nods.push(at);
+            if (this.nods.length > 4) this.nods.shift();
+        }
         enter(t) { this.enterT = t; this.exitT = null; }
         exit(t) { this.exitT = t + LEAD; }
         exitDone(t) { return this.exitT != null && t >= this.exitT + EXIT; }
@@ -112,9 +127,11 @@ window.Clawd = window.Clawd || {};
             }
         }
         dragEnd(t) {
-            if (!this.drag) return;
-            this.drag.t1 = t;
+            const d = this.drag;
+            if (!d) return null;
+            d.t1 = t;
             this.drag = null;
+            return d;
         }
 
         // ---------- queries ----------
@@ -280,6 +297,9 @@ window.Clawd = window.Clawd || {};
                 else look = this.glanceAt(t);
                 if (look) { p.lookX = look.x; p.lookY = look.y; }
             }
+            // a small nod at what the writer just wrote: the eyes go down with it
+            const tn = this.latest(this.nods, t, ACTIONS._nod.dur);
+            if (tn != null && !a && !drag) p = { ...p, ...ACTIONS._nod.pose(t - tn, p, this) };
             p.blink = this.blinkAt(t);
 
             // a boop: squash, squeeze the eyes, a tiny hop

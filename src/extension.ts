@@ -16,6 +16,7 @@ import { chooseModelCommand } from "./modelCommands";
 import { defaultModel, modelName, rememberCopilotModels, rememberModels, sameModel } from "./models";
 import { PANEL_VIEW, PanelHost } from "./panel";
 import { choosePersonaCommand, installPersona, newPersona } from "./personaCommands";
+import { firstMeeting } from "./prompt";
 import { EditProposals } from "./proposals";
 import { CHATGPT_SECRET, Endpoint, endpointFor, Provider, providerFor, secretName } from "./providers";
 import { isWatchable } from "./sensors";
@@ -53,6 +54,8 @@ let signingIn: AbortController | null = null;
 const events = new vscode.EventEmitter<SessionEvent>();
 /** In globalState: this installation's ID to OpenAI, and Euterpe's registration with the writer's ChatGPT account. */
 const CHATGPT_HOST = "chatgpt.hostId", CHATGPT_REGISTRATION = "chatgpt.registration";
+/** In globalState: a session has answered the writer in this editor: they've met (prompt.ts, firstMeeting). */
+const MET_WRITER = "metWriter";
 /**
  * The ChatGPT sign-in, in VS Code's secret storage (every window's), renewed by one window at a time.
  * Once OpenAI won't renew it, what's left of it takes its place (EndedLogin): why, and whose it was.
@@ -303,7 +306,8 @@ async function startSession(document?: vscode.TextDocument): Promise<void> {
         if (!mind) { return; }
         const electron = await obtainElectron();
         if (!electron) { return; }
-        const s = new WritingSession(doc, root, { electronPath: electron, mind, panel: panelHost }, {
+        const first = firstMeeting(!!state.get<boolean>(MET_WRITER), readMemory());
+        const s = new WritingSession(doc, root, { electronPath: electron, mind, panel: panelHost, firstMeeting: first }, {
             log,
             onLeaving: () => { if (session === s) { setStatus("leaving"); } },
             onEnded: () => {
@@ -312,7 +316,11 @@ async function startSession(document?: vscode.TextDocument): Promise<void> {
                     setStatus("idle");
                 }
             },
-            onEvent: (e) => events.fire(e),
+            onEvent: (e) => {
+                // Once Euterpe has answered, they've met: a session that failed to start doesn't count.
+                if (e.kind === "response" && !state.get<boolean>(MET_WRITER)) { void state.update(MET_WRITER, true); }
+                events.fire(e);
+            },
             previewMascot: (m) => previewMascot(host, m),
             signIn: async () => !!(await signInWithChatGpt()),
             onSignInWait: (waiting) => { if (session === s) { setStatus(waiting ? "signed-out" : "active"); } },
@@ -842,6 +850,15 @@ async function movePanel(on: boolean): Promise<void> {
         await updateSetting("panel", on);
     } catch (err) {
         void vscode.window.showErrorMessage((err as Error).message);
+    }
+}
+
+/** What Euterpe's memory holds (memory.md), or null if there's none yet. */
+function readMemory(): string | null {
+    try {
+        return fs.readFileSync(path.join(memoryDir(), "memory.md"), "utf8");
+    } catch {
+        return null;
     }
 }
 

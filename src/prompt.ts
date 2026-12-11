@@ -1,5 +1,7 @@
 /** The blanks in mind/system-prompt.md. */
 export interface PromptFill {
+    /** mind/first-meeting.md when Euterpe meets the writer for the first time (firstMeeting); else "". */
+    firstMeeting: string;
     /** The persona's Markdown. */
     persona: string;
     /** Euterpe's home: memory and working directory. */
@@ -22,8 +24,12 @@ export interface PromptFill {
 
 /** The mind's system prompt: the template with its blanks filled in. */
 export function assemblePrompt(template: string, fill: PromptFill): string {
+    // The first meeting's part first, so the blanks in it are filled too. Any other time, its line
+    // goes, with the blank line after it.
+    const meeting = fill.firstMeeting.replace(/\r\n/g, "\n").trim();
     // Replacement functions, so a `$&` or `$1` in a persona stays as written.
     return template
+        .replace(/^\{\{FIRST_MEETING\}\}[ \t]*\r?\n(?:[ \t]*\r?\n)?/m, () => (meeting ? `${meeting}\n\n` : ""))
         .replaceAll("{{MEMORY_DIR}}", () => fill.memoryDir.replace(/\\/g, "/"))
         .replaceAll("{{PLATFORM}}", () => fill.platform)
         .replaceAll("{{EDITOR}}", () => fill.editor)
@@ -33,6 +39,15 @@ export function assemblePrompt(template: string, fill: PromptFill): string {
         .replaceAll("{{FILE_TOOLS}}", () => fill.fileTools)
         .replaceAll("{{MASCOT_GUIDE}}", () => fill.mascotGuide.replace(/\\/g, "/"))
         .replaceAll("{{PERSONA}}", () => fill.persona);
+}
+
+/**
+ * Euterpe meets the writer for the first time: no session has answered them in this editor yet
+ * (`met`), and its memory (memory.md's text, null if there's none) holds nothing but headings.
+ * Memory carried over from another editor is a writer it knows; a memory they emptied, one it has met.
+ */
+export function firstMeeting(met: boolean, memory: string | null): boolean {
+    return !met && !(memory ?? "").split(/\r?\n/).some((line) => line.trim() !== "" && !line.trimStart().startsWith("#"));
 }
 
 /** "macOS (Apple silicon)", "Windows (x64)", "Linux (arm64)"… */

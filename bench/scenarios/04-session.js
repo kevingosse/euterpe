@@ -96,6 +96,42 @@ module.exports = {
             },
         },
         {
+            id: "carried",
+            title: "Carried somewhere else",
+            summary: "The writer carries Euterpe to another part of VS Code's window: its body dangles and lands by itself, and the mind hears where it was put.",
+            world: {},
+            async run(t) {
+                await startSession(t);
+                const turn = t.mind.turn({ kind: "picked_up" });
+                await t.overlay.do("drag", -420, -330);
+                const tt = await turn;
+                if (!/since your last look: the writer carried you to /.test(tt.text || "")) { throw new t.ScenarioError("the mind should hear where it was put"); }
+                const answered = t.session.response();
+                tt.reply({ expression: "curious", action: "peek", notes: 0, say: "Nice view. I can see your whole draft from up here." });
+                await answered;
+                await t.overlay.bubble();
+                await t.screen("carried", "Carried", "A drag ends somewhere new: the next look says where, in words (see its turn in the mind's panel), and the first few moves of a session wake the mind for it, at most once every 45 seconds. Euterpe plays along if it fits; when it's only moved out of the way, it says nothing.");
+            },
+        },
+        {
+            id: "shaken",
+            title: "Shaken",
+            summary: "The writer picks Euterpe up and shakes it: it lands dizzy, by itself, and the mind hears of it.",
+            world: {},
+            async run(t) {
+                await startSession(t);
+                const turn = t.mind.turn({ kind: "picked_up" });
+                await t.overlay.do("shake", 12);
+                const tt = await turn;
+                if (!/since your last look: the writer picked you up and shook you dizzy/.test(tt.text || "")) { throw new t.ScenarioError("the mind should hear it was shaken"); }
+                const answered = t.session.response();
+                tt.reply({ expression: "surprised", action: "headshake", notes: 0, say: "Whoa. Okay. I'm up. Which paragraph was it?" });
+                await answered;
+                await t.overlay.bubble();
+                await t.screen("heard", "Heard", "Shaken, Euterpe lands dizzy (its body does that by itself). The mind hears of it at its next look, and a shake wakes it for that, at most once every 45 seconds.");
+            },
+        },
+        {
             id: "overlay-menus",
             title: "Euterpe's menus",
             summary: "Right-clicks on Euterpe, on its words, and in its chat's input.",

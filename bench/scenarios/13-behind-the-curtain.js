@@ -35,10 +35,24 @@ module.exports = {
             async run(t) {
                 t.openPage({ kind: "markdown", path: path.join(REPO, "mind", "system-prompt.md") }, "system-prompt.md");
                 await t.screen("template", "The template", "mind/system-prompt.md, as written: the blanks in {{…}} are filled at each session's start. Every paragraph can take a comment.");
+                t.openPage({ kind: "markdown", path: path.join(REPO, "mind", "first-meeting.md") }, "first-meeting.md");
+                await t.screen("first-meeting", "The first meeting", "mind/first-meeting.md: it fills {{FIRST_MEETING}} until a session has answered the writer once, if Euterpe's memory holds nothing yet. Any other time, that blank goes, with its line.");
                 t.showTab("draft.md");
                 await startSession(t);
                 show(t, "The instructions, as a session on Claude writes them", t.mind.instructions, "mind/system-prompt.md", "doc");
-                await t.screen("assembled", "The instructions, filled in", "As Claude Code gets them (--system-prompt-file): the persona (Cheeky) in place, Euterpe's home, the platform, the editor, the cadence, the body it wears, its tools.");
+                await t.screen("assembled", "The instructions, filled in", "As Claude Code gets them (--system-prompt-file): the persona (Cheeky) in place, Euterpe's home, the platform, the editor, the cadence, the body it wears, its tools, and, this being the writer's first session, the first meeting.");
+            },
+        },
+        {
+            id: "mind-instructions-later",
+            title: "Euterpe's instructions, once they've met",
+            summary: "A later session: no first meeting in them.",
+            world: { globalState: { metWriter: true } },
+            async run(t) {
+                await startSession(t);
+                if (/## Your first session together/.test(t.mind.instructions || "")) { throw new t.ScenarioError("a later session's instructions shouldn't have the first meeting"); }
+                show(t, "The instructions, once Euterpe and the writer have met", t.mind.instructions, "mind/system-prompt.md", "doc");
+                await t.screen("assembled", "The instructions, once they've met", "Every session after the first one: the same, without the first meeting.");
             },
         },
         {

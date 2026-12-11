@@ -97,6 +97,7 @@
         shake: (d) => { d.enter(-10); d.dragStart(0.1); for (let i = 0; i < 16; i++) d.dragMove(0.12 + i * 0.05, (i % 2 ? 1 : -1) * 2400, 0); d.dragEnd(0.95); },
         boop: (d) => { d.enter(-10); d.boop(0.2); },
         wake: (d) => { d.enter(-10); d.setExpression("sleepy", -5); d.typing(true, 0.3); },
+        look: (d) => { d.enter(-10); d.setExpression("reading", -5); d.looked(0.3); },
         // the README showreel (frames are cut into a GIF by dev/make-reel.py)
         reel: (d) => {
             d.enter(0);

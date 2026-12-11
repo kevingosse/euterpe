@@ -16,12 +16,19 @@ export interface MindOptions {
 
 type Waiter = (response: MindResponse | null) => void;
 
+/** What a turn showed the mind: why it looked, and whether there was nothing new to see (RenderedPerception.unchanged). */
+export interface TurnView {
+    reason: PerceptionReason;
+    unchanged: boolean;
+}
+
 type QueuedTurn =
     | { kind: "perception"; reason: PerceptionReason; waiters: Waiter[]; retried?: boolean }
     | { kind: "chat"; text: string; waiters: Waiter[]; retried?: boolean };
 
 interface InFlight {
     turn: QueuedTurn;
+    view: TurnView;
     commit: () => void;
     startedAt: number;
     warned: boolean;
@@ -46,7 +53,7 @@ const TURN_INTERRUPT_MS = 240_000;
  * model is the backend's business (ClaudeMind, OpenAIMind); a backend reports each turn's end
  * with completeTurn or failTurn.
  *
- * Events: "response" (MindResponse, turn kind), "thinking", "turn-error" (text, turn kind),
+ * Events: "response" (MindResponse, turn kind, TurnView), "thinking", "turn-error" (text, turn kind),
  * "died" (message), "signed-out" (message: turns wait for resume()), "compacted", "model-refused"
  * (failed model, model back on), and per backend "restarted" (count) and "restricted" (permission mode).
  */
@@ -210,8 +217,9 @@ export abstract class Mind extends EventEmitter {
         if (!turn) { return; }
 
         let rendered: RenderedPerception;
+        const reason = turn.kind === "chat" ? "chat" : turn.reason;
         try {
-            rendered = this.base.perceive(turn.kind === "chat" ? "chat" : turn.reason);
+            rendered = this.base.perceive(reason);
         } catch (err) {
             this.base.log(`could not take a perception snapshot: ${(err as Error).message}`);
             turn.waiters.forEach((w) => w(null));
@@ -230,7 +238,10 @@ export abstract class Mind extends EventEmitter {
             ? `${rendered.text}\n<euterpe:chat>\n${turn.text}\n</euterpe:chat>`
             : rendered.text;
 
-        this.inflight = { turn, commit: rendered.commit, startedAt: Date.now(), warned: false, interrupted: false, compacted: false };
+        this.inflight = {
+            turn, view: { reason, unchanged: rendered.unchanged }, commit: rendered.commit,
+            startedAt: Date.now(), warned: false, interrupted: false, compacted: false,
+        };
         if (turn.kind === "chat") {
             this.emit("thinking");
         }
@@ -246,7 +257,7 @@ export abstract class Mind extends EventEmitter {
         inflight?.commit();
         if (inflight?.compacted) { this.base.invalidate(); }
         const response = parseMindResponse(raw, this.base.log);
-        this.emit("response", response, kind);
+        this.emit("response", response, kind, inflight?.view);
         inflight?.turn.waiters.forEach((w) => w(response));
         this.pump();
     }

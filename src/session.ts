@@ -10,10 +10,11 @@ import { MANAGE_USAGE_URL, SIGN_IN_EXPIRED } from "./chatgpt";
 import { ClaudeMind, MCP_SERVER_NAME, mindSettings } from "./claudeMind";
 import { updateSetting } from "./config";
 import { COPILOT_NAME, describeCopilotFailure } from "./copilot";
+import { Handling, validWhereabouts } from "./handling";
 import { chooseMascot, CLAWD, defaultMascot, findMascot, Mascot } from "./mascots";
 import { mascotTools } from "./mascotTools";
 import { McpServer, McpTool } from "./mcpServer";
-import { Mind } from "./mind";
+import { Mind, TurnView } from "./mind";
 import { MindConsole } from "./mindConsole";
 import { defaultModel, modelName, modelSetting, sameModel } from "./models";
 import { ModelApi, OpenAIMind, PlanAuth } from "./openaiMind";
@@ -112,6 +113,8 @@ export class WritingSession implements vscode.Disposable {
     private readonly events: string[] = [];
     /** What the writer ran, for the next perception, until a turn carrying it succeeds. */
     private readonly runs = new PendingRuns();
+    /** What the writer did to Euterpe's body (carried it, shook it), for the next perception too. */
+    private readonly handling = new Handling();
     private console: MindConsole | null = null;
     /** The session's own files (prompt, settings, tool config): private to the writer, removed at the end. */
     private tmpDir = "";
@@ -148,6 +151,7 @@ export class WritingSession implements vscode.Disposable {
         const attention = attentionFor(cfg.get<string>("attention"));
         const persona = this.choosePersona(cfg, home);
         log(`persona: ${persona.name} (${persona.bundled ? "bundled" : persona.file})`);
+        if (this.runtime.firstMeeting) { log("Euterpe meets this writer for the first time"); }
         this.startedWith = {
             persona: persona.id,
             avatarScale: cfg.get<number>("avatarScale") ?? 4,
@@ -244,8 +248,11 @@ export class WritingSession implements vscode.Disposable {
             perceive: (reason: Parameters<Mind["requestPerception"]>[0]) => {
                 const events = this.events.slice();
                 const runs = this.runs.take();
-                const r = this.writer.render(reason, sensors.snapshot(), { ...sensors.state(), events, runs: runs.runs, runsSkipped: runs.skipped });
-                return { ...r, commit: () => { r.commit(); this.events.splice(0, events.length); runs.commit(); } };
+                const handled = this.handling.pending(Date.now());
+                const r = this.writer.render(reason, sensors.snapshot(), {
+                    ...sensors.state(), events: handled ? [...events, handled.line] : events, runs: runs.runs, runsSkipped: runs.skipped,
+                });
+                return { ...r, commit: () => { r.commit(); this.events.splice(0, events.length); runs.commit(); handled?.heard(); } };
             },
             invalidate: () => this.writer.invalidate(),
         };
@@ -331,10 +338,12 @@ export class WritingSession implements vscode.Disposable {
         }
         this.mind = mind;
 
-        mind.on("response", (r: MindResponse, turn: "chat" | "perception") => {
+        mind.on("response", (r: MindResponse, turn: "chat" | "perception", view?: TurnView) => {
             // (the edits it offered this turn go with its words)
             const offers = proposals.takeOffers();
-            this.show({ type: "mind", expression: r.expression, say: r.say, notes: r.notes, action: r.action, ...(offers.length ? { offers } : {}) });
+            // It read what the writer had just written, at their pause, and let them be.
+            const looked = view?.reason === "pause" && !view.unchanged && !r.say && !r.action && !offers.length;
+            this.show({ type: "mind", expression: r.expression, say: r.say, notes: r.notes, action: r.action, ...(offers.length ? { offers } : {}), ...(looked ? { looked } : {}) });
             this.show({ type: "status", state: "idle" });
             this.hooks.onEvent?.({ kind: "response", response: r, turn });
         });
@@ -586,6 +595,8 @@ export class WritingSession implements vscode.Disposable {
             else if (msg.decision === "show") { void this.proposals?.show(msg.id); }
         } else if (msg.type === "panel") {
             void updateSetting("panel", true).catch((err: Error) => this.hooks.log(`moving to the panel: ${err.message}`));
+        } else if (msg.type === "carried") {
+            if (this.handling.carried(msg.shaken === true, validWhereabouts(msg.to), Date.now())) { this.sensors?.wake("picked_up"); }
         }
     }
 
@@ -655,8 +666,10 @@ export class WritingSession implements vscode.Disposable {
     }
 
     private assemblePrompt(home: string, persona: Persona, attention: Attention, mascot: Mascot, provider: Provider, webSearch: boolean): string {
-        const template = fs.readFileSync(path.join(this.locate("mind"), "system-prompt.md"), "utf8");
+        const mindDir = this.locate("mind");
+        const template = fs.readFileSync(path.join(mindDir, "system-prompt.md"), "utf8");
         return assemblePrompt(template, {
+            firstMeeting: this.runtime.firstMeeting ? fs.readFileSync(path.join(mindDir, "first-meeting.md"), "utf8") : "",
             persona: persona.body, memoryDir: home, platform: platformName(), editor: vscode.env.appName, cadence: attention.cadence,
             body: mascot.body, mascotGuide: path.join(this.extensionRoot, "docs", "mascots.md"),
             web: webSearch ? "search and fetch the web" : "fetch web pages (there's no search tool, but a search engine's results page is a web page too)",
@@ -751,6 +764,8 @@ export interface SessionRuntime {
     /** VS Code's panel, for Euterpe in it (euterpe.panel). */
     panel: PanelHost;
     mind: MindRuntime;
+    /** Euterpe meets the writer for the first time (prompt.ts, firstMeeting): its instructions say so. */
+    firstMeeting: boolean;
 }
 
 /**

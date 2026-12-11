@@ -269,6 +269,21 @@ async function overlayAct(action, ...args) {
     return pageAct(w.frame.contentWindow, "the overlay", { pick: pickMenu, shown: menuShown }, action, ...args);
 }
 
+/**
+ * The pointer, in the page of frame window `fw`, starting on its element at `from`: events at
+ * points of the page as it was then. A window of Euterpe's own moves with a drag, its page with it:
+ * the points are where the desktop's pointer would be, so the window follows it, not runs off.
+ */
+function pointer(fw, from) {
+    const t = fw.document.elementFromPoint(from.x, from.y) || fw.document.body;
+    const at = () => fw.frameElement?.getBoundingClientRect() || { left: 0, top: 0 };
+    const o = at();
+    return (type, x, y) => {
+        const n = at(), cx = x - (n.left - o.left), cy = y - (n.top - o.top);
+        t.dispatchEvent(new fw.PointerEvent(type, { bubbles: true, clientX: cx, clientY: cy, screenX: x, screenY: y, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1 }));
+    };
+}
+
 async function pageAct(fw, where, menus, action, ...args) {
     await until(() => fw.__euterpe, 15000, `the page in ${where}`);
     const E = fw.__euterpe;
@@ -306,9 +321,7 @@ async function pageAct(fw, where, menus, action, ...args) {
         case "pick": { const ok = menus.pick(args[0] ?? null); if (!ok) { throw new Error(`no menu item ${args[0]}`); } return true; }
         case "drag": {
             // carry Clawd by (dx, dy), in steps, and put him down ("hold": not yet, see "drop")
-            const from = body(), [dx, dy, hold] = args;
-            const t = fw.document.elementFromPoint(from.x, from.y) || fw.document.body;
-            const pe = (type, x, y) => t.dispatchEvent(new fw.PointerEvent(type, { bubbles: true, clientX: x, clientY: y, screenX: x, screenY: y, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1 }));
+            const from = body(), [dx, dy, hold] = args, pe = pointer(fw, from);
             pe("pointerdown", from.x, from.y);
             for (let i = 1; i <= 12; i++) { pe("pointermove", from.x + (dx * i) / 12, from.y + (dy * i) / 12); await sleep(30); }
             fw.__benchDrop = () => pe("pointerup", from.x + dx, from.y + dy);
@@ -316,6 +329,18 @@ async function pageAct(fw, where, menus, action, ...args) {
             return true;
         }
         case "drop": fw.__benchDrop?.(); fw.__benchDrop = null; return true;
+        case "shake": {
+            // pick Clawd up, shake him from side to side (`times`), and put him down about where he was
+            const from = body(), times = args[0] ?? 10, pe = pointer(fw, from);
+            pe("pointerdown", from.x, from.y);
+            pe("pointermove", from.x, from.y - 12);
+            await sleep(60);
+            for (let i = 0; i < times; i++) { pe("pointermove", from.x + (i % 2 ? -36 : 36), from.y - 12); await sleep(50); }
+            pe("pointermove", from.x, from.y - 12);
+            await sleep(60);
+            pe("pointerup", from.x, from.y - 12);
+            return true;
+        }
         case "boop": {
             const at = body();
             const t = fw.document.elementFromPoint(at.x, at.y) || fw.document.body;

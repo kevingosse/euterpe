@@ -40,7 +40,7 @@ From the repo root:
 - `npm run sheet -- --sheet=expressions --out=sheet.png` renders model sheets offscreen to PNG, for reviewing the art. The sheets (see `overlay/renderer/sheet.js`) are:
   - `views`, `faces`, `expressions`, `actions`;
   - `expr:<name>`, `action:<name>`, `change:<from>:<to>`;
-  - `show:<enter|exit|talk|think|drag|shake|boop|wake>`.
+  - `show:<enter|exit|talk|think|drag|shake|boop|wake|look>`.
 
   `--mascot=mascots/boo.json` draws a pack instead of Clawd, and `--sheet=mascot` is a pack's full model sheet (what Preview Mascot shows).
 - `npm run screenshot` captures the demo offscreen to `overlay/preview.png`. `electron overlay/dev/readme-shots.js` redraws the README's pictures.

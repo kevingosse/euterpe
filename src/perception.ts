@@ -18,6 +18,7 @@ export type PerceptionReason =
     | "idle"
     | "edit_review"
     | "run"
+    | "picked_up"
     | "chat"
     | "session_end";
 
@@ -25,13 +26,14 @@ export type PerceptionReason =
 export const REASON_PRIORITY: Record<PerceptionReason, number> = {
     heartbeat: 0,
     pause: 1,
-    idle: 2,
-    edit_review: 3,
-    run: 4,
-    chat: 5,
-    doc_switch: 6,
-    session_start: 7,
-    session_end: 8,
+    picked_up: 2,
+    idle: 3,
+    edit_review: 4,
+    run: 5,
+    chat: 6,
+    doc_switch: 7,
+    session_start: 8,
+    session_end: 9,
 };
 
 export interface Position {

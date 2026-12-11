@@ -229,6 +229,12 @@ window.Clawd = window.Clawd || {};
         } },
         _shuffle: { dur: 0.9, pose: (lt, p) => ({ walk: seg(lt, 0, 0.9) * 2, dx: p.dx + Math.round(Math.sin(lt * TAU * 1.1)) }) },
         _hop: { dur: 0.8, pose: (lt, p) => { const j = jump(lt, 0.15, 0.4, 2.5); return { dy: p.dy + j.dy, sq: p.sq + j.sq }; } },
+        // not a fidget: the director's small nod at what the writer just wrote (Director.looked),
+        // half the size of a nod, and once
+        _nod: { dur: 0.5, pose: (lt, p) => {
+            const dip = Math.sin(Math.PI * seg(lt, 0.05, 0.45));
+            return { dy: p.dy + 1.2 * dip, sq: p.sq + 0.03 * dip, lookY: lerp(p.lookY || 0, 0.6, dip), squint: dip > 0.7 ? 0.6 : p.squint };
+        } },
     };
     const ACTION_NAMES = Object.keys(ACTIONS).filter((n) => !n.startsWith("_"));
 

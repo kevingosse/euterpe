@@ -349,7 +349,7 @@ function extractAll() {
     }
     strings.push(...scanHtml("overlay/renderer/index.html", fs.readFileSync(path.join(REPO, "overlay/renderer/index.html"), "utf8")));
     strings.push(...scanManifest());
-    for (const [rel, kind] of [["README.md", "doc"],["docs/mascots.md", "doc"], ["mind/system-prompt.md", "mind"]]) { strings.push(...scanMarkdown(rel, kind)); }
+    for (const [rel, kind] of [["README.md", "doc"],["docs/mascots.md", "doc"], ["mind/system-prompt.md", "mind"], ["mind/first-meeting.md", "mind"]]) { strings.push(...scanMarkdown(rel, kind)); }
     for (const f of fs.readdirSync(path.join(REPO, "mind", "personas"))) { if (f.endsWith(".md")) { strings.push(...scanMarkdown(`mind/personas/${f}`, "persona")); } }
     strings.push(...scanMascots());
     // engine strings are only text when they explain a broken pack

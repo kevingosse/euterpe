@@ -267,6 +267,32 @@ test("a perception turn: sent lazily, answered, committed", async () => {
     h.mind.dispose(true);
 });
 
+test("a response says what its turn showed: why the mind looked, and whether anything was new", async () => {
+    const h = harness();
+    h.mind.start();
+    const views: unknown[] = [];
+    h.mind.on("response", (_r, _kind, view) => views.push(view));
+    void h.mind.requestPerception("session_start");
+    await tick();
+    h.procs[0].reply('{"expression":"happy","say":"Hi!","notes":0}');
+    await tick();
+    h.edit(["Hello.", "", "Second paragraph, longer."]);
+    void h.mind.requestPerception("pause");
+    await tick();
+    h.procs[0].reply('{"expression":"neutral","say":null,"notes":0}');
+    await tick();
+    const chat = h.mind.sendChat("And now?");
+    await tick();
+    h.procs[0].reply('{"expression":"neutral","say":"Fine.","notes":0}');
+    await chat;
+    assert.deepEqual(views, [
+        { reason: "session_start", unchanged: false },
+        { reason: "pause", unchanged: false },
+        { reason: "chat", unchanged: true },
+    ]);
+    h.mind.dispose(true);
+});
+
 test("waiting perceptions coalesce; the more significant reason wins", async () => {
     const h = harness();
     h.mind.start();

@@ -31,6 +31,7 @@
         dragStart: none,
         dragEnd: none,
         onDragMove: none,
+        onDropped: none,
         resizeStart: none,
         resizeEnd: none,
         defaultSize: none,
