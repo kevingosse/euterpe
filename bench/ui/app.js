@@ -3,10 +3,10 @@
 // a screen to review; Next goes on.
 import { net, connect } from "./net.js";
 import { el, esc, debounce } from "./util.js";
-import { mountWorkbench, W, resetWorkbench, setLight, showEuterpeTooltip, hideTooltip, render as renderWorkbench, setAuxWidth } from "./workbench.js";
+import { mountWorkbench, W, resetWorkbench, setLight, hideTooltip, render as renderWorkbench, setAuxWidth } from "./workbench.js";
 import { resetWidgets } from "./widgets.js";
 import { resetWebviews, webviewFrame, viewFrame, pickWebviewMenu, webviewMenuShown } from "./webviews.js";
-import { resetElectron, overlayWindow, pickMenu, menuShown } from "./electron.js";
+import { resetElectron, overlayWindow, pickMenu, menuShown, moveCursor } from "./electron.js";
 import { resetBrowser } from "./browser.js";
 import { mountMind, resetMind, mindInfo } from "./mind.js";
 import { loadStrings, capture, covered, coverageStats, renderCoverage, C } from "./coverage.js";
@@ -140,7 +140,6 @@ net.on("checkpoint", (m) => {
     A.seen = new Set();
     A.screensThisRun.push(m.key);
     hideTooltip();
-    if (m.focus === "status-tooltip") { showEuterpeTooltip(); }
     holdBubble(true);
     setTimeout(snapshot, 60);
     setTimeout(snapshot, 900);
@@ -153,12 +152,15 @@ net.on("checkpoint", (m) => {
 
 /**
  * While a screen is under review, Euterpe's bubble stays up (as if the pointer rested on it, which
- * holds it on the real overlay too); it goes on its way when the review does.
+ * holds it on the real overlay too), in VS Code's panel and in its window; it goes on its way when
+ * the review does.
  */
 function holdBubble(on) {
-    const w = overlayWindow();
-    const fw = w?.frame.contentWindow;
-    const bubble = fw?.document?.getElementById("bubble");
+    for (const fw of [viewFrame("euterpe.panel")?.contentWindow, overlayWindow()?.frame.contentWindow]) { holdBubbleIn(fw, on); }
+}
+function holdBubbleIn(fw, on) {
+    let bubble = null;
+    try { bubble = fw?.document?.getElementById("bubble"); } catch { /* gone */ }
     if (!bubble) { return; }
     if (on && !fw.__benchHold) {
         fw.__benchHold = (e) => { if (e.target === bubble) { e.stopImmediatePropagation(); } };
@@ -233,7 +235,6 @@ async function until(test, ms = 15000, what = "it") {
 
 async function workbenchAct(action, arg) {
     switch (action) {
-        case "hover-status": return showEuterpeTooltip();
         case "unhover": hideTooltip(); return true;
         case "palette": openPalette({ interactive: false, filter: arg ?? "Euterpe" }); return true;
         case "close-palette": closePalette(); return true;
@@ -256,11 +257,24 @@ async function workbenchAct(action, arg) {
     }
 }
 
-// Euterpe's page in VS Code's panel (a webview view): the same hands as in her window, but VS Code's
+// Euterpe's page in VS Code's panel (a webview view): the same hands as in its window, but VS Code's
 // context menu, and Clawd carried within the page.
 async function panelAct(action, ...args) {
     const frame = await until(() => viewFrame("euterpe.panel"), 20000, "Euterpe's panel");
     if (action === "ready") { await until(() => frame.contentWindow?.__euterpe, 15000, "Euterpe's page in the panel"); return true; }
+    if (action === "home") {
+        // what the panel shows at its top: the home card (between sessions), the strip (during one)
+        await until(() => frame.contentWindow?.__euterpe, 15000, "Euterpe's page in the panel");
+        const d = frame.contentWindow.document, shown = (id) => { const e = d.getElementById(id); return !!e && !e.classList.contains("hidden"); };
+        return {
+            mode: ["asleep", "here", "away"].find((m) => d.body.classList.contains(`mode-${m}`)) || null,
+            home: shown("home"), problem: shown("home-problem") ? d.getElementById("home-problem-text").textContent : null,
+            fix: shown("home-problem") && shown("home-fix") ? d.getElementById("home-fix").textContent : null,
+            wake: d.getElementById("home-wake")?.textContent ?? null, waking: !!d.getElementById("home-wake")?.disabled,
+            bar: shown("bar") ? d.getElementById("bar-move-label")?.textContent ?? "" : null,
+            over: d.body.classList.contains("drop-here"),
+        };
+    }
     return pageAct(frame.contentWindow, "the panel", { pick: pickWebviewMenu, shown: webviewMenuShown }, action, ...args);
 }
 
@@ -277,9 +291,11 @@ async function overlayAct(action, ...args) {
 function pointer(fw, from) {
     const t = fw.document.elementFromPoint(from.x, from.y) || fw.document.body;
     const at = () => fw.frameElement?.getBoundingClientRect() || { left: 0, top: 0 };
-    const o = at();
+    const o = at(), d = $("desktop").getBoundingClientRect();
     return (type, x, y) => {
         const n = at(), cx = x - (n.left - o.left), cy = y - (n.top - o.top);
+        // (Electron's screen sees the pointer too: a window carrying Euterpe out of the panel follows it)
+        moveCursor({ x: Math.round(o.left - d.left + x), y: Math.round(o.top - d.top + y) });
         t.dispatchEvent(new fw.PointerEvent(type, { bubbles: true, clientX: cx, clientY: cy, screenX: x, screenY: y, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1 }));
     };
 }
@@ -294,6 +310,13 @@ async function pageAct(fw, where, menus, action, ...args) {
     };
     const fire = (target, type, at, extra = {}) => target.dispatchEvent(new fw.MouseEvent(type, { bubbles: true, cancelable: true, clientX: at.x, clientY: at.y, button: extra.button ?? 0, buttons: extra.buttons ?? 0 }));
     switch (action) {
+        case "click": {
+            // a button of the page's own (the panel's Wake Euterpe, Call Euterpe back…)
+            const e = fw.document.querySelector(args[0]);
+            if (!e || e.closest(".hidden")) { throw new Error(`nothing shown matches ${args[0]} in ${where}`); }
+            e.click();
+            return true;
+        }
         case "openChat": E.openChat(true); return true;
         case "closeChat": E.closeChat(); return true;
         case "type": E.type(args[0]); return true;
@@ -320,15 +343,26 @@ async function pageAct(fw, where, menus, action, ...args) {
         }
         case "pick": { const ok = menus.pick(args[0] ?? null); if (!ok) { throw new Error(`no menu item ${args[0]}`); } return true; }
         case "drag": {
-            // carry Clawd by (dx, dy), in steps, and put him down ("hold": not yet, see "drop")
+            // carry Clawd by (dx, dy), in steps, and put him down ("hold": not yet, see "carry-on" and "drop")
             const from = body(), [dx, dy, hold] = args, pe = pointer(fw, from);
             pe("pointerdown", from.x, from.y);
             for (let i = 1; i <= 12; i++) { pe("pointermove", from.x + (dx * i) / 12, from.y + (dy * i) / 12); await sleep(30); }
+            fw.__benchHeld = { pe, x: from.x + dx, y: from.y + dy };
             fw.__benchDrop = () => pe("pointerup", from.x + dx, from.y + dy);
-            if (hold !== "hold") { fw.__benchDrop(); }
+            if (hold !== "hold") { fw.__benchDrop(); fw.__benchDrop = fw.__benchHeld = null; }
             return true;
         }
-        case "drop": fw.__benchDrop?.(); fw.__benchDrop = null; return true;
+        case "carry-on": {
+            // Clawd, held (a drag that holds), carried on by (dx, dy): out of the panel, the page still has the pointer
+            const h = fw.__benchHeld, [dx, dy, hold] = args;
+            if (!h) { throw new Error(`nothing held in ${where}`); }
+            for (let i = 1; i <= 12; i++) { h.pe("pointermove", h.x + (dx * i) / 12, h.y + (dy * i) / 12); await sleep(30); }
+            h.x += dx; h.y += dy;
+            fw.__benchDrop = () => h.pe("pointerup", h.x, h.y);
+            if (hold !== "hold") { fw.__benchDrop(); fw.__benchDrop = fw.__benchHeld = null; }
+            return true;
+        }
+        case "drop": fw.__benchDrop?.(); fw.__benchDrop = fw.__benchHeld = null; return true;
         case "shake": {
             // pick Clawd up, shake him from side to side (`times`), and put him down about where he was
             const from = body(), times = args[0] ?? 10, pe = pointer(fw, from);

@@ -63,15 +63,28 @@ const api = (chat: unknown) => copilotApi({ vs, model: async (id) => ((chat as {
 
 // ---------- the models ----------
 
+test("Copilot's helpers, lent under the name of the model they run on, aren't listed: the model under its own id is", () => {
+    const listed = copilotModelsOf([
+        { id: "copilot-utility-small", name: "GPT-4o mini", family: "copilot-utility-small", version: "gpt-4o-mini-2024-07-18", maxInputTokens: 12_078 },
+        { id: "copilot-dictation-cleanup-luna", name: "GPT-5.6 Luna", family: "copilot-dictation-cleanup-luna", version: "gpt-5.6-luna", maxInputTokens: 921_793 },
+        { id: "gpt-5.6-luna", name: "GPT-5.6 Luna", family: "gpt-5.6-luna", version: "gpt-5.6-luna", maxInputTokens: 921_793 },
+        { id: "gpt-4o-mini", name: "GPT-4o mini", family: "gpt-4o-mini", version: "gpt-4o-mini-2024-07-18", maxInputTokens: 12_078 },
+        { id: "gpt-5.3-codex", name: "GPT-5.3-Codex", family: "gpt-5.3-codex", version: "gpt-5.3-codex", maxInputTokens: 271_790 },
+        { id: "copilot-utility", name: "GPT-5.3-Codex", family: "copilot-utility", version: "gpt-5.3-codex", maxInputTokens: 271_790 },
+        { id: "mystery", name: "Mystery", family: "mystery", version: "1", maxInputTokens: 1_000 },
+    ]);
+    assert.deepEqual(listed.map((m) => m.id), ["gpt-4o-mini", "gpt-5.3-codex", "gpt-5.6-luna", "mystery"]);
+});
+
 test("Copilot's models, once each and by name; Euterpe's pick is Auto, else the newest Terra, else the newest Sol, else the first", () => {
     const listed = copilotModelsOf([
-        { id: "gpt-6.1-sol", name: "GPT-6.1 Sol", family: "gpt-6.1-sol", maxInputTokens: 200_000 },
-        { id: "gpt-6-terra", name: "GPT-6 Terra", family: "gpt-6-terra", maxInputTokens: 200_000 },
-        { id: "gpt-6.1-terra", name: "GPT-6.1 Terra", family: "gpt-6.1-terra", maxInputTokens: 200_000 },
-        { id: "claude-sonnet-4.5", name: "Claude Sonnet 4.5", family: "claude-sonnet-4.5", maxInputTokens: 128_000 },
-        { id: "claude-sonnet-10", name: "Claude Sonnet 10", family: "claude-sonnet-10", maxInputTokens: 128_000 },
-        { id: "claude-sonnet-4.5", name: "Claude Sonnet 4.5 (again)", family: "claude-sonnet-4.5", maxInputTokens: 128_000 },
-        { id: "auto", name: "Auto", family: "auto", maxInputTokens: NaN },
+        { id: "gpt-6.1-sol", name: "GPT-6.1 Sol", family: "gpt-6.1-sol", version: "gpt-6.1-sol", maxInputTokens: 200_000 },
+        { id: "gpt-6-terra", name: "GPT-6 Terra", family: "gpt-6-terra", version: "gpt-6-terra", maxInputTokens: 200_000 },
+        { id: "gpt-6.1-terra", name: "GPT-6.1 Terra", family: "gpt-6.1-terra", version: "gpt-6.1-terra", maxInputTokens: 200_000 },
+        { id: "claude-sonnet-4.5", name: "Claude Sonnet 4.5", family: "claude-sonnet-4.5", version: "claude-sonnet-4.5", maxInputTokens: 128_000 },
+        { id: "claude-sonnet-10", name: "Claude Sonnet 10", family: "claude-sonnet-10", version: "claude-sonnet-10", maxInputTokens: 128_000 },
+        { id: "claude-sonnet-4.5", name: "Claude Sonnet 4.5 (again)", family: "claude-sonnet-4.5", version: "claude-sonnet-4.5", maxInputTokens: 128_000 },
+        { id: "auto", name: "Auto", family: "auto", version: "auto", maxInputTokens: NaN },
     ]);
     assert.deepEqual(listed.map((m) => m.name), ["Auto", "Claude Sonnet 4.5", "Claude Sonnet 10", "GPT-6 Terra", "GPT-6.1 Sol", "GPT-6.1 Terra"]);
     assert.equal(listed[0].maxInputTokens, 0, "a window VS Code doesn't give is none");
@@ -197,6 +210,9 @@ test("Copilot's failures, in words for the writer", async () => {
     const long = await fail(new LmError("Request failed", "Unknown", { cause: new Error("prompt token count of 140000 exceeds the limit of 128000") }));
     assert.ok(long?.overflow, "the cause tells");
     assert.match((await fail(new Error("socket hang up")))!.why, /couldn't answer: socket hang up/);
+    const core = await fail(new Error("Model copilot-utility is only available to VS Code core."));
+    assert.equal(core?.failure, "model", "one of Copilot's helpers: every turn would fail the same way");
+    assert.match(core!.why, /Pick another with Euterpe: Choose Model/);
     assert.equal(describeCopilotFailure(new Error("not Copilot's"), "m"), undefined);
 });
 

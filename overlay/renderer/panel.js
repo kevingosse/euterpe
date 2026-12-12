@@ -32,6 +32,12 @@
         dragEnd: none,
         onDragMove: none,
         onDropped: none,
+        // (a window's own: carried out of the panel, see src/panel.ts)
+        takeOver: none,
+        standby: none,
+        panelRect: none,
+        onOverPanel: none,
+        onShown: none,
         resizeStart: none,
         resizeEnd: none,
         defaultSize: none,

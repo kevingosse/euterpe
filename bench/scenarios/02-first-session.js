@@ -1,7 +1,7 @@
 // Chapter 2: the very first session: on Claude, before any document, and without Claude Code.
 "use strict";
 
-const { HELLO } = require("./lib");
+const { HELLO, wake } = require("./lib");
 
 const CONSENT = /wants to access the language models/;
 
@@ -13,21 +13,21 @@ module.exports = {
         {
             id: "first-session",
             title: "The very first session",
-            summary: "The first click on Euterpe, and Euterpe arriving.",
+            summary: "The first Wake Euterpe, and Euterpe waking.",
             world: {},
             async run(t) {
                 const first = t.mind.turn({ kind: "session_start" });
-                t.run("euterpe.startSession");
+                await wake(t);
                 const turn = await first;
                 if (!/## Your first session together/.test(t.mind.instructions || "")) { throw new t.ScenarioError("a first session's instructions should have the first meeting (mind/first-meeting.md)"); }
-                await t.overlay.ready();
                 await t.wait(1500);
-                await t.screen("arriving", "Euterpe arrives", "The overlay's window comes up in the corner of the screen and Euterpe walks in. Its first turn reads its memory and the draft, so it reads for a while before it speaks.");
+                await t.screen("arriving", "Euterpe wakes", "It stretches awake in its panel. Its first turn reads its memory and the draft, so it reads for a while before it speaks.");
                 const answered = t.session.response();
                 turn.reply({ ...HELLO, say: "Hey you. A benchmark post that admits the benchmark lied? I'm hooked. I'll read along quietly; small catches go in my notes, and a click on me opens our chat." });
                 await answered;
-                await t.overlay.bubble();
-                await t.screen("hello", "Hello", "Euterpe's first words, in its bubble (written by the mind: the bench's stand-in here). The first time it meets a writer, its instructions ask it to break the ice: say what it does in a few words, react once to what they write, then let them write (mind/first-meeting.md). The status bar item shows it's with you.", { focus: "status-tooltip" });
+                if (t.read("~/.euterpe/.met") !== null) { throw new t.ScenarioError("the hello alone shouldn't count as having met the writer"); }
+                await t.panel.bubble();
+                await t.screen("hello", "Hello", "Euterpe's first words, in its bubble (written by the mind: the bench's stand-in here). The first time it meets a writer, its instructions ask it to break the ice: say what it does in a few words and ask what they're writing, take the lead when they talk to it, react once to what they write, then let them write (mind/first-meeting.md).");
             },
         },
         {
@@ -37,14 +37,13 @@ module.exports = {
             world: { open: [] },
             async run(t) {
                 const first = t.mind.turn({ kind: "session_start" });
-                t.run("euterpe.startSession");
+                await wake(t);
                 const turn = await first;
                 if (!/document: none/.test(turn.text || "")) { throw new t.ScenarioError("the first perception should say there's no document"); }
-                await t.overlay.ready();
                 const answered = t.session.response();
                 turn.reply({ expression: "happy", action: "wave", say: "Hey you. Nothing open yet? Open a draft whenever you're ready, I'll read along. Or just talk to me.", notes: 0 });
                 await answered;
-                await t.overlay.bubble();
+                await t.panel.bubble();
                 await t.screen("hello", "Hello, with nothing to read", "No document open: Euterpe comes all the same. Its first look says there's none, and it can talk meanwhile.");
                 const look = t.mind.turn({ kind: "doc_switch" });
                 await t.open("ws/draft.md");
@@ -62,10 +61,10 @@ module.exports = {
             summary: "A fresh install, without Claude Code (Euterpe's default mind): the first click opens Euterpe's settings at the choice of mind, and the first session runs on GitHub Copilot.",
             world: { claude: null },
             async run(t) {
-                t.run("euterpe.startSession");
+                await wake(t);
                 await t.webview.do("wait", '[data-run="installClaude"]');
                 await t.wait(800);
-                await t.screen("choose", "The minds", "Claude is only one of Euterpe's minds: with Claude Code missing, the status bar's click opens Euterpe's settings at the choice of mind. Claude says what's missing, with the way to install it; the other minds are one click away.");
+                await t.screen("choose", "The minds", "Claude is only one of Euterpe's minds: with Claude Code missing, Wake Euterpe opens Euterpe's settings at the choice of mind. Claude says what's missing, with the way to install it; the other minds are one click away.");
                 await t.webview.do("click", '[data-set="provider"][data-value="copilot"]');
                 await t.wait(1000);
                 await t.webview.do("top");
@@ -77,11 +76,10 @@ module.exports = {
                 const turn = await first;
                 // (started from the settings window, in front of the draft: the draft is the one read)
                 if (!/file: draft\.md[\s\S]*<document>/.test(turn.text || "")) { throw new t.ScenarioError("the session should start on the draft the writer was on"); }
-                await t.overlay.ready();
                 const answered = t.session.response();
                 turn.reply({ ...HELLO, say: "Hey you. Inky here, thinking on your GitHub Copilot plan. A benchmark post that admits the benchmark lied? I'm hooked." });
                 await answered;
-                await t.overlay.bubble();
+                await t.panel.bubble();
                 await t.screen("hello", "Hello, on Copilot", "The session, on the mind the writer just chose, on the draft they were on before Euterpe's settings came up.");
             },
         },

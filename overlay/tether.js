@@ -83,16 +83,24 @@ function cornerAnchor(scale) {
 
 // The chat and the bubble stay in VS Code's window too. The window holding them is as it would be
 // with Clawd at its bottom-right corner (its "natural" bounds, which the functions above move),
-// unless that sticks out of VS Code's: then it's moved sideways into it, and put below Clawd when
-// there's no room above him. The page draws Clawd where he is in it.
+// unless that sticks out of VS Code's: then it's moved sideways into it, and the chat goes below
+// Clawd when there's no room above him. The page draws Clawd where he is in it.
+//
+// The window has room for the chat below Clawd as well as above him (as far as VS Code's window
+// goes), so the chat changing sides only redraws the page. The window never moves at the same time
+// as the page moves Clawd in it: the system shows the window where it goes at once, and the page,
+// told later, would draw Clawd off for a frame (a jump while he was dragged across the point of
+// flipping). For the same reason the page measures where he is from the window's edge that moves
+// with him: its top when its bottom is held by VS Code's, else its bottom.
 const FLIP_SLACK = 24;   // DIPs the chat stays on its side past the point of flipping, not to flip back and forth
 
 /**
  * The window for natural bounds `n` (Clawd's body in `host`) in `host`: { bounds, stage: { right,
- * bottom } (from the window's bottom-right corner to the stage's, positive inward), side: "above" or
- * "below" (the chat, from Clawd), held: the sides of the chat VS Code's window holds there, which
- * don't resize ("l", "r", "t", "b") }. `side` is the chat's side so far: kept if `keep` (while the
- * writer resizes the chat), else left only when the other side has room it hasn't.
+ * bottom } or { right, top } (from the window's right and bottom or top edges to the stage's,
+ * positive inward), side: "above" or "below" (the chat, from Clawd), held: the sides of the chat
+ * VS Code's window holds there, which don't resize ("l", "r", "t", "b") }. `side` is the chat's
+ * side so far: kept if `keep` (while the writer resizes the chat), else left only when the other
+ * side has room it hasn't.
  */
 function layoutIn(n, host, scale, side = "above", keep = false) {
     const cx = n.x + n.width, cy = n.y + n.height;
@@ -108,13 +116,14 @@ function layoutIn(n, host, scale, side = "above", keep = false) {
             ? (cy - n.height >= host.y + FLIP_SLACK || roomAbove > roomBelow + FLIP_SLACK ? "above" : "below")
             : (roomAbove < n.height && roomBelow > roomAbove ? "below" : "above");
     }
-    const top = side === "above" ? Math.max(host.y, cy - n.height) : Math.max(host.y, stageTop);
-    const end = side === "above" ? Math.min(bottom, cy) : Math.min(bottom, stageTop + n.height);
+    // room for the chat on both sides
+    const top = Math.max(host.y, cy - n.height), end = Math.min(bottom, stageTop + n.height);
     const held = (x > n.x ? "l" : "") + (x + width < cx ? "r" : "")
         + (side === "above" && cy - n.height < host.y ? "t" : "") + (side === "below" && stageTop + n.height > bottom ? "b" : "");
+    const fromTop = end === bottom && top > host.y;
     return {
         bounds: { x, y: top, width, height: Math.max(1, end - top) },
-        stage: { right: x + width - cx, bottom: end - cy },
+        stage: fromTop ? { right: x + width - cx, top: stageTop - top } : { right: x + width - cx, bottom: end - cy },
         side, held,
     };
 }

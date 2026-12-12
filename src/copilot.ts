@@ -43,14 +43,21 @@ export interface CopilotModel {
     maxInputTokens: number;
 }
 
-/** The models Copilot offers, once each, by name. */
-export function copilotModelsOf(chats: readonly Pick<vscode.LanguageModelChat, "id" | "name" | "family" | "maxInputTokens">[]): CopilotModel[] {
-    const byId = new Map<string, CopilotModel>();
-    for (const c of chats) {
-        if (!c?.id || byId.has(c.id)) { continue; }
-        byId.set(c.id, { id: c.id, name: c.name || c.id, family: c.family ?? "", maxInputTokens: Number.isFinite(c.maxInputTokens) ? c.maxInputTokens : 0 });
+/**
+ * The models Copilot offers, once each, by name. Copilot also lends its own helpers under the name of
+ * the model they run on (copilot-utility is GPT-5.3-Codex, for one): of a name, the model listed
+ * under its own id is kept (its version starts with its id).
+ */
+export function copilotModelsOf(chats: readonly Pick<vscode.LanguageModelChat, "id" | "name" | "family" | "version" | "maxInputTokens">[]): CopilotModel[] {
+    const own = (c: { id: string; version?: string } | undefined) => !!c?.id && (c.version ?? "").startsWith(c.id);
+    const byName = new Map<string, CopilotModel>(), ids = new Set<string>();
+    for (const c of [...chats.filter(own), ...chats.filter((c) => !own(c))]) {
+        const name = c?.id ? c.name || c.id : "";
+        if (!name || ids.has(c.id) || byName.has(name)) { continue; }
+        ids.add(c.id);
+        byName.set(name, { id: c.id, name, family: c.family ?? "", maxInputTokens: Number.isFinite(c.maxInputTokens) ? c.maxInputTokens : 0 });
     }
-    return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 }
 
 /** Copilot's Auto, to VS Code: Copilot chooses the model, and keeps it a while for the extension. */
@@ -282,7 +289,8 @@ export function describeCopilotFailure(err: unknown, id: string): ApiFailure | u
     if (/rate.?limit|usage limit|limit (reached|exceeded)/.test(lower)) {
         return { failure: "other", why: `GitHub Copilot is limiting Euterpe for now: ${said}` };
     }
-    if (/model/.test(lower) && /not (supported|found|available|enabled)|unsupported|disabled/.test(lower)) {
+    // ("only available to VS Code core": one of Copilot's own helpers)
+    if (/model/.test(lower) && /not (supported|found|available|enabled)|unsupported|disabled|only available to/.test(lower)) {
         return { failure: "model", why: `GitHub Copilot can't run Euterpe's mind on ${model}: ${said} Pick another with Euterpe: Choose Model.` };
     }
     return { failure: "other", why: `GitHub Copilot couldn't answer: ${said}` };

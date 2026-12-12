@@ -3,43 +3,76 @@
 
 const HELLO = { expression: "happy", action: "wave", say: "Hey you. A benchmark post that admits the benchmark lied? I'm already hooked. I'll read along.", notes: 0 };
 
-/**
- * Start a writing session as the writer would (the status bar's item), and get to Euterpe's
- * hello: its first turn answered with `hello`, the overlay up, the bubble written out.
- */
-async function startSession(t, { hello = HELLO, command = "euterpe.startSession", wait = true, panel = false } = {}) {
-    const first = t.mind.turn({ kind: "session_start" });
-    t.run(command);
-    const turn = await first;
-    // (in VS Code's panel with euterpe.panel: see 16-panel.js)
-    const body = panel ? t.panel : t.overlay;
-    await body.ready();
-    const answered = t.session.response();
-    turn.reply(hello);
-    await answered;
-    if (wait && hello && hello.say) { await body.bubble(); }
-    return turn;
+/** The writer wakes Euterpe in VS Code's panel (its home card's button), or runs `command` instead. */
+async function wake(t, command = null) {
+    if (command) { t.run(command); return; }
+    await t.panel.do("click", "#home-wake");
 }
 
 /**
- * The writer clicks Euterpe (`command`), but something in the settings stands in the way: Euterpe's
- * settings window opens instead of a session (extension.ts, showSettings). Waits until it has, and
- * shows `selector` (by default, the callout saying what's missing).
+ * Start a writing session as the writer would (Wake Euterpe, in the panel), and get to Euterpe's
+ * hello: its first turn answered with `hello`, the bubble written out in the panel.
  */
-async function settingsInstead(t, { command = "euterpe.startSession", selector = ".need" } = {}) {
+async function startSession(t, { hello = HELLO, command = null, wait = true } = {}) {
+    const first = t.mind.turn({ kind: "session_start" });
+    await wake(t, command);
+    const turn = await first;
+    await t.panel.ready();
+    const answered = t.session.response();
+    turn.reply(hello);
+    await answered;
+    if (wait && hello && hello.say) { await t.panel.bubble(); }
+    return turn;
+}
+
+/** What the panel shows at its top (t.panel.home()), once `test` holds for it. */
+async function panelShows(t, test, what, timeout = 25_000) {
+    const t0 = Date.now();
+    for (;;) {
+        const h = await t.panel.home();
+        if (test(h)) { return h; }
+        if (Date.now() - t0 > timeout) { throw new t.ScenarioError(`Timed out after ${Math.round(timeout / 1000)} s waiting for the panel to show ${what} (it shows ${JSON.stringify(h)})`); }
+        await t.wait(150);
+    }
+}
+
+/**
+ * The writer drags Euterpe out of the panel (past its edge: its window takes it there, `up` pixels
+ * higher), carries it on over the editor, and lets go there.
+ */
+async function carryOut(t, { up = 260 } = {}) {
+    await t.panel.do("drag", -180, -up, "hold");
+    await t.overlay.ready();
+    await t.panel.do("carry-on", -300, 0);
+    await t.wait(1200);
+}
+
+/** Euterpe moves out of the panel into its own window (Move Out of the Panel), and that window has it. */
+async function moveOut(t) {
+    t.run("euterpe.moveOutOfPanel");
+    await t.overlay.ready();
+    await t.wait(600);
+}
+
+/**
+ * The writer wakes Euterpe (or runs `command`), but something in the settings stands in the way:
+ * Euterpe's settings window opens instead of a session (extension.ts, showSettings). Waits until it
+ * has, and shows `selector` (by default, the callout saying what's missing).
+ */
+async function settingsInstead(t, { command = null, selector = ".need" } = {}) {
     const opened = () => (t.output().match(/Euterpe's settings, at /g) || []).length;
     const before = opened();
-    t.run(command);
+    await wake(t, command);
     await t.until(() => opened() > before, { what: "Euterpe's settings to open instead of a session" });
     await t.webview.do("wait", selector);
     await t.wait(700);
 }
 
-/** The writer says something to Euterpe in the overlay's chat, and the mind answers `reply`. */
-async function chat(t, text, reply, { open = true } = {}) {
+/** The writer says something to Euterpe in its chat (in the panel, or `where`: t.overlay, its window), and the mind answers `reply`. */
+async function chat(t, text, reply, { open = true, where = t.panel } = {}) {
     const turn = t.mind.turn({ kind: "chat" });
-    if (open) { await t.overlay.do("openChat"); }
-    await t.overlay.do("type", text);
+    if (open) { await where.do("openChat"); }
+    await where.do("type", text);
     const tt = await turn;
     if (reply !== undefined) {
         // a turn made to fail (an error, a crash, a failed result) gets no answer
@@ -100,4 +133,4 @@ You say little, and you say it in images. When a sentence lands, you tell them w
 When one doesn't, you point at the word that's almost right, and you let them find the right one.
 `;
 
-module.exports = { HELLO, startSession, settingsInstead, chat, SPROUT, NIGHT_OWL, BROKEN, POET, packFrom };
+module.exports = { HELLO, wake, startSession, moveOut, carryOut, panelShows, settingsInstead, chat, SPROUT, NIGHT_OWL, BROKEN, POET, packFrom };

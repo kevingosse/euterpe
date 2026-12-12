@@ -2,7 +2,7 @@
 "use strict";
 
 const fs = require("fs");
-const { HELLO, startSession, settingsInstead, chat } = require("./lib");
+const { HELLO, wake, startSession, panelShows, settingsInstead, chat } = require("./lib");
 
 const ACCOUNT = { clientId: "app_euterpe_7Hk2Lm9Q", subject: "user-8Qm2fK", email: "writer@example.com" };
 const SCOPES = ["openid", "profile", "email", "offline_access", "resource.invoke", "chatgpt.tokens.use.direct"];
@@ -38,21 +38,21 @@ module.exports = {
                 await settingsInstead(t, { selector: '[data-run="signIn"]' });
                 await t.screen("sign-in-first", "Continue with ChatGPT first", "Not signed in yet: Euterpe's settings open at the choice of mind, where the sign-in is.");
                 await t.webview.do("click", '[data-run="signIn"]');
-                const { answer } = await signInPage(t);
+                const { page, answer } = await signInPage(t);
                 await t.progress({ title: /continue with ChatGPT/ });
                 await t.screen("waiting", "Waiting for the sign-in", "The browser opens OpenAI's sign-in page (the bench's stand-in: pick how it goes), and VS Code waits, with a way to cancel.");
                 answer();
                 await t.wait(1500);
                 await t.screen("signed-in", "Signed in", "The page Euterpe's own sign-in server shows once the browser comes back.");
+                page.close();
                 const first = t.mind.turn({ kind: "session_start" });
-                t.run("euterpe.startSession");
+                await wake(t);
                 const turn = await first;
-                await t.overlay.ready();
                 const answered = t.session.response();
                 turn.reply(BLUE_HELLO);
                 await answered;
-                await t.overlay.bubble();
-                await t.screen("session", "A session on the plan", "In Codex's periwinkle rather than Claude's clay, and in Inky rather than Clawd (who stays with Claude).", { focus: "status-tooltip" });
+                await t.panel.bubble();
+                await t.screen("session", "A session on the plan", "In Codex's periwinkle rather than Claude's clay, and in Inky rather than Clawd (who stays with Claude).");
             },
         },
         {
@@ -124,7 +124,7 @@ module.exports = {
                 await t.screen("expired", "It expired", "Renewing the sign-in as the session starts, OpenAI refuses: Euterpe's settings open where the sign-in is.");
                 t.world.spec.chatgpt = { refresh: "down" };
                 await t.secret(LOGIN, soon());
-                t.run("euterpe.startSession");
+                await wake(t);
                 const down = await t.notification({ text: /couldn't renew/ });
                 await t.screen("down", "OpenAI's sign-in is down", "A renewal that fails for now (not for good): with no model chosen, the session can't start.");
                 down.close();
@@ -136,7 +136,7 @@ module.exports = {
                 fs.mkdirSync(lock, { recursive: true });
                 const later = new Date(Date.now() + 3600_000);
                 fs.utimesSync(lock, later, later);
-                t.run("euterpe.startSession");
+                await wake(t);
                 await t.wait(1500);
                 t.warp(40_000);
                 await t.notification({ text: /Another VS Code window is renewing/, timeout: 20_000 });
@@ -216,7 +216,7 @@ module.exports = {
             world: plan(),
             async run(t) {
                 await startSession(t, { hello: BLUE_HELLO });
-                await t.screen("session", "On the plan", "The status bar, the overlay in periwinkle, Inky.", { focus: "status-tooltip" });
+                await t.screen("session", "On the plan", "Inky, in periwinkle.");
                 t.world.spec.network = { ...(t.world.spec.network || {}), hold: ["/models"] };
                 t.run("euterpe.chooseModel");
                 await t.wait(800);
@@ -236,7 +236,7 @@ module.exports = {
                 await settingsInstead(t);
                 await t.screen("none", "No models", "Euterpe's settings open at the model, which says so.");
                 t.world.spec.chatgpt = { models: { status: 500, body: { detail: "Internal server error" } } };
-                t.run("euterpe.startSession");
+                await wake(t);
                 await t.notification({ text: /didn't list your plan's models/ });
                 await t.screen("unlisted", "The models can't be listed", "Without a model chosen, Euterpe can't pick one. Nothing's badly set (OpenAI didn't answer): an error, not the settings.");
             },
@@ -248,7 +248,7 @@ module.exports = {
             world: plan(),
             async run(t) {
                 await startSession(t, { hello: BLUE_HELLO });
-                await t.overlay.do("openChat");
+                await t.panel.do("openChat");
                 await chat(t, "Read the last paragraph again?", { error: { status: 429, code: "subscription_sharing_usage_limit_exceeded", message: "You've reached your usage limit." } }, { open: false });
                 const n = await t.notification({ text: /usage limit/ });
                 await t.screen("limit", "A usage limit", "In the chat, and once a session in VS Code, with the way to ChatGPT's usage settings.");
@@ -269,10 +269,10 @@ module.exports = {
                 await t.type(" One more sentence.", { at: "end" });
                 const n = await t.notification({ text: /sign-in expired/, timeout: 30_000 });
                 await t.wait(800);
-                await t.screen("ended", "The sign-in expired", "A notice in VS Code (it slips into the notification center), the status bar item asking for a sign-in, and a line in the chat.", { focus: "status-tooltip" });
-                await t.overlay.do("openChat");
-                await t.overlay.do("type", "Are you there?");
-                await t.overlay.chat("answers once you continue");
+                await t.screen("ended", "The sign-in expired", "A notice in VS Code (it slips into the notification center), the panel asking for a sign-in, and a line in the chat.");
+                await t.panel.do("openChat");
+                await t.panel.do("type", "Are you there?");
+                await t.panel.chat("answers once you continue");
                 await t.screen("waiting", "Euterpe waits", "What the writer says meanwhile waits too, and VS Code asks again.");
                 t.world.spec.chatgpt = { refresh: "ok" };
                 n.click("Continue with ChatGPT");
@@ -281,8 +281,11 @@ module.exports = {
                 const answered = t.session.response();
                 p.answer();
                 await answered;
-                await t.wait(1500);
-                await t.screen("back", "Back", "Signed in again: the turns that waited go, and the status bar is back to normal.", { focus: "status-tooltip" });
+                await t.wait(1000);
+                p.page.close();
+                await panelShows(t, (h) => !h.problem, "the panel's word on the sign-in to go");
+                await t.wait(600);
+                await t.screen("back", "Back", "Signed in again: the turns that waited go, and so does the panel's word on the sign-in.");
             },
         },
         {
@@ -297,7 +300,7 @@ module.exports = {
                 await t.type(" One more sentence.", { at: "end" });
                 await t.notification({ text: /isn't signed in to ChatGPT anymore/, timeout: 30_000 });
                 await t.wait(800);
-                await t.screen("gone", "No sign-in anymore", "", { focus: "status-tooltip" });
+                await t.screen("gone", "No sign-in anymore", "");
             },
         },
         {
@@ -322,9 +325,8 @@ module.exports = {
             async run(t) {
                 const refused = async (error, expect, key, title, notes) => {
                     const first = t.mind.turn({ kind: "session_start" });
-                    t.run("euterpe.startSession");
+                    await wake(t);
                     const turn = await first;
-                    await t.overlay.ready();
                     const ended = t.session.ended();
                     turn.reply({ error });
                     await t.notification({ text: expect });
@@ -334,19 +336,19 @@ module.exports = {
                 await refused({ status: 403, code: "subscription_sharing_user_not_eligible", message: "This account isn't eligible." }, /can't use its plan in other apps/, "not-eligible", "Not eligible", "Every turn would fail: the session ends.");
                 await refused({ status: 403, code: "chatpass_v2_scope_not_authorized", message: "Scope not authorized." }, /didn't accept Euterpe's permission/, "not-authorized", "Permission not accepted", "");
                 await startSession(t, { hello: BLUE_HELLO });
-                await t.overlay.do("openChat");
+                await t.panel.do("openChat");
                 await chat(t, "Still there?", { error: { status: 503, code: "subscription_sharing_usage_unavailable", message: "Usage unavailable." } }, { open: false });
-                await t.overlay.chat("couldn't check");
+                await t.panel.chat("couldn't check");
                 await t.screen("unavailable", "Usage can't be checked", "A passing problem: Euterpe tries again at its next look.");
                 await chat(t, "And now?", { cutStream: true }, { open: false });
-                await t.overlay.chat("cut off", 30_000);
+                await t.panel.chat("cut off", 30_000);
                 await t.screen("cut-off", "An answer cut off", "The plan's stream ended before its last event.");
                 await chat(t, "Once more?", { streamFail: true }, { open: false });
-                await t.overlay.chat("had trouble answering", 30_000);
+                await t.panel.chat("had trouble answering", 30_000);
                 await t.screen("stream-failed", "An answer that failed", "The stream said it failed, without saying why.");
                 await chat(t, "Last try?", { error: { status: 401, message: "Your authentication token has expired." } }, { open: false });
                 await t.notification({ text: /refused Euterpe's sign-in/, timeout: 30_000 });
-                await t.screen("refused", "ChatGPT refuses the sign-in", "Even after a renewal: the session waits for a new sign-in.", { focus: "status-tooltip" });
+                await t.screen("refused", "ChatGPT refuses the sign-in", "Even after a renewal: the session waits for a new sign-in.");
             },
         },
         {

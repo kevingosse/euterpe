@@ -1,6 +1,10 @@
+import * as fs from "fs";
+import * as path from "path";
+import type { PerceptionReason } from "./perception";
+
 /** The blanks in mind/system-prompt.md. */
 export interface PromptFill {
-    /** mind/first-meeting.md when Euterpe meets the writer for the first time (firstMeeting); else "". */
+    /** mind/first-meeting.md until Euterpe and the writer have met (haveMet); else "". */
     firstMeeting: string;
     /** The persona's Markdown. */
     persona: string;
@@ -42,12 +46,29 @@ export function assemblePrompt(template: string, fill: PromptFill): string {
 }
 
 /**
- * Euterpe meets the writer for the first time: no session has answered them in this editor yet
- * (`met`), and its memory (memory.md's text, null if there's none) holds nothing but headings.
- * Memory carried over from another editor is a writer it knows; a memory they emptied, one it has met.
+ * In Euterpe's home once the ice is broken (breaksTheIce): it and the writer have met. The home goes
+ * with the writer, so a writer it met in another editor is one it knows.
  */
-export function firstMeeting(met: boolean, memory: string | null): boolean {
-    return !met && !(memory ?? "").split(/\r?\n/).some((line) => line.trim() !== "" && !line.trimStart().startsWith("#"));
+export const MET_FILE = ".met";
+
+/** Whether Euterpe and the writer have met (MET_FILE in its home): until then, sessions open with the first meeting. */
+export function haveMet(home: string): boolean {
+    return fs.existsSync(path.join(home, MET_FILE));
+}
+
+/** The ice is broken: remembered in Euterpe's home, in words for whoever opens the file. */
+export function markMet(home: string, at = new Date()): void {
+    fs.mkdirSync(home, { recursive: true });
+    fs.writeFileSync(path.join(home, MET_FILE), `Euterpe met you on ${at.toISOString().slice(0, 10)}: its sessions skip the introductions. Delete this file to meet again.\n`, "utf8");
+}
+
+/**
+ * Whether Euterpe answering a turn breaks the ice: it answered something the writer did (wrote and
+ * paused, talked to it, carried or shook it, decided on its edit). A writer who leaves after the hello
+ * hasn't met it yet: their next session is a first meeting again.
+ */
+export function breaksTheIce(reason: PerceptionReason | undefined): boolean {
+    return reason === "pause" || reason === "chat" || reason === "picked_up" || reason === "edit_review";
 }
 
 /** "macOS (Apple silicon)", "Windows (x64)", "Linux (arm64)"… */

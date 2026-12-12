@@ -1,7 +1,7 @@
 // Chapter 3: what can stand between the writer and a session.
 "use strict";
 
-const { HELLO, chat, startSession, settingsInstead } = require("./lib");
+const { HELLO, chat, wake, startSession, carryOut, panelShows, settingsInstead } = require("./lib");
 
 module.exports = {
     id: "start-problems",
@@ -14,9 +14,10 @@ module.exports = {
             summary: "VS Code is connected to WSL (or SSH, a container): the files are on another machine.",
             world: { remote: "wsl" },
             async run(t) {
-                t.run("euterpe.startSession");
+                await panelShows(t, (h) => h.problem, "why Euterpe can't come");
+                await wake(t);
                 await t.notification({ text: /remote window/ });
-                await t.screen("warning", "Local folders only", "The status bar's remote indicator (bottom left) says where VS Code is. Euterpe runs on this computer, for its window.");
+                await t.screen("warning", "Local folders only", "The panel says so before a session, and Wake Euterpe says why. The status bar's remote indicator (bottom left) says where VS Code is. Euterpe runs on this computer, for its window.");
             },
         },
         {
@@ -25,10 +26,10 @@ module.exports = {
             summary: "The folder isn't trusted: Euterpe explains why it waits, and joins once the writer trusts the folder.",
             world: { trusted: false },
             async run(t) {
-                await t.until(() => t.status(), { what: "Euterpe's status bar item" });
-                await t.screen("status", "The status bar in Restricted Mode", "Before a session, the tooltip says why Euterpe would wait.", { focus: "status-tooltip" });
+                await panelShows(t, (h) => h.problem, "why Euterpe would wait");
+                await t.screen("status", "The panel in Restricted Mode", "Before a session, the panel says why Euterpe would wait.");
                 const first = t.mind.turn({ kind: "session_start" });
-                t.run("euterpe.startSession");
+                await t.panel.do("click", "#home-fix");
                 const m = await t.modal({ text: /trust this folder/ });
                 await t.screen("ask", "Euterpe waits for trust", "Euterpe's mind reads the folder's files with its permission prompts off: in Restricted Mode, it explains why it waits, and offers to manage trust.");
                 m.click(0);
@@ -36,11 +37,10 @@ module.exports = {
                 await t.screen("trust-editor", "VS Code's Workspace Trust", "VS Code's own page (the bench's rendering of it): the one line about Euterpe is the description from Euterpe's package.json, which VS Code shows for extensions Restricted Mode limits.");
                 t.trust();
                 const turn = await first;
-                await t.overlay.ready();
                 const answered = t.session.response();
                 turn.reply(HELLO);
                 await answered;
-                await t.overlay.bubble();
+                await t.panel.bubble();
                 await t.screen("joined", "Euterpe joins", "Once the folder is trusted (within five minutes of asking), the session starts on its own, on the document the writer asked for.");
             },
         },
@@ -50,7 +50,7 @@ module.exports = {
             summary: "The same, when VS Code has a .code-workspace open rather than a folder.",
             world: { trusted: false, workspaceFile: "~/Documents/blog.code-workspace", files: { "~/Documents/blog.code-workspace": { folders: [{ path: "my-blog" }] } } },
             async run(t) {
-                t.run("euterpe.startSession");
+                await wake(t);
                 const m = await t.modal({ text: /workspace/ });
                 await t.screen("ask", "Euterpe waits for trust (a workspace)", "The words follow what VS Code has open: a workspace here.");
                 m.close();
@@ -59,7 +59,7 @@ module.exports = {
         {
             id: "start-twice",
             title: "Starting twice",
-            summary: "The writer clicks again while Euterpe is on the way, and again once it's there.",
+            summary: "Start Writing Session (from the palette) again while Euterpe is on the way, and once it's there.",
             world: {},
             async run(t) {
                 const first = t.mind.turn({ kind: "session_start" });
@@ -68,12 +68,11 @@ module.exports = {
                 await t.notification({ text: /on the way/ });
                 await t.screen("on-the-way", "Euterpe is on the way", "A second start while the first is under way.");
                 const turn = await first;
-                await t.overlay.ready();
                 turn.reply(HELLO);
-                await t.overlay.bubble();
+                await t.panel.bubble();
                 t.run("euterpe.startSession");
                 await t.notification({ text: /already running/ });
-                await t.screen("running", "A session is already running", "Start Writing Session during a session. (The status bar item opens the session's menu instead: see the next chapter.)");
+                await t.screen("running", "A session is already running", "Start Writing Session during a session.");
             },
         },
         {
@@ -82,7 +81,7 @@ module.exports = {
             summary: "The writer chose Claude, but Claude Code is nowhere Euterpe looks: not on PATH, not where its installers put it, not inside the Claude Code extension.",
             world: { claude: null, provider: "claude" },
             async run(t) {
-                t.run("euterpe.startSession");
+                await wake(t);
                 await t.webview.do("wait", '[data-run="installClaude"]');
                 await t.wait(600);
                 await t.screen("minds", "Claude Code isn't installed", "Euterpe's settings open at the choice of mind, as on a first run: Claude says what's missing, the other minds are one click away.");
@@ -127,7 +126,7 @@ module.exports = {
             summary: "The writer set euterpe.electronPath to an Electron that isn't there.",
             world: { settings: { electronPath: "{home}/tools/electron/electron.exe" } },
             async run(t) {
-                t.run("euterpe.startSession");
+                await wake(t);
                 await t.notification({ text: /electronPath/ });
                 await t.screen("error", "euterpe.electronPath doesn't exist", "");
             },
@@ -138,7 +137,7 @@ module.exports = {
             summary: "This copy of Euterpe carries no Electron for this computer (a package made for no platform in particular).",
             world: { electron: "missing" },
             async run(t) {
-                t.run("euterpe.startSession");
+                await wake(t);
                 await t.notification({ text: /doesn't carry/ });
                 await t.screen("error", "This copy of Euterpe carries no Electron", "");
             },
@@ -150,9 +149,8 @@ module.exports = {
             world: {},
             async run(t) {
                 const first = t.mind.turn({ kind: "session_start" });
-                t.run("euterpe.startSession");
+                await wake(t);
                 const turn = await first;
-                await t.overlay.ready();
                 turn.reply({ crash: 1, stderr: ["Error: EPERM: operation not permitted, open 'C:\\Users\\writer\\.claude\\.credentials.json'"] });
                 await t.notification({ text: /before answering/ });
                 await t.wait(1500);
@@ -166,9 +164,8 @@ module.exports = {
             world: {},
             async run(t) {
                 const first = t.mind.turn({ kind: "session_start" });
-                t.run("euterpe.startSession");
+                await wake(t);
                 const turn = await first;
-                await t.overlay.ready();
                 turn.reply({ error: "Not logged in · Please run /login" });
                 await t.notification({ text: /couldn't sign in/ });
                 await t.wait(1200);
@@ -181,7 +178,7 @@ module.exports = {
             summary: "The program was found, but can't be run (it vanished, or something blocks it).",
             world: { claude: { spawnError: true } },
             async run(t) {
-                t.run("euterpe.startSession");
+                await wake(t);
                 await t.notification({ text: /Could not run/ });
                 await t.wait(800);
                 await t.screen("error", "Euterpe couldn't run Claude Code", "");
@@ -194,13 +191,28 @@ module.exports = {
             world: { settings: { model: "claude-opus-9" } },
             async run(t) {
                 const first = t.mind.turn({ kind: "session_start" });
-                t.run("euterpe.startSession");
+                await wake(t);
                 const turn = await first;
-                await t.overlay.ready();
                 turn.reply({ error: "There's an issue with the selected model (claude-opus-9). It may not exist or you may not have access to it. Run --model to pick a different model." });
                 await t.notification({ text: /can't run Euterpe's mind/ });
                 await t.wait(1200);
                 await t.screen("error", "The model can't run", "Every turn would fail the same way: the session ends, and says how to pick another model.");
+            },
+        },
+        {
+            id: "first-look-fails",
+            title: "Euterpe's first look fails",
+            summary: "The session starts, but its first turn fails for a reason that may pass (the API is overloaded).",
+            world: {},
+            async run(t) {
+                const first = t.mind.turn({ kind: "session_start" });
+                await wake(t);
+                const turn = await first;
+                turn.reply({ error: "API Error: 529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}" });
+                const said = await t.panel.bubble();
+                if (!/Overloaded/.test(said)) { throw new t.ScenarioError(`the bubble should say why the first look failed, not "${said}"`); }
+                await t.wait(600);
+                await t.screen("error", "The first look failed", "Before Euterpe has said a word, a failed look is told in its bubble (and in the chat), rather than leaving the writer waiting for a hello. The session goes on; looks that keep failing are told once, until one works.");
             },
         },
         {
@@ -217,11 +229,12 @@ module.exports = {
         {
             id: "overlay-closes",
             title: "Euterpe's window goes away",
-            summary: "The overlay's window goes away during a session (it crashed, or the computer's sleep took it down).",
+            summary: "Euterpe's window goes away while Euterpe is in it (it crashed, or the computer's sleep took it down).",
             world: {},
             async run(t) {
                 await startSession(t);
-                await chat(t, "Is the intro too long?", { expression: "thinking", action: null, notes: 1, say: "A little. The second paragraph says again what the first one already did." });
+                await carryOut(t);
+                await chat(t, "Is the intro too long?", { expression: "thinking", action: null, notes: 1, say: "A little. The second paragraph says again what the first one already did." }, { open: false });
                 const windows = () => (t.output().match(/\] overlay connected$/gm) || []).length;
                 const before = windows();
                 t.kill("electron", 1);
@@ -238,6 +251,7 @@ module.exports = {
             world: {},
             async run(t) {
                 await startSession(t);
+                await carryOut(t);
                 const windows = () => (t.output().match(/\] overlay connected$/gm) || []).length;
                 for (let n = 1; n <= 3; n++) {
                     const before = windows();
@@ -247,7 +261,7 @@ module.exports = {
                 t.kill("electron", 1);
                 await t.notification({ text: /keeps closing/ });
                 await t.wait(1000);
-                await t.screen("warning", "Euterpe's window keeps closing", "Three new windows in two minutes went away too: the session ends.");
+                await t.screen("warning", "Euterpe's window keeps closing", "Three new windows in two minutes went away too: Euterpe is back in the panel, and the session goes on.");
             },
         },
     ],

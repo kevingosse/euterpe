@@ -1,7 +1,7 @@
 // Chapter 15: Euterpe's mind on the models the writer's GitHub Copilot plan offers in VS Code.
 "use strict";
 
-const { HELLO, startSession, settingsInstead, chat } = require("./lib");
+const { HELLO, wake, startSession, settingsInstead, chat } = require("./lib");
 
 /** On Copilot, signed in to it; `access`: VS Code's answer to Euterpe (undefined: it hasn't asked yet). */
 const copilot = (extra = {}) => ({ provider: "copilot", ...extra });
@@ -85,23 +85,22 @@ module.exports = {
             world: copilot(),
             async run(t) {
                 const first = t.mind.turn({ kind: "session_start" });
-                t.run("euterpe.startSession");
+                await wake(t);
                 const ask = await t.modal({ text: CONSENT });
                 await t.screen("consent", "VS Code asks", "VS Code's own dialog at Euterpe's first request, with Euterpe's reason. Once allowed, it doesn't ask again.");
                 ask.click("Allow");
                 const turn = await first;
-                await t.overlay.ready();
                 const answered = t.session.response();
                 turn.reply(COPILOT_HELLO);
                 await answered;
-                await t.overlay.bubble();
+                await t.panel.bubble();
                 await t.screen("session", "A session on Copilot", "In GitHub's purple, in Inky.");
                 await chat(t, "Is the opening too long?", {
                     tools: [{ name: "propose_edit", args: { edits: [{ old_text: "Actually, it existed, but not where I thought, and not for the reason I thought.", new_text: "It existed, just not where I thought, or for the reason I thought." }] } }],
                     expression: "proud", say: "One sentence could go faster. In the diff.", notes: 0, action: null,
                 });
                 await t.until(() => t.tabs().some((x) => /Euterpe's edit/.test(x.label)), { what: "the diff" });
-                await t.overlay.chat("In the diff");
+                await t.panel.chat("In the diff");
                 await t.screen("chat", "A chat, and an edit", "Euterpe's tools work on Copilot as elsewhere.");
             },
         },
@@ -111,7 +110,7 @@ module.exports = {
             summary: "The writer cancels VS Code's dialog: Euterpe may not use the models, and the session ends.",
             world: copilot(),
             async run(t) {
-                t.run("euterpe.startSession");
+                await wake(t);
                 const ask = await t.modal({ text: CONSENT });
                 const ended = t.session.ended();
                 ask.close();
@@ -171,7 +170,7 @@ module.exports = {
                 qp.pick("Gemini 3 Pro");
                 await t.notification({ text: /from now on/ });
                 await t.screen("switched", "Gemini 3 Pro from now on", "");
-                await t.overlay.do("openChat");
+                await t.panel.do("openChat");
                 await chat(t, "Ready?", { error: { message: "The requested model is not supported." } }, { open: false });
                 await t.notification({ text: /back on/ });
                 await t.screen("back", "Back on the model before", "The turn runs again on it, and the setting goes back too.");
@@ -184,7 +183,7 @@ module.exports = {
             world: allowed(),
             async run(t) {
                 await startSession(t, { hello: COPILOT_HELLO });
-                await t.overlay.do("openChat");
+                await t.panel.do("openChat");
                 const cases = [
                     ["blocked", { code: "Blocked", message: "Sorry, you have been rate-limited. Please wait a moment before trying again." }, "limiting Euterpe", "Rate-limited", "VS Code's own refusal (Blocked). Euterpe tries again at its next look."],
                     ["quota", { message: "You've reached your monthly chat messages quota. Upgrade to Copilot Pro (30-day free trial) or wait for your allowance to renew." }, "usage limit", "Out of requests", "The plan's allowance is spent."],
@@ -202,7 +201,7 @@ module.exports = {
                     } else {
                         await chat(t, `Try ${key}?`, { error }, { open: false });
                     }
-                    await t.overlay.chat(expect, 30_000);
+                    await t.panel.chat(expect, 30_000);
                     await t.screen(key, title, notes);
                 }
             },

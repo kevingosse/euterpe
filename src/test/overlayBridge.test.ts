@@ -14,7 +14,7 @@ const WINDOW = `
 const WebSocket = require(${JSON.stringify(require.resolve("ws"))});
 const arg = (n) => (process.argv.find((a) => a.startsWith("--" + n + "=")) || "").split("=").slice(1).join("=");
 console.log("mascot " + (arg("euterpe-mascot") || "none"));
-console.log("at " + (arg("euterpe-at") || "none"));
+console.log("standby " + (process.argv.includes("--euterpe-standby") ? "yes" : "no"));
 console.log("stay " + arg("euterpe-stay") + (process.argv.includes("--euterpe-host-focused") ? " focused" : "") + " in " + process.env.EUTERPE_VSCODE_PID);
 if (process.env.FAKE_WINDOW_BROKEN === "1") { process.exit(3); }
 let everOpen = false;
@@ -195,21 +195,36 @@ test("the window hears where to stay (VS Code's focus, euterpe.stayInWindow) whe
     assert.ok(h.lines().includes("stay 0 in 4242"), h.lines().join("\n"));
 });
 
-test("out of the panel, the first window opens where Euterpe stood, with her bubble; one opened again opens as usual", async (t) => {
+test("a window waiting for Euterpe opens hidden, and once it's up does only the last thing it was asked; one opened again after she was taken over opens as usual", async (t) => {
     const scene = new Scene();
     scene.record({ type: "mind", expression: "happy", action: null, say: "Not too long: too *slow*.", notes: 1 });
-    const h = harness(t, { scene, resume: true, arrival: { at: { sx: 1475, sy: 553.25, dx: 25, dy: 165.123456, dpr: 2.4000000953674316 }, bubble: "Not too long: too *slow*." } });
+    const h = harness(t, { scene, resume: true, standby: true });
+    const at = { sx: 1475, sy: 553.25, dx: 25, dy: 165, dpr: 2.4 };
+    const rect = { sx: 1500, sy: 600, cx: 40, cy: 80, w: 300, h: 900, dpr: 2.4 };
+    // carried out, back in, out again and let go, before the window is up
+    h.bridge.control({ type: "take-over", at, drag: true });
+    h.bridge.control({ type: "standby" });
+    h.bridge.control({ type: "panel-rect", rect });
+    h.bridge.control({ type: "take-over", at: { ...at, sx: 900 }, drag: false });
     await h.bridge.start();
     await h.until("the window", () => h.count(/^overlay connected$/) === 1);
-    await h.until("the session so far", () => h.got().some((m) => m.type === "history"));
-    assert.equal(h.count(/^at 1475,553\.25,25,165\.123,2\.4$/), 1);
-    const first = h.got().find((m) => m.type === "history");
-    assert.equal(first?.type === "history" && first.bubble, "Not too long: too *slow*.");
+    await h.until("what it's to do", () => h.got().some((m) => m.type === "take-over"));
+    assert.equal(h.count(/^standby yes$/), 1);
+    const first = h.got();
+    assert.equal(first[0].type, "history");
+    assert.deepEqual(first.slice(1), [{ type: "panel-rect", rect }, { type: "take-over", at: { ...at, sx: 900 }, drag: false }]);
+    // (the session's scene is the session's: what the window is told isn't recorded there)
+    h.bridge.send({ type: "user-echo", text: "Hello?" });
+    const kept = scene.snapshot();
+    assert.deepEqual(kept.type === "history" && kept.rows, [{ kind: "euterpe", text: "Not too long: too *slow*." }]);
 
     h.bridge.send(crash);
     await h.until("a new window", () => h.count(/^overlay connected$/) === 2);
-    await h.until("its history", () => h.got().filter((m) => m.type === "history").length === 2);
-    assert.equal(h.count(/^at none$/), 1);
-    const again = h.got().filter((m) => m.type === "history")[1];
-    assert.equal(again.type === "history" && again.bubble, undefined);
+    assert.equal(h.count(/^standby no$/), 1);
+    // ...and one opened while she waits in the panel again waits too
+    h.bridge.control({ type: "standby" });
+    await h.until("standby", () => h.got().filter((m) => m.type === "standby").length === 1);
+    h.bridge.send(crash);
+    await h.until("a third window", () => h.count(/^overlay connected$/) === 3);
+    assert.equal(h.count(/^standby yes$/), 2);
 });

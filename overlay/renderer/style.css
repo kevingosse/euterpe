@@ -1,6 +1,7 @@
 /* Euterpe's body. Warm pixel-art frames around readable text: the boxes use the
    notched-corner trick (four offset box-shadows) so they sit with Clawd's sprite,
-   while the words stay in a comfortable UI font. */
+   while the words stay in a comfortable UI font. In VS Code's panel, all but Euterpe's bubble and
+   badge wear VS Code's theme instead (the end of this file). */
 
 :root {
     --ink: #2B2233;
@@ -80,6 +81,98 @@ html, body {
 .in-panel #chat-header { cursor: default; }
 .in-panel #bubble { z-index: 2; }   /* (over the notes badge, in a panel too small for both) */
 
+/* ---------- the panel's top: the session's strip, and between sessions the home card (app.js, renderHome) ---------- */
+
+#top {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+}
+#bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 2px 12px;
+    padding: 5px 8px;
+    border-bottom: 1px solid rgba(127, 127, 127, 0.35);
+    color: var(--cream);
+    font: 12px var(--ui-font);
+}
+.bar-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 5px;
+    border: none;
+    border-radius: 4px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.bar-btn:hover { background: rgba(127, 127, 127, 0.18); }
+.bar-btn svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+.bar-btn svg .teeth { stroke-width: 2; stroke-linecap: butt; }
+.mode-away #bar-move .icon-out, .mode-here #bar-move .icon-back { display: none; }
+#home {
+    margin: 10px 10px 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    color: var(--cream);
+    font: 13px/1.45 var(--ui-font);
+    text-align: center;
+}
+#home-problem {
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 12px 11px;
+    background: var(--ink-2);
+    --frame: #e0b04f;
+    user-select: text;
+}
+#home-wake-row { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+#home-hint { font-size: 11.5px; color: var(--muted); }
+.home-btn {
+    border: none;
+    padding: 5px 14px 6px;
+    background: var(--ink-3);
+    color: var(--cream);
+    font: 600 12.5px var(--ui-font);
+    cursor: pointer;
+    --px: 2px;
+    --frame: var(--ink);
+}
+.home-btn.primary { background: var(--accent); --frame: var(--accent-dk); }
+.home-btn:hover:not(:disabled) { background: var(--accent-lt); color: var(--ink); }
+.home-btn:disabled { opacity: 0.6; cursor: default; }
+.home-link {
+    border: none;
+    background: none;
+    color: var(--muted);
+    font: 12px var(--ui-font);
+    text-decoration: underline;
+    cursor: pointer;
+}
+.home-link:hover { color: var(--cream); }
+/* only what's in the way, during a session (the strip has the rest) */
+.mode-here #home-wake-row, .mode-here #home-settings, .mode-away #home-wake-row, .mode-away #home-settings { display: none; }
+/* away: the chat for good; her notes went with her */
+.mode-away #chat-close, .mode-away #chat-hint { visibility: hidden; }
+.mode-away #notes-badge { display: none !important; }
+/* Euterpe carried over the panel from her window: she can be put down in it */
+body.drop-here { box-shadow: inset 0 0 0 2px var(--vscode-focusBorder, var(--accent-lt)); background: var(--vscode-list-dropBackground, rgba(127, 127, 127, 0.08)); }
+
 /* ---------- pixel frames ---------- */
 
 .pixel-frame {
@@ -143,6 +236,8 @@ html, body {
 #bubble-content::-webkit-scrollbar-thumb { background: rgba(43, 34, 51, 0.35); }
 #bubble-content p + p, #bubble-content p + pre, #bubble-content pre + p { margin-top: 6px; }
 #bubble-content .ghost { visibility: hidden; }
+/* what went wrong, said with the chat closed (app.js, "error") */
+#bubble.error #bubble-content { color: #8f2f3a; font-style: italic; }
 /* edits Euterpe offers with its words: under them, and not scrolling with them */
 #bubble-offers { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; cursor: default; }
 #bubble-content:not(.hidden) + #bubble-offers { margin-top: 8px; padding-top: 7px; border-top: 2px dotted rgba(43, 34, 51, 0.3); }
@@ -415,3 +510,122 @@ blockquote { margin: 4px 0; padding-left: 8px; border-left: 3px solid var(--acce
     --frame: var(--accent-dk);
 }
 #chat-send:hover { background: var(--accent-lt); }
+
+/* ---------- in VS Code's panel: VS Code's colours and type, in any theme ---------- */
+
+/* As in the settings window: the home card, the way back and the chat sit in the side bar like
+   VS Code's own views (buttons, inputs, links, code), and what stands in the way of a session wears
+   the settings window's warning frame. Euterpe's bubble and notes badge stay Euterpe's. */
+.in-panel {
+    --ui-font: var(--vscode-font-family, "Segoe UI", system-ui, sans-serif);
+    --mono-font: var(--vscode-editor-font-family, "Cascadia Code", Consolas, monospace);
+    --fg: var(--vscode-foreground);
+    --muted: var(--vscode-descriptionForeground);
+    --line: color-mix(in srgb, var(--vscode-foreground) 17%, transparent);
+    --card: color-mix(in srgb, var(--vscode-foreground) 7%, transparent);
+    --warn: var(--vscode-editorWarning-foreground, #cca700);
+    --ui-size: var(--vscode-font-size, 13px);
+}
+
+/* the strip: like a toolbar's buttons, with words */
+.in-panel #bar { border-bottom-color: var(--line); color: var(--fg); }
+.in-panel .bar-btn:hover { background: var(--vscode-toolbar-hoverBackground, rgba(127, 127, 127, 0.18)); }
+/* the home card, like a view's welcome: full-width buttons, at most 300px */
+.in-panel #home { align-self: center; width: calc(100% - 32px); max-width: 300px; align-items: stretch; color: var(--fg); font-size: var(--ui-size); }
+.in-panel #home-wake-row { align-items: stretch; gap: 6px; }
+.in-panel #home-hint { color: var(--muted); font-size: 12px; }
+.in-panel #home-settings { align-self: center; }
+.in-panel #home-problem {
+    margin: 0 2px;
+    padding: 10px 12px 12px;
+    align-items: stretch;
+    background: color-mix(in srgb, var(--warn) 14%, transparent);
+    color: var(--fg);
+    font-weight: 600;
+    --frame: var(--warn);
+    box-shadow: 0 -2px 0 0 var(--frame), 0 2px 0 0 var(--frame), -2px 0 0 0 var(--frame), 2px 0 0 0 var(--frame);
+}
+
+.in-panel .home-btn, .in-panel #chat-log .proposal-actions button, .in-panel #chat-panel .copy-btn {
+    padding: 4px 8px;
+    border: 1px solid var(--vscode-button-secondaryBorder, var(--vscode-button-border, transparent));
+    border-radius: 4px;
+    box-shadow: none;
+    background: var(--vscode-button-secondaryBackground);
+    color: var(--vscode-button-secondaryForeground);
+    font: 400 12px / 16px var(--ui-font);
+}
+.in-panel .home-btn:hover:not(:disabled), .in-panel #chat-log .proposal-actions button:hover, .in-panel #chat-panel .copy-btn:hover {
+    background: var(--vscode-button-secondaryHoverBackground);
+    color: var(--vscode-button-secondaryForeground);
+}
+.in-panel .home-btn.primary, .in-panel #chat-log .proposal-actions button[data-decision="accept"] {
+    border-color: var(--vscode-button-border, transparent);
+    background: var(--vscode-button-background);
+    color: var(--vscode-button-foreground);
+}
+.in-panel .home-btn.primary:hover:not(:disabled), .in-panel #chat-log .proposal-actions button[data-decision="accept"]:hover {
+    background: var(--vscode-button-hoverBackground);
+    color: var(--vscode-button-foreground);
+}
+.in-panel button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
+.in-panel .home-link { color: var(--vscode-textLink-foreground); font-size: var(--ui-size); text-decoration: none; }
+.in-panel .home-link:hover { color: var(--vscode-textLink-activeForeground); text-decoration: underline; }
+
+/* the chat */
+.in-panel #chat-panel {
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    box-shadow: none;
+    background: var(--vscode-sideBar-background, var(--vscode-editor-background));
+    color: var(--fg);
+    font-size: var(--ui-size);
+}
+.in-panel #chat-header { align-items: center; padding: 5px 8px 5px 12px; background: none; border-bottom: 1px solid var(--line); }
+.in-panel #chat-title { display: none; }   /* (the view's title says it) */
+.in-panel #chat-hint { color: var(--muted); }
+.in-panel #chat-close { color: var(--fg); }
+.in-panel .mode-away #chat-header { display: none; }
+.in-panel #chat-log::-webkit-scrollbar { width: 10px; }
+.in-panel #chat-log::-webkit-scrollbar-thumb { background: var(--vscode-scrollbarSlider-background); }
+.in-panel #chat-log::-webkit-scrollbar-thumb:hover { background: var(--vscode-scrollbarSlider-hoverBackground); }
+.in-panel #chat-panel .msg, .in-panel #chat-panel .thinking-row { box-shadow: none; border-radius: 6px; font-size: var(--ui-size); }
+/* each message in its own bubble (Euterpe often says a few in a row): hers in the theme's grey, the writer's in its chat's request colour */
+.in-panel .msg.euterpe, .in-panel .msg.user { max-width: 92%; padding: 6px 10px 7px; }
+.in-panel .msg.euterpe, .in-panel .thinking-row { background: var(--card); }
+.in-panel .msg.user { background: var(--vscode-chat-requestBubbleBackground, color-mix(in srgb, var(--vscode-focusBorder) 25%, transparent)); }
+.in-panel .msg.system { color: var(--muted); font-size: 12px; }
+.in-panel .msg.system.error { color: var(--vscode-errorForeground); }
+.in-panel .msg.proposal { background: var(--card); border: 1px solid var(--line); }
+.in-panel .msg.proposal.settled { background: transparent; color: var(--muted); }
+.in-panel .msg.proposal.accepted { color: var(--vscode-testing-iconPassed, #388a34); }
+.in-panel .thinking-row span { width: 5px; height: 5px; border-radius: 50%; background: var(--muted); }
+.in-panel #chat-panel pre { border: 1px solid var(--vscode-widget-border, var(--line)); border-radius: 6px; background: var(--vscode-textCodeBlock-background); color: var(--fg); font-size: 12px; }
+.in-panel #chat-panel .copy-btn { padding: 0 8px; font-size: 11px; line-height: 16px; }
+.in-panel #chat-panel code { border-radius: 3px; background: var(--vscode-textPreformat-background); color: var(--vscode-textPreformat-foreground); }
+.in-panel #chat-panel a { color: var(--vscode-textLink-foreground); text-decoration: none; }
+.in-panel #chat-panel a:hover { color: var(--vscode-textLink-activeForeground); text-decoration: underline; }
+.in-panel #chat-panel blockquote { border-left-color: var(--vscode-textBlockQuote-border); background: var(--vscode-textBlockQuote-background); opacity: 1; }
+.in-panel #chat-inputrow { background: none; padding: 8px; }
+.in-panel #chat-input {
+    border: 1px solid var(--vscode-input-border, transparent);
+    border-radius: 6px;
+    box-shadow: none;
+    background: var(--vscode-input-background);
+    color: var(--vscode-input-foreground);
+    font: var(--ui-size) / 1.4 var(--ui-font);
+    padding: 6px 8px;
+}
+.in-panel #chat-input:focus { border-color: var(--vscode-focusBorder); }
+.in-panel #chat-input::placeholder { color: var(--vscode-input-placeholderForeground); }
+.in-panel #chat-send {
+    border: 1px solid var(--vscode-button-border, transparent);
+    border-radius: 6px;
+    box-shadow: none;
+    background: var(--vscode-button-background);
+    color: var(--vscode-button-foreground);
+}
+.in-panel #chat-send:hover { background: var(--vscode-button-hoverBackground); }
+/* high contrast: borders, not fills */
+body.vscode-high-contrast .msg.user, body.vscode-high-contrast-light .msg.user,
+body.vscode-high-contrast .msg.euterpe, body.vscode-high-contrast-light .msg.euterpe { border: 1px solid var(--vscode-contrastBorder); }

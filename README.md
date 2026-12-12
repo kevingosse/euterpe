@@ -20,9 +20,9 @@ Euterpe needs a mind, one of:
 
 For the others, switch *Mind* in **Euterpe: Open Settings**: to **OpenAI & others**, then sign in or set your key; to **GitHub Copilot**, and allow Euterpe when VS Code asks; or to **Antigravity**. A local model must support tool calls, with a context of 16K tokens or more.
 
-Then click **Euterpe** in the status bar (or run **Euterpe: Start Writing Session**). If something's missing (Claude Code, a sign-in, a key), Euterpe opens its settings where that's shown instead.
+Euterpe lives in a panel of VS Code's (the secondary side bar, by default), asleep between sessions. **Wake Euterpe** there (or run **Euterpe: Start Writing Session**). If something's missing (Claude Code, a sign-in, a key), the panel says so, with the way to fix it.
 
-Euterpe walks onto your screen, reads its memory and the document you're on (Markdown, plain text, anything), then says hello. With no document open yet, it reads the first one you open. **Euterpe: Check Setup** checks everything a session needs, without starting one.
+Euterpe wakes, reads its memory and the document you're on (Markdown, plain text, anything), then says hello. With no document open yet, it reads the first one you open. **Euterpe: Check Setup** checks everything a session needs, without starting one.
 
 ## Writing together
 
@@ -35,12 +35,12 @@ Euterpe walks onto your screen, reads its memory and the document you're on (Mar
   - **✓ Accept** in the diff's title bar applies it, and one undo takes it back. **Reject**, or closing the diff, throws it away.
 - **Fixes Euterpe offers**: a typo it points out, the links it found, the sentence you asked it for come with **Apply** under its words (one undo takes it back), and **Diff** to see the change first. Leave it, and nothing changes.
 - **Notes badge**: the yellow badge by Euterpe's head counts the notes it's holding back (a typo, a repeated word). Click it to hear them.
-- **In VS Code's window**: drag Euterpe anywhere in it. It moves with the window, and other windows cover it as they cover VS Code (with `euterpe.stayInWindow` off, it stays on top, anywhere on your screens). Right-click it for a menu. It never takes your keyboard, except while the chat is open.
-- **Or in a panel**: **Move to a Panel** (Euterpe's right-click menu, the session menu, or `euterpe.panel`) puts Euterpe in a panel of VS Code's, the secondary side bar by default, like any view. The session goes on. Drag Euterpe anywhere in the panel; it shrinks to fit a small one, and makes room for the chat. The panel's title bar has the way out; Euterpe stays where it stands.
+- **In the panel**: drag Euterpe anywhere in it; it shrinks to fit a small one, and makes room for the chat.
+- **Out of it**: drag Euterpe out of the panel, and it floats over VS Code's window, where you let go (dragging it out asleep wakes it there). It moves with the window, and other windows cover it as they cover VS Code (with `euterpe.stayInWindow` off, it stays on top, anywhere on your screens). Right-click it for a menu. It never takes your keyboard, except while the chat is open. Meanwhile the panel shows the chat; **Call back** at its top (or dropping Euterpe on the panel) brings it back. During a session that strip also has **Let out**, **End session** and **Settings**.
 - **It reads along**: it follows you from file to file, sees your selection, and notices when you save, pause, run something in the terminal or debugger, or wander off.
 - **Beyond the page**: Euterpe can do what an agent does (read your notes elsewhere, run a command, fact-check on the web, commit the post) **when you ask**. Unasked, it only looks around your workspace and the web.
-- **Session menu**: click **Euterpe** in the status bar during a session to talk, end the session (a goodbye first), open Euterpe's memory, or choose a persona, a mascot or a model.
-- **Settings**: **Euterpe: Open Settings** (also in the session menu, and on the status bar item's hover) shows everything in one place: the personas to read and pick, the mascots moving, the model, how closely Euterpe reads along.
+- **Ending a session**: **End session** at the top of the panel (Euterpe says goodbye first), or Euterpe's right-click menu. It falls asleep in the panel.
+- **Settings**: in the panel, or **Euterpe: Open Settings**, shows everything in one place: the personas to read and pick, the mascots moving, the model, how closely Euterpe reads along.
 
 ## Personas and mascots
 
@@ -91,8 +91,7 @@ Euterpe takes a short look whenever you pause, mostly served from the prompt cac
 | `euterpe.persona` | `cheeky` | Who Euterpe is: `cheeky`, `warm`, `editor`, `coach`, `drill-sergeant`, `fan`, or one of yours in `~/.euterpe/personas/` (**Choose Persona**). |
 | `euterpe.mascot` | `clawd` | Euterpe's body: `clawd` (on Claude; Inky otherwise), `boo`, `mochi`, `inky`, `clippy`, or one of yours in `~/.euterpe/mascots/` (**Choose Mascot**). |
 | `euterpe.avatarScale` | `4` | On-screen size of Euterpe's pixels (1–6). 3 is a quieter presence. |
-| `euterpe.panel` | `false` | Euterpe in a panel of VS Code's rather than over its window. Switches during a session too. |
-| `euterpe.stayInWindow` | `true` | Keep Euterpe in VS Code's window: it moves with it, and other windows cover it as they cover VS Code. Off: always on top, anywhere on your screens. Not when VS Code runs on Wayland itself (Linux): there Euterpe floats freely. |
+| `euterpe.stayInWindow` | `true` | Out of the panel, keep Euterpe in VS Code's window: it moves with it, and other windows cover it as they cover VS Code. Off: always on top, anywhere on your screens. Not when VS Code runs on Wayland itself (Linux): there Euterpe floats freely. |
 | `euterpe.followActiveEditor` | `true` | Follow you to whatever document you switch to. When off, Euterpe stays with the document the session started on. |
 | `euterpe.claudeConfigDir` | *(inherited)* | Claude Code config folder for the mind (`CLAUDE_CONFIG_DIR`): which login pays, which settings it reads. Useful if you keep several Claude Code setups, say a personal subscription and a work API key. |
 | `euterpe.homeDir` | `~/.euterpe` | Euterpe's home: memory, your personas and mascots, the mind's working directory. A synced folder shares them between machines. User settings only. |

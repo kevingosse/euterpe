@@ -4,6 +4,7 @@
 import { net } from "./net.js";
 import { el } from "./util.js";
 import { W, manifest } from "./workbench.js";
+import { moveCursor } from "./electron.js";
 
 const THEMES = {
     dark: {
@@ -16,6 +17,9 @@ const THEMES = {
         "--vscode-scrollbarSlider-hoverBackground": "#646464b3", "--vscode-scrollbarSlider-activeBackground": "#bfbfbf66",
         "--vscode-font-family": '"Segoe WPC", "Segoe UI", sans-serif', "--vscode-font-size": "13px", "--vscode-font-weight": "normal",
         "--vscode-editor-font-family": 'Consolas, "Courier New", monospace', "--vscode-editor-font-size": "14px", "--vscode-editor-font-weight": "normal",
+        "--vscode-sideBar-background": "#181818", "--vscode-chat-requestBubbleBackground": "#264f784d", "--vscode-textCodeBlock-background": "#2B2B2B",
+        "--vscode-textPreformat-background": "#3C3C3C", "--vscode-textPreformat-foreground": "#D0D0D0", "--vscode-textBlockQuote-background": "#2B2B2B",
+        "--vscode-textBlockQuote-border": "#616161", "--vscode-widget-border": "#313131", "--vscode-list-dropBackground": "#383B3D", "--vscode-testing-iconPassed": "#73C991",
     },
     light: {
         "--vscode-foreground": "#3b3b3b", "--vscode-descriptionForeground": "#616161", "--vscode-editor-background": "#ffffff", "--vscode-editor-foreground": "#3b3b3b",
@@ -27,6 +31,9 @@ const THEMES = {
         "--vscode-scrollbarSlider-hoverBackground": "#646464b3", "--vscode-scrollbarSlider-activeBackground": "#00000099",
         "--vscode-font-family": '"Segoe WPC", "Segoe UI", sans-serif', "--vscode-font-size": "13px", "--vscode-font-weight": "normal",
         "--vscode-editor-font-family": 'Consolas, "Courier New", monospace', "--vscode-editor-font-size": "14px", "--vscode-editor-font-weight": "normal",
+        "--vscode-sideBar-background": "#F8F8F8", "--vscode-chat-requestBubbleBackground": "#add6ff4d", "--vscode-textCodeBlock-background": "#F8F8F8",
+        "--vscode-textPreformat-background": "#0000001F", "--vscode-textPreformat-foreground": "#3B3B3B", "--vscode-textBlockQuote-background": "#F8F8F8",
+        "--vscode-textBlockQuote-border": "#E5E5E5", "--vscode-widget-border": "#E5E5E5", "--vscode-list-dropBackground": "#D6EBFF", "--vscode-testing-iconPassed": "#388A34",
     },
 };
 // What VS Code puts in every webview before the page's own (its default styles).
@@ -65,7 +72,8 @@ function webviewMenu(id, info) {
     closeWebviewMenu();
     const p = panels.get(id), pkg = manifest();
     if (!p || !pkg?.menus) { return; }
-    const ctx = { webviewId: p.viewType, ...info.context };
+    // (the context keys the extension set count too: euterpe.sessionActive…)
+    const ctx = { ...W.context, webviewId: p.viewType, ...info.context };
     const groups = new Map();
     for (const item of pkg.menus["webview/context"] || []) {
         if (!whenHolds(item.when, ctx)) { continue; }
@@ -125,6 +133,15 @@ function ensure(id, m = {}) {
             // The browser's own bubble for a field that refuses a value isn't part of the page: the
             // bench draws one in its place, so its words can be read (and commented on).
             frame.contentDocument.addEventListener("invalid", (e) => validationBubble(frame, e.target), true);
+            // A pointer held down in a webview (Euterpe carried out of its panel) is where Electron's
+            // screen says it is, for its window to follow it.
+            const held = (e) => {
+                if (!e.isTrusted || (e.type === "pointermove" && !e.buttons)) { return; }
+                const r = frame.getBoundingClientRect(), d = document.getElementById("desktop").getBoundingClientRect();
+                moveCursor({ x: Math.round(r.left - d.left + e.clientX), y: Math.round(r.top - d.top + e.clientY) });
+            };
+            frame.contentWindow.addEventListener("pointermove", held, true);
+            frame.contentWindow.addEventListener("pointerup", held, true);
             window.dispatchEvent(new CustomEvent("bench:frame", { detail: { frame, kind: "webview", id } }));
         });
         frame.addEventListener("bench:theme", () => applyTheme(p));
@@ -185,9 +202,9 @@ export function resetWebviews() {
     panels.clear();
 }
 
-/** The frame of a webview, for the scenario's hands (scroll, click) and for comments. */
+/** The frame of a webview, for the scenario's hands (scroll, click) and for comments: by default, the first in an editor (not a side bar's view, as Euterpe's panel). */
 export function webviewFrame(which) {
-    const list = [...panels.values()];
-    const p = which ? list.find((x) => x.id === which || x.viewType === which) : list[0];
+    const list = [...panels.values()], views = new Set(W.views.values());
+    const p = which ? list.find((x) => x.id === which || x.viewType === which) : list.find((x) => !views.has(x.id));
     return p?.frame || null;
 }

@@ -1,23 +1,48 @@
-// Chapter 16: Euterpe in VS Code's panel (euterpe.panel), rather than over its window.
+// Chapter 16: Euterpe's home, VS Code's panel: asleep there between sessions, in it during one, and
+// out of it in a window of its own.
 "use strict";
 
-const { startSession, chat } = require("./lib");
+const { HELLO, startSession, moveOut, panelShows, chat } = require("./lib");
 
-const IN_PANEL = { settings: { panel: true } };
+/** Euterpe's window has it (taken over from the panel), and the panel shows the chat. */
+async function away(t) {
+    await t.overlay.ready();
+    await panelShows(t, (h) => h.mode === "away", "the chat");
+}
 
 module.exports = {
     id: "panel",
-    title: "16. In a panel",
-    intro: "With euterpe.panel on, Euterpe stands in a panel of VS Code's (the secondary side bar, by default) instead of over its window: for writers who'd rather have a panel, or want Euterpe out of the way for a while.",
+    title: "16. Its panel",
+    intro: "Euterpe's home is a view in VS Code's secondary side bar: it sleeps there between sessions, wakes there, and can be carried out into a window of its own, and back.",
     scenarios: [
         {
-            id: "panel-session",
-            title: "A session in the panel",
-            summary: "Euterpe comes into the panel, says hello, and can be carried anywhere in it.",
-            world: IN_PANEL,
+            id: "panel-problem",
+            title: "Something in the way",
+            summary: "Before a session, the panel says what would stop one.",
+            world: { claude: null },
             async run(t) {
-                await startSession(t, { panel: true });
-                await t.screen("hello", "Euterpe in the panel", "The panel opens with the session (it shows only during one). Euterpe stands at its bottom, as big as the size setting says, or smaller to fit.");
+                await panelShows(t, (h) => h.problem, "what's in the way");
+                await t.screen("problem", "What stands in the way", "Above Wake Euterpe: what would stop a session, and the button that sees to it (here, Euterpe's settings at the choice of mind).");
+                await t.panel.do("click", "#home-fix");
+                await t.webview.do("wait", '[data-run="installClaude"]');
+            },
+        },
+        {
+            id: "panel-session",
+            title: "Woken in the panel",
+            summary: "A click on Euterpe wakes it, and it can be carried anywhere in the panel.",
+            world: {},
+            async run(t) {
+                const first = t.mind.turn({ kind: "session_start" });
+                await t.panel.do("boop");
+                const turn = await first;
+                await t.wait(1500);
+                await t.screen("waking", "Waking", "A click on Euterpe wakes it, as Wake Euterpe does: it stretches, and reads while its first look runs.");
+                const answered = t.session.response();
+                turn.reply(HELLO);
+                await answered;
+                await t.panel.bubble();
+                await t.screen("hello", "Euterpe in the panel", "It stands at the panel's bottom, as big as the size setting says, or smaller to fit. The strip at the top: Let out, End session, Settings.");
                 await t.panel.do("drag", -60, -260, "hold");
                 await t.screen("carried", "Carried", "Euterpe can be dragged anywhere in the panel.", { settle: 200 });
                 await t.panel.do("drop");
@@ -26,53 +51,13 @@ module.exports = {
             },
         },
         {
-            id: "panel-chat",
-            title: "The chat, in the panel",
-            summary: "A click on Euterpe opens its chat: it takes the panel, and Euterpe gets smaller under it.",
-            world: IN_PANEL,
-            async run(t) {
-                await startSession(t, { panel: true });
-                await t.panel.do("boop");
-                await t.wait(400);
-                await t.screen("open", "The chat, open", "Most of the panel is the chat's; Euterpe stands, smaller, under it. It doesn't resize or move: the panel does.");
-                const turn = t.mind.turn({ kind: "chat" });
-                await t.panel.do("type", "Is the intro too long?");
-                const tt = await turn;
-                const answered = t.session.response();
-                tt.reply({ expression: "thinking", action: null, notes: 0, say: "Not too long: too *slow*. The second paragraph is the hook. What if it came first?" });
-                await answered;
-                await t.wait(1500);
-                await t.screen("answer", "An answer", "As in Euterpe's window.");
-                await t.panel.do("closeChat");
-                await t.wait(600);
-                await t.screen("closed", "Closed", "Euterpe is its size again.");
-            },
-        },
-        {
-            id: "panel-offer",
-            title: "A fix offered, in the panel",
-            summary: "Euterpe points out a slip and offers the fix with its words, in the panel's bubble.",
-            world: IN_PANEL,
-            async run(t) {
-                await startSession(t, { panel: true });
-                t.mind.reply({
-                    tools: [{ name: "offer_edit", args: { label: "Drop the second “was”", edits: [{ old_text: "It was was the warm-up.", new_text: "It was the warm-up." }] } }],
-                    expression: "curious", say: "Small one: *was was*.", notes: 0, action: "peek",
-                }, { when: "pause" });
-                await t.type(" It was was the warm-up.", { at: "end" });
-                await t.panel.do("wait-chat", "Small one");
-                await t.panel.do("wait-bubble");
-                await t.screen("offer", "A fix, in the panel's bubble", "As in Euterpe's window: Apply, or Diff to see it first.");
-            },
-        },
-        {
             id: "panel-small",
             title: "A small panel",
             summary: "Where the panel is too small for Euterpe at its size, it's smaller.",
-            world: IN_PANEL,
+            world: {},
             async run(t) {
                 await t.page.do("aux-width", [200, 730]);
-                await startSession(t, { panel: true });
+                await startSession(t);
                 await t.screen("small", "A small panel", "The panel shares the side bar with another view. Euterpe shrinks to fit (keeping its shape, in whole pixels), and its bubble stays in the panel, over Euterpe if need be.");
                 await t.page.do("aux-width", [300, 0]);
             },
@@ -81,40 +66,93 @@ module.exports = {
             id: "panel-menu",
             title: "Right-click on Euterpe, in the panel",
             summary: "VS Code's own menu, with Euterpe's commands.",
-            world: IN_PANEL,
+            world: {},
             async run(t) {
-                await startSession(t, { panel: true });
+                await startSession(t);
                 await t.panel.do("menu");
                 await t.screen("menu", "Right-click on Euterpe", "VS Code's menu for the panel: talk, move out of the panel, end the session.");
                 await t.panel.do("pick", null);
             },
         },
         {
-            id: "panel-move",
-            title: "Into the panel and back",
-            summary: "From Euterpe's window to the panel (its menu), and back (the panel's title bar), the session going on.",
+            id: "panel-carry",
+            title: "Carried out of the panel, and back",
+            summary: "The writer drags Euterpe out of the panel into a window of its own, then back in.",
             world: {},
             async run(t) {
                 await startSession(t);
-                await chat(t, "Is the intro too long?", { expression: "thinking", action: null, notes: 0, say: "Not too long: too *slow*. What if the second paragraph came first?" });
-                await t.overlay.do("closeChat");
-                await t.overlay.do("menu");
-                await t.screen("menu", "Move to a panel", "Right-click on Euterpe: its menu has a way into the panel.");
-                await t.overlay.do("pick", "Move to a panel");
-                await t.panel.ready();
-                await t.wait(2500);
-                await t.screen("in-panel", "In the panel", "Euterpe walked off the screen and into the panel. The session goes on: the chat has what was said.");
-                await t.panel.do("openChat");
-                await t.wait(500);
-                await t.screen("chat", "The same chat", "What was said in Euterpe's window.");
-                await t.panel.do("closeChat");
-                await t.panel.do("drag", -60, -200);   // (the writer puts Euterpe elsewhere in the panel)
+                await t.panel.do("drag", -180, -260, "hold");
+                await away(t);
+                await t.wait(800);
+                await t.screen("out", "Carried out", "Past the panel's edge, a window of Euterpe's own takes it, under the pointer. The panel shows the session's chat.", { settle: 200 });
+                await t.panel.do("carry-on", -300, 0);
+                await t.wait(1500);
+                await t.screen("away", "In its window", "Put down over the editor, it stays there. The panel keeps the chat; Let out becomes Call back.");
+                await t.overlay.do("drag", 480, 260, "hold");
+                await panelShows(t, (h) => h.over, "that it's over it");
+                await t.screen("over-panel", "Over the panel", "Carried back over the panel, the panel lights up: let go, and Euterpe is back in it.", { settle: 200 });
+                await t.overlay.do("drop");
+                await t.until(() => !t.away(), { what: "Euterpe back in the panel" });
+                await t.wait(1500);
+                await t.screen("back", "Back in the panel", "Where it was put down; the chat closes.");
+            },
+        },
+        {
+            id: "panel-away",
+            title: "Let out, and called back",
+            summary: "Let out, a chat while Euterpe is in its window, and Call back.",
+            world: {},
+            async run(t) {
+                await startSession(t);
+                await t.panel.do("click", "#bar-move");
+                await away(t);
+                await t.wait(600);
+                await t.screen("away", "Let out", "Let out (also in the right-click menu): a window of Euterpe's own takes it where it stood. The panel keeps the chat.");
+                await chat(t, "Is the intro too long?", { expression: "thinking", action: null, notes: 0, say: "Not too long: too *slow*. What if the second paragraph came first?" }, { open: false });
+                await t.overlay.bubble();
+                await t.screen("chat", "Talking, while it's away", "The panel's chat goes on; Euterpe answers in its bubble, in its window, and in the chat.");
+                await t.panel.do("click", "#bar-move");
+                await t.until(() => !t.away(), { what: "Euterpe back in the panel" });
+                await t.wait(1500);
+                await t.screen("back", "Called back", "Euterpe is back in the panel, where it stood; its window hides (and goes a minute later).");
+            },
+        },
+        {
+            id: "panel-away-end",
+            title: "Ending while it's away",
+            summary: "End session, from the panel's strip, while Euterpe is in its window.",
+            world: {},
+            async run(t) {
+                await startSession(t);
+                await moveOut(t);
+                const last = t.mind.turn({ kind: "session_end" });
+                await t.panel.do("click", "#bar-end");
+                (await last).reply({ expression: "happy", action: "wave", say: "Good session. See you tomorrow?", notes: 0 });
+                await t.overlay.bubble();
+                await t.screen("goodbye", "Goodbye, from its window", "Its last words, in its window.");
+                await t.session.ended();
                 await t.wait(1200);
-                await t.screen("put", "Put elsewhere", "Euterpe, where the writer put it in the panel.");
-                t.run("euterpe.moveOutOfPanel");   // (the button in the panel's title bar)
-                await t.until(() => /moving out of the panel[\s\S]*takes over[\s\S]*overlay connected/.test(t.output()), { what: "Euterpe's window, back where it stood" });
-                await t.wait(2500);
-                await t.screen("out", "Out of the panel", "The panel's title bar has a way out (its button). Euterpe doesn't move: its window opens with it where it stood, without walking in, and the panel goes.");
+                await t.screen("asleep", "Asleep again", "Its window plays its exit, and Euterpe is asleep in the panel.");
+            },
+        },
+        {
+            id: "panel-carry-asleep",
+            title: "Carried out while asleep",
+            summary: "Dragged out of the panel between sessions, Euterpe wakes in a window of its own.",
+            world: {},
+            async run(t) {
+                const first = t.mind.turn({ kind: "session_start" });
+                await t.panel.do("drag", -180, -260, "hold");
+                const turn = await first;
+                await away(t);
+                await t.panel.do("carry-on", -300, 0);
+                await t.wait(1500);
+                await t.screen("waking", "Woken in its window", "A session starts, in a window of Euterpe's own where it was let go. The panel shows the chat.");
+                const answered = t.session.response();
+                turn.reply(HELLO);
+                await answered;
+                await t.overlay.bubble();
+                await t.screen("hello", "Hello, out of the panel", "");
             },
         },
     ],

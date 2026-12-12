@@ -60,14 +60,10 @@ const isWindows = process.platform === "win32";
 // VS Code had the focus when it opened this one: its active window is then the one to stay in.
 let stay = argValue("euterpe-stay") !== "0";
 const hostFocusedAtStart = process.argv.includes("--euterpe-host-focused");
-// Opening where Euterpe stood in VS Code's panel (the extension's --euterpe-at), as she was there:
-// sx, sy, a screen point (DIPs) the page saw the pointer at; dx, dy, from it to Clawd's feet in the
-// page's CSS pixels, which VS Code's zoom scales; dpr, the page's devicePixelRatio (the screen's
-// scale factor times that zoom).
-const arrival = (() => {
-    const v = (argValue("euterpe-at") || "").split(",").map(Number);
-    return !offscreen && v.length === 5 && v.every(Number.isFinite) && v[4] > 0 ? { sx: v[0], sy: v[1], dx: v[2], dy: v[3], dpr: v[4] } : null;
-})();
+// Waiting, hidden, in step with the session, for the writer to carry Euterpe out of VS Code's panel
+// (--euterpe-standby): then it shows with her under the pointer (takeOver). Until then nothing of
+// it is on screen.
+let waiting = !offscreen && process.argv.includes("--euterpe-standby");
 // How high the window floats. On Windows, the highest level, to stay above other always-on-top
 // windows (see keepOnTop). On macOS that level would also cover menus, the Dock and other apps'
 // popups; a floating panel is already above every ordinary window, full-screen apps included.
@@ -180,10 +176,13 @@ function clawdDisplay() {
     const w = Math.min(b.width, DEFAULT_W), h = Math.min(b.height, DEFAULT_H);
     return screen.getDisplayMatching({ x: b.x + b.width - w, y: b.y + b.height - h, width: w, height: h });
 }
-// The window's natural bounds of `sz` with Clawd's feet where they were in the panel.
-function arrivalNat(sz) {
-    const d = screen.getDisplayNearestPoint({ x: Math.round(arrival.sx), y: Math.round(arrival.sy) });
-    return aroundFeet(arrivalFeet(arrival, d.scaleFactor), sz, scale);
+// The window's natural bounds of `sz` with Clawd's feet where they were in the panel (take-over's
+// `a`): sx, sy, a screen point (DIPs) the page saw the pointer at; dx, dy, from it to Clawd's feet
+// in the page's CSS pixels, which VS Code's zoom scales; dpr, the page's devicePixelRatio (the
+// screen's scale factor times that zoom).
+function arrivalNat(sz, a) {
+    const d = screen.getDisplayNearestPoint({ x: Math.round(a.sx), y: Math.round(a.sy) });
+    return aroundFeet(arrivalFeet(a, d.scaleFactor), sz, scale);
 }
 function initialBounds() {
     const s = offscreen ? null : loadState();   // offscreen renders are the same everywhere
@@ -193,16 +192,9 @@ function initialBounds() {
         const width = clamp(Number.isFinite(s?.width) ? s.width : DEFAULT_W, DEFAULT_W, Math.max(DEFAULT_W, host.rect.width));
         const height = clamp(Number.isFinite(s?.height) ? s.height : DEFAULT_H, DEFAULT_H, Math.max(DEFAULT_H, host.rect.height));
         size = { width, height };
-        if (arrival) host.anchor = anchorOf(arrivalNat(size), host.rect, scale);
         host.nat = placeAt(host.anchor || cornerAnchor(scale), size, host.rect, scale);
         host.layout = layoutIn(host.nat, host.rect, scale);
         return host.layout.bounds;
-    }
-    if (arrival) {
-        // (at the default size: a bigger chat could stick out of the screen there)
-        const d = screen.getDisplayNearestPoint({ x: Math.round(arrival.sx), y: Math.round(arrival.sy) }).workArea;
-        size = { width: Math.min(DEFAULT_W, d.width), height: Math.min(DEFAULT_H, d.height) };
-        return arrivalNat(size);
     }
     if (s && Number.isFinite(s.x) && Number.isFinite(s.y)) {
         const right = s.x + (Number.isFinite(s.width) ? s.width : DEFAULT_W);
@@ -352,14 +344,15 @@ function placeNat(n, keep = false) {
     host.layout = layoutIn(n, host.rect, scale, was?.side, keep);
     const b = host.layout.bounds, o = was?.bounds;
     if (!o || o.x !== b.x || o.y !== b.y || o.width !== b.width || o.height !== b.height) win.setBounds(b);
-    if (!was || was.stage.right !== host.layout.stage.right || was.stage.bottom !== host.layout.stage.bottom
+    const st = host.layout.stage;
+    if (!was || was.stage.right !== st.right || was.stage.bottom !== st.bottom || was.stage.top !== st.top
         || was.side !== host.layout.side || was.held !== host.layout.held) sendPlace();
 }
-// For the page: where Clawd's stage is from the window's bottom-right corner, the chat's side, and
-// the sides of the chat VS Code's window holds.
+// For the page: where Clawd's stage is from the window's right and bottom edges (or top: see
+// tether.js), the chat's side, and the sides of the chat VS Code's window holds.
 function placement() {
     const l = tethered() ? host.layout : null;
-    return l ? { right: l.stage.right, bottom: l.stage.bottom, below: l.side === "below", held: l.held } : { right: 0, bottom: 0, below: false, held: "" };
+    return l ? { ...l.stage, below: l.side === "below", held: l.held } : { right: 0, bottom: 0, below: false, held: "" };
 }
 function sendPlace() {
     if (alive()) win.webContents.send("place", placement());
@@ -439,7 +432,7 @@ function letGo() {
 // Where VS Code's window is now, and the overlay with it: shown when it is, at the same place in
 // it, right above it.
 function follow() {
-    if (!alive() || !tethered() || !shown) return;
+    if (!alive() || !tethered() || !shown || waiting) return;
     const t0 = process.hrtime.bigint();
     try { followNow(); } finally {
         host.costs.push(Number(process.hrtime.bigint() - t0) / 1e6);   // (for check-tether.js)
@@ -537,14 +530,12 @@ function createWindow() {
     }
     if (!offscreen) {
         win.once("ready-to-show", () => {
-            if (!alive()) return;
+            if (!alive() || waiting) return;
             shown = true;
             // (not while VS Code's window is minimized: it comes with it)
             const s = tethered() ? sys((h) => h.state(host.id)) : null;
             if (s && !s.shown) host.hiddenByUs = true;
             else { win.showInactive(); win.webContents.send("shown"); }
-            // (opened where Euterpe stood in the panel: she stays there)
-            if (arrival) remember();
             follow();
             setTimeout(handBackActivation, 250);   // in case launching made this the active app
         });
@@ -568,7 +559,7 @@ function createWindow() {
     if (port) query.port = port;
     if (token) query.token = token;
     if (demo) query.demo = "1";
-    if (arrival) query.arrive = "1";
+    if (waiting) query.standby = "1";
     win.loadFile(path.join(__dirname, "renderer", "index.html"), { query });
     win.webContents.on("did-finish-load", () => { sendGaze(); sendResized(); });
 
@@ -684,10 +675,12 @@ let drag = null;
 function endDrag() {
     if (!drag) return;
     clearInterval(drag.timer);
-    const from = drag.from;
+    const from = drag.from, into = drag.over;
     drag = null;
+    if (into) overPanel(false);
     remember();
-    if (alive()) win.webContents.send("dropped", whereabouts(from));
+    // (put down over VS Code's panel: she goes back into it, where she was let go)
+    if (alive()) win.webContents.send("dropped", whereabouts(from), into ? panelPoint(screen.getCursorScreenPoint()) : null);
 }
 // Where the writer put Clawd down (for the mind; handling.ts says it in words): his body's box as
 // fractions of VS Code's window, or of the screen when he isn't held in it. Null if he's about
@@ -703,13 +696,16 @@ function whereabouts(from) {
         ...(!tethered() && screen.getDisplayMatching(n).id !== screen.getDisplayMatching(from).id ? { newScreen: true } : {}),
     };
 }
-ipcMain.on("drag-start", () => {
+ipcMain.on("drag-start", () => startDrag());
+function startDrag(from) {
     if (!alive() || drag || resize) return;
     const c = screen.getCursorScreenPoint(), n = natural();
-    drag = { ox: c.x - n.x, oy: c.y - n.y, x: n.x, y: n.y, t: Date.now(), timer: null, from: n };
+    drag = { ox: c.x - n.x, oy: c.y - n.y, x: n.x, y: n.y, t: Date.now(), timer: null, from: from || n, over: false };
     drag.timer = setInterval(() => {
         if (!alive() || !drag) { endDrag(); return; }
         const p = screen.getCursorScreenPoint();
+        const over = !!panelPoint(p);
+        if (over !== drag.over) { drag.over = over; overPanel(over); }
         let nx = Math.round(p.x - drag.ox), ny = Math.round(p.y - drag.oy);
         // in VS Code's window, Clawd stops at its sides, and the chat stays in it
         if (tethered()) ({ x: nx, y: ny } = clampInto({ x: nx, y: ny, ...size }, host.rect, scale));
@@ -720,8 +716,61 @@ ipcMain.on("drag-start", () => {
         drag.x = nx; drag.y = ny; drag.t = now;
         win.webContents.send("drag-move", { vx, vy });
     }, 16);
-});
+}
 ipcMain.on("drag-end", endDrag);
+
+// Carried out of VS Code's panel (the extension's "take-over", through the page): the window shows
+// with Clawd's feet where they were under the pointer in the panel, then follows the pointer (drag)
+// until the panel says the writer let go (the page's dragEnd). Back into the panel before that
+// ("standby"): the window hides again and waits.
+ipcMain.on("take-over", (_ev, at, dragging) => {
+    if (!alive() || offscreen) return;
+    console.log(`taking over${dragging ? ", carried" : ""}`);
+    let a = at && [at.sx, at.sy, at.dx, at.dy, at.dpr].every(Number.isFinite) && at.dpr > 0 ? at : null;
+    if (drag) { clearInterval(drag.timer); drag = null; }
+    // (in the writer's hand: under the pointer as it is now, which may have moved on while the window came)
+    if (a && dragging) { const c = screen.getCursorScreenPoint(); a = { ...a, sx: c.x, sy: c.y }; }
+    // (nowhere said: where she last stood in a window of her own)
+    const n = a ? arrivalNat(size, a) : natural();
+    if (tethered()) placeNat(clampInto(n, host.rect, scale));
+    else place(n);
+    waiting = false;
+    shown = true;
+    win.showInactive();
+    win.webContents.send("shown");
+    if (isWindows) resizeForInput();
+    if (dragging) startDrag(n);
+    else remember();
+    follow();
+});
+ipcMain.on("standby", () => {
+    if (!alive() || offscreen) return;
+    console.log("waiting, hidden");
+    if (drag) { clearInterval(drag.timer); if (drag.over) overPanel(false); drag = null; }
+    waiting = true;
+    win.hide();
+});
+
+// Where VS Code's panel is on the screen, as the page in it last saw the pointer (the extension
+// passes it on): a screen point (DIPs) and the same point in the page, the page's size, and its
+// devicePixelRatio, which works VS Code's zoom out (as arrivalFeet does). Carried over it, Clawd
+// goes back into it when the writer lets go.
+let panelRect = null;
+ipcMain.on("panel-rect", (_ev, r) => {
+    panelRect = r && [r.sx, r.sy, r.cx, r.cy, r.w, r.h, r.dpr].every(Number.isFinite) && r.dpr > 0 && r.w > 0 && r.h > 0 ? r : null;
+});
+// The screen point `p` in the panel's page (its CSS pixels), if it's over the panel.
+function panelPoint(p) {
+    const r = panelRect;
+    if (!r) return null;
+    let zoom = r.dpr / (screen.getDisplayNearestPoint({ x: Math.round(r.sx), y: Math.round(r.sy) }).scaleFactor || 1);
+    if (Math.abs(zoom - 1) < 0.02) zoom = 1;
+    const cx = r.cx + (p.x - r.sx) / zoom, cy = r.cy + (p.y - r.sy) / zoom;
+    return cx >= 0 && cy >= 0 && cx < r.w && cy < r.h ? { cx, cy } : null;
+}
+function overPanel(on) {
+    if (alive()) win.webContents.send("over-panel", on);
+}
 
 // Resizing the chat, the same way: while the renderer holds an edge ("n", "s", "e", "w") or a
 // corner ("nw", "ne", "sw", "se"), that side of the window follows the cursor. The top and left
@@ -818,7 +867,7 @@ ipcMain.on("show-context-menu", () => {
     popupMenu([
         { label: "Talk to Euterpe", click: () => send("talk") },
         { label: "Back to the corner", click: backToCorner },
-        { label: "Move to a panel", click: () => send("panel") },
+        { label: "Back to the panel", click: () => send("panel") },
         { type: "separator" },
         { label: "End writing session", click: () => send("close") },
     ]);

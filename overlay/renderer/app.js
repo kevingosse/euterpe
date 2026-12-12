@@ -12,9 +12,9 @@
     const PORT = params.get("port");
     const TOKEN = params.get("token") || "";
     const DEMO = params.get("demo") === "1";
-    // A window that opens where Euterpe stood in VS Code's panel (main.js, arrival): Clawd is
-    // already there, as he was, so no entrance; he shows once the window does, and has the session.
-    const ARRIVING = !PANEL && params.get("arrive") === "1";
+    // A window waiting, hidden, for the writer to carry Euterpe out of VS Code's panel (main.js,
+    // take-over): Clawd shows when it takes over, already in the writer's hand.
+    const STANDBY = !PANEL && params.get("standby") === "1";
     const SCALE = Math.max(1, Math.min(6, Math.round(+params.get("scale") || 4)));
     const CHARS_PER_SEC = 62;
     const MDX = { openExternal: E.openExternal, copy: E.copy };
@@ -45,16 +45,25 @@
     const stage = new C.Stage(document.getElementById("stage"), { scale: SCALE, director });
     const now = () => stage.now();
     stage.start();
-    if (ARRIVING) document.getElementById("stage").style.visibility = "hidden";
-    else director.enter(now() + 0.3);
+    // In the panel she's there already, asleep until a session wakes her (setMode).
+    if (STANDBY) document.getElementById("stage").style.visibility = "hidden";
+    else if (!PANEL) director.enter(now() + 0.3);
     // While the first turn runs (Euterpe is reading memory and the draft), Clawd reads, however
     // long it takes. The first answer replaces this: a new expression supersedes a change still pending.
-    if (!DEMO && !ARRIVING) director.setExpression("reading", now() + C.ENTER + 0.3, { hold: true });
+    if (PANEL) director.setExpression("sleepy", now(), { hold: true });
+    else if (!DEMO && !STANDBY) director.setExpression("reading", now() + C.ENTER + 0.3, { hold: true });
 
     const $ = (id) => document.getElementById(id);
     const bubble = $("bubble"), bubbleContent = $("bubble-content"), bubbleOffers = $("bubble-offers"), tail = $("bubble-tail");
     const panel = $("chat-panel"), log = $("chat-log"), input = $("chat-input");
     const badge = $("notes-badge"), badgeCount = $("notes-count");
+    // In VS Code's panel the page stays from one session to the next, and shows Euterpe as she is
+    // (setMode): asleep there between sessions ("asleep": the home card says what stands in the way,
+    // and how to wake her), in it during one ("here"), or away in a window of her own ("away": the
+    // panel shows the chat, and the way to call her back).
+    const topEl = $("top"), homeEl = $("home"), barEl = $("bar");
+    let mode = PANEL ? "asleep" : "here";
+    let home = { state: "asleep", problem: null };
 
     let ws = null, wsRetries = 0, wsEverOpen = false, leaving = false;
     let thinkingRow = null;
@@ -81,7 +90,7 @@
     // (in whole device pixels per art pixel: the edges stay crisp)
     function panelScale(chat) {
         const dpr = window.devicePixelRatio || 1, b = bodyBox();
-        const w = window.innerWidth - 2 * MARGIN, h = window.innerHeight - 2 * MARGIN;
+        const w = window.innerWidth - 2 * MARGIN, h = window.innerHeight - 2 * MARGIN - topInset();
         let k = Math.min(Math.round(SCALE * dpr), Math.floor((w * dpr) / (b.left + b.right)), Math.floor((h * dpr) / (b.top + b.bottom)));
         if (chat) k = Math.min(Math.round(k / 2), Math.floor((h * 0.22 * dpr) / (b.top + b.bottom)));
         return Math.max(1, k) / dpr;
@@ -89,7 +98,7 @@
     // Where his feet are at k CSS px per art pixel, and the room they have.
     function feetAt(k, chat) {
         const b = bodyBox(), w = window.innerWidth, h = window.innerHeight;
-        const r = { x0: MARGIN + b.left * k, x1: w - MARGIN - b.right * k, y0: MARGIN + b.top * k, y1: h - MARGIN - b.bottom * k };
+        const r = { x0: MARGIN + b.left * k, x1: w - MARGIN - b.right * k, y0: MARGIN + topInset() + b.top * k, y1: h - MARGIN - b.bottom * k };
         const x = r.x1 > r.x0 ? r.x0 + spot.fx * (r.x1 - r.x0) : w / 2;
         return { x, y: chat || r.y1 <= r.y0 ? r.y1 : r.y0 + spot.fy * (r.y1 - r.y0), room: r };
     }
@@ -117,8 +126,11 @@
         director.gazeDir = x > window.innerWidth / 2 ? -1 : 1;
     }
     function applyPlace() {
+        // from the window's bottom edge, or its top (tether.js: the edge that moves with him)
+        const fromTop = Number.isFinite(place.top);
         stageEl.style.right = `${place.right}px`;
-        stageEl.style.bottom = `${place.bottom}px`;
+        stageEl.style.bottom = fromTop ? "auto" : `${place.bottom}px`;
+        if (!PANEL) stageEl.style.top = fromTop ? `${place.top}px` : "auto";
         bubble.classList.toggle("below", place.below);
         for (const side of "lrtb") panel.classList.toggle(`held-${side}`, place.held.includes(side));
         layout();
@@ -139,8 +151,8 @@
         if (PANEL) placeInPanel();
         const a = stage.anchor();
         if (PANEL) {
-            panel.style.top = "10px";
-            panel.style.bottom = `${Math.round(window.innerHeight - feet.top + 6)}px`;
+            panel.style.top = `${10 + topInset()}px`;
+            panel.style.bottom = mode === "away" ? "10px" : `${Math.round(window.innerHeight - feet.top + 6)}px`;
         } else if (place.below) {
             panel.style.top = `${Math.round(a.ground + 12)}px`;
             panel.style.bottom = "10px";
@@ -154,6 +166,14 @@
         badge.style.left = `${Math.round(left >= 4 ? left : a.right + 10)}px`;
         badge.style.top = `${Math.round(Math.max(4, a.headTop - 16))}px`;
         if (!bubble.classList.contains("hidden")) positionBubble();
+    }
+    // In the panel, what's at its top (setMode): what stands in the way of a session, the way to wake
+    // her, or to call her back.
+    function topInset() {
+        if (!PANEL) return 0;
+        // (the strip and the home card, at the top: the chat starts 8px under them)
+        const h = topEl.offsetHeight;
+        return h ? h - 10 + 8 : 0;
     }
     function cssPx() {
         return parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--px")) || 3;
@@ -227,10 +247,11 @@
     }
     // The bubble writes itself out while Clawd's mouth moves. The untyped rest is kept as
     // invisible text, so the bubble has its final size from the first frame.
-    function showBubble(text, offers = []) {
+    function showBubble(text, offers = [], error = false) {
         clearTimeout(hideTimer);
         stopTyping();
         bubble.classList.remove("hidden", "leaving");
+        bubble.classList.toggle("error", error);
         bubbleContent.innerHTML = MD.render(text);
         bubbleContent.classList.toggle("hidden", !text);
         bubbleOffers.replaceChildren(...offers.map((o) => proposalView(o.id, true)));
@@ -443,11 +464,15 @@
         }
         if (!wasOpen) refreshIgnore(true);
     }
-    function closeChat() {
-        if (!chatOpen()) return;
+    // keepFocus: the page keeps the keyboard (and the pointer: she's carried back into the panel)
+    function closeChat(keepFocus = false) {
+        // (away in her window, the panel is the chat)
+        if (!chatOpen() || (PANEL && mode === "away")) return;
         panel.classList.add("hidden");
-        input.blur();
-        E.blurWindow();   // the keyboard goes back to the editor
+        if (!keepFocus) {
+            input.blur();
+            E.blurWindow();   // the keyboard goes back to the editor
+        }
         if (PANEL) layout();   // Clawd grows back
         refreshIgnore(true);
     }
@@ -483,6 +508,8 @@
             case "error":
                 setThinking(false);
                 appendSystem(msg.text || "Something went wrong.", true);
+                // (with the chat closed, the bubble says it: else nobody would read it)
+                if (!chatOpen()) showBubble(msg.text || "Something went wrong.", [], true);
                 director.hiccup(t);
                 break;
             case "proposal":
@@ -495,12 +522,35 @@
                 replay(msg);
                 break;
             case "shutdown":
-                leave(!!msg.instant);
+                // (in the panel she stays, asleep)
+                if (PANEL) fallAsleep();
+                else leave(!!msg.instant);
+                break;
+            case "mode":
+                setMode(msg.mode, msg.at);
+                break;
+            case "home":
+                home = msg.home || home;
+                renderHome();
+                break;
+            case "over":
+                document.body.classList.toggle("drop-here", !!msg.on);
+                break;
+            case "take-over":
+                takeOver(msg.at, !!msg.drag);
+                break;
+            case "drop":
+                if (dragging) endClawdDrag();
+                break;
+            case "standby":
+                standBy();
+                break;
+            case "panel-rect":
+                E.panelRect?.(msg.rect || null);
                 break;
             case "handoff": {
-                // (in the panel: a window is to take over where Clawd stands, if the page can tell)
-                const at = whereOnScreen(), up = !bubble.classList.contains("hidden") && !bubble.classList.contains("leaving");
-                send({ type: "handoff", arrival: at ? { at, bubble: up ? bubbleText : null } : null });
+                // (in the panel: a window is to take over just out of it, beside where Clawd stands, if the page can tell)
+                send({ type: "handoff", at: whereOnScreen(true) });
                 break;
             }
             case "host":
@@ -528,28 +578,123 @@
             director.setExpression(mood, now());   // instead of reading, as if waiting for a first answer
         }
         if (h.thinking) setThinking(true);
-        if (h.bubble && !chatOpen()) { showBubble(h.bubble); stopTyping(); scheduleHide(); }
-        if (ARRIVING) arrive();
     }
 
-    // Arriving: Clawd shows (he was hidden until the session came), and once the window is on
-    // screen, the extension hears it, and the panel lets him go: an instant with both, never none.
-    let revealed = false, windowShown = false, toldArrived = false;
-    function arrive() {
-        revealed = true;
-        document.getElementById("stage").style.visibility = "";
-        tellArrived();
+    // ---------- the panel's modes (VS Code's panel only) ----------
+    function setMode(m, at) {
+        if (!PANEL || !["asleep", "here", "away"].includes(m)) return;
+        const was = mode;
+        mode = m;
+        for (const k of ["asleep", "here", "away"]) document.body.classList.toggle(`mode-${k}`, k === m);
+        document.body.classList.remove("drop-here");
+        const t = now();
+        if (m !== "asleep" && was === "asleep") {
+            // a new session: a clean chat, no notes, and she wakes, reading while its first turn runs
+            log.replaceChildren();
+            thinkingRow = null;
+            moodBeforeThinking = null;
+            setNotes(0);
+            director.setExpression("reading", t, { hold: true });
+            director.play("stretch", t);
+        }
+        if (m === "asleep") {
+            // the session's over: she dozes off where she stands
+            setThinking(false);
+            closeChat();
+            hideBubble(true);
+            setNotes(0);
+            stageEl.style.visibility = "";
+            if (was !== "away") director.play("yawn", t);
+            director.setExpression("sleepy", t + (was === "away" ? 0 : 1.2), { hold: true });
+        } else if (m === "away") {
+            // in her window: the panel keeps the chat
+            stageEl.style.visibility = "hidden";
+            hideBubble(true);
+            openChat(false);
+        } else {
+            stageEl.style.visibility = "";
+            if (was === "away") closeChat(true);
+            // put down over the panel: where she was let go
+            if (at && Number.isFinite(at.cx) && Number.isFinite(at.cy)) standAt(at.cx, at.cy);
+        }
+        renderHome();
     }
-    function tellArrived() {
-        if (!revealed || !windowShown || toldArrived) return;
-        toldArrived = true;
-        requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => send({ type: "arrived" }), 60)));
+    // (a client point in the panel: her feet there, as near as the room she has allows)
+    function standAt(cx, cy) {
+        const at = feetAt(stage.cssPx, chatOpen());
+        const frac = (v, a, b) => (b > a ? Math.max(0, Math.min(1, (v - a) / (b - a))) : 0.5);
+        spot = { fx: frac(cx, at.room.x0, at.room.x1), fy: frac(cy, at.room.y0, at.room.y1) };
+        E.saveSpot(spot);
+        layout();
     }
-    if (ARRIVING) {
-        E.onShown?.(() => { windowShown = true; tellArrived(); });
-        // (no session, or no word that the window shows: Clawd anyway)
-        setTimeout(() => { windowShown = true; if (revealed) tellArrived(); else arrive(); }, 4000);
+    function renderHome() {
+        if (!PANEL) return;
+        const p = home.problem;
+        $("home-problem").classList.toggle("hidden", !p);
+        if (p) {
+            $("home-problem-text").textContent = p.text;
+            $("home-fix").textContent = p.button || "";
+            $("home-fix").classList.toggle("hidden", !p.button);
+        }
+        const wake = $("home-wake");
+        wake.disabled = home.state === "waking";
+        wake.textContent = home.state === "waking" ? "Waking…" : "Wake Euterpe";
+        homeEl.classList.toggle("hidden", mode !== "asleep" && !p);
+        barEl.classList.toggle("hidden", mode === "asleep");
+        $("bar-move-label").textContent = mode === "away" ? "Call back" : "Let out";
+        $("bar-move").title = mode === "away" ? "Call Euterpe back into the panel" : "Let Euterpe out of the panel (or drag it out)";
+        layout();
     }
+    function fallAsleep() {
+        setMode("asleep");
+        setTimeout(() => E.quit(), 1300);
+    }
+    if (PANEL) {
+        document.body.classList.add("mode-asleep");
+        $("home-wake").addEventListener("click", () => send({ type: "wake" }));
+        $("home-fix").addEventListener("click", () => send({ type: "fix" }));
+        $("home-settings").addEventListener("click", () => send({ type: "settings" }));
+        $("bar-move").addEventListener("click", () => send({ type: mode === "away" ? "callBack" : "letOut" }));
+        $("bar-end").addEventListener("click", () => send({ type: "close" }));
+        $("bar-settings").addEventListener("click", () => send({ type: "settings" }));
+        renderHome();
+    }
+
+    // ---------- a window waiting for her (not in the panel) ----------
+    // Carried out of the panel: Clawd shows already in the writer's hand, and main.js moves the
+    // window with the pointer until the panel says they let go ("drop"). Once the window's on
+    // screen, the panel hears it and lets her go: an instant with both, never none.
+    let taking = false;
+    function takeOver(at, drag) {
+        if (PANEL || leaving || (!at && drag)) return;
+        hideBubble(true);
+        stageEl.style.visibility = "";
+        if (drag) {
+            press = { x: 0, y: 0 };
+            dragging = true;
+            dropping = null;
+            director.dragStart(now());
+        }
+        taking = true;
+        E.takeOver(at, drag);
+    }
+    E.onShown?.(() => {
+        if (!taking) return;
+        taking = false;
+        E.log?.("shown: the panel lets her go");
+        requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => send({ type: "taken" }), 60)));
+    });
+    // back into the panel before they let go: hidden again, waiting
+    function standBy() {
+        if (PANEL) return;
+        taking = false;
+        if (dragging) { dragging = false; press = null; director.dragEnd(now()); }
+        dropping = null;
+        stageEl.style.visibility = "hidden";
+        hideBubble(true);
+        E.standby();
+    }
+    E.onOverPanel?.((on) => send({ type: "over-panel", on: !!on }));
 
     // In a panel, where the page is on the screen: a webview can't tell, but the pointer can. Its
     // screen and page coordinates as last seen in the page, with VS Code's window moves since: the
@@ -563,13 +708,35 @@
             }, true);
         }
     }
-    function whereOnScreen() {
+    // Where the panel is, for a window carrying Euterpe to tell she's over it (the pointer as last
+    // seen, VS Code's window moves since included); unknown once the panel changed size.
+    // (now and then: the panel may have moved in VS Code's window without changing size)
+    let sentRect = null, sentAt = 0;
+    function reportRect() {
+        if (!PANEL || performance.now() - sentAt < 500) return;
+        const fresh = seen && seen.w === innerWidth && seen.h === innerHeight && seen.ow === outerWidth && seen.oh === outerHeight;
+        const rect = fresh ? { sx: seen.sx + (window.screenX - seen.wx), sy: seen.sy + (window.screenY - seen.wy), cx: seen.cx, cy: seen.cy, w: innerWidth, h: innerHeight, dpr: window.devicePixelRatio || 1 } : null;
+        const key = rect ? [rect.sx, rect.sy, rect.cx, rect.cy, rect.w, rect.h, rect.dpr].join() : "";
+        if (key === sentRect) return;
+        sentRect = key;
+        sentAt = performance.now();
+        send({ type: "rect", rect });
+    }
+    if (PANEL) {
+        for (const k of ["pointermove", "pointerdown"]) window.addEventListener(k, reportRect);
+        setInterval(reportRect, 1000);
+    }
+    // (out: a step past the panel's edge, at the same height, on the side toward the middle of VS Code's window)
+    function whereOnScreen(out = false) {
         if (!seen || leaving || seen.w !== innerWidth || seen.h !== innerHeight || seen.ow !== outerWidth || seen.oh !== outerHeight) return null;
         const r = stage.canvas.getBoundingClientRect(), k = stage.cssPx;
-        return {
-            sx: seen.sx + (window.screenX - seen.wx), sy: seen.sy + (window.screenY - seen.wy),
-            dx: r.left + stage.gx * k - seen.cx, dy: r.top + stage.gy * k - seen.cy, dpr: window.devicePixelRatio || 1,
-        };
+        const sx = seen.sx + (window.screenX - seen.wx), sy = seen.sy + (window.screenY - seen.wy);
+        let fx = r.left + stage.gx * k;
+        if (out) {
+            const panelMid = sx + innerWidth / 2 - seen.cx, windowMid = window.screenX + outerWidth / 2;
+            fx = panelMid > windowMid ? -(r.width / 2 + 12) : innerWidth + r.width / 2 + 12;
+        }
+        return { sx, sy, dx: fx - seen.cx, dy: r.top + stage.gy * k - seen.cy, dpr: window.devicePixelRatio || 1 };
     }
 
     // A new body mid-session: the old one walks off, the new one walks in.
@@ -663,7 +830,7 @@
         if (e.key === "Escape" && chatOpen()) { e.preventDefault(); closeChat(); }
     });
     $("chat-send").addEventListener("click", submit);
-    $("chat-close").addEventListener("click", closeChat);
+    $("chat-close").addEventListener("click", () => closeChat());
     $("chat-default-size").addEventListener("click", () => E.defaultSize());
     E.onResized((resized) => $("chat-default-size").classList.toggle("hidden", !resized));
     badge.addEventListener("click", () => {
@@ -715,12 +882,20 @@
     // Clawd: click = boop + chat, drag = carry Clawd around (dangling). A window of his own is
     // moved by main.js; in a panel, he's moved in it here.
     let carry = null;
-    function endClawdDrag() {
+    function endClawdDrag(e) {
         press = null;
         if (!dragging) return;
         dragging = false;
         // shaken: as the director sees it (dizzy, see its drop)
         const d = director.dragEnd(now()), shaken = !!d && d.shakes >= 3;
+        if (PANEL && outside) {
+            // let go out of the panel: her window puts her down there (it says where, and how)
+            outside = false;
+            const at = e && Number.isFinite(e.screenX) && carry ? outAt(e) : null;
+            carry = null;
+            send({ type: "drop", at });
+            return;
+        }
         if (PANEL) {
             const moved = !!carry && Math.hypot(feet.x - carry.x0, feet.y - carry.y0) >= MOVED;
             carry = null;
@@ -738,7 +913,12 @@
     function carried(shaken, to) {
         if (shaken || to) send({ type: "carried", shaken, to });
     }
-    E.onDropped((to) => { if (dropping) carried(dropping.shaken, to || null); dropping = null; });
+    E.onDropped((to, into) => {
+        // (put down over VS Code's panel: she goes back into it, there)
+        if (into) send({ type: "into-panel", cx: into.cx, cy: into.cy });
+        else if (dropping) carried(dropping.shaken, to || null);
+        dropping = null;
+    });
     // Clawd's body as fractions of the panel
     function inPanel() {
         const c = stage.canvas.getBoundingClientRect(), b = stage.box, W = window.innerWidth, H = window.innerHeight;
@@ -747,6 +927,23 @@
     }
     function carryStart(e) {
         carry = { dx: e.clientX - feet.x, dy: e.clientY - feet.y, x: feet.x, y: feet.y, x0: feet.x, y0: feet.y, t: performance.now() };
+        // (a window gets ready, should she be carried out)
+        send({ type: "carry" });
+    }
+    // Carried past the panel's edge (the page keeps the pointer: it hears of it anywhere on the
+    // screen), a window takes her there, and gives her back if the pointer comes back in. She waits
+    // at the edge till it does.
+    let outside = false;
+    function leftPanel(e) {
+        if (mode === "away" && !outside) return;
+        const out = e.clientX < 0 || e.clientY < 0 || e.clientX >= window.innerWidth || e.clientY >= window.innerHeight;
+        if (out === outside) return;
+        outside = out;
+        send(out ? { type: "out", at: outAt(e) } : { type: "in" });
+    }
+    // (the pointer on the screen, and from it to her feet in the page)
+    function outAt(e) {
+        return { sx: e.screenX, sy: e.screenY, dx: -carry.dx, dy: -carry.dy, dpr: window.devicePixelRatio || 1 };
     }
     function carryMove(e) {
         const frac = (v, a, b) => (b > a ? Math.max(0, Math.min(1, (v - a) / (b - a))) : 0.5);
@@ -757,13 +954,13 @@
         Object.assign(carry, { x: feet.x, y: feet.y, t });
     }
     document.addEventListener("pointerdown", (e) => {
-        if (e.button !== 0 || onUi(e.target) || !stage.hit(e.clientX, e.clientY)) return;
+        if (e.button !== 0 || (PANEL && mode === "away") || onUi(e.target) || !stage.hit(e.clientX, e.clientY)) return;
         press = { x: e.screenX, y: e.screenY };
         document.body.setPointerCapture(e.pointerId);
     });
     document.addEventListener("pointermove", (e) => {
         if (!press) return;
-        if (dragging) { if (carry) carryMove(e); return; }
+        if (dragging) { if (carry) { leftPanel(e); carryMove(e); } return; }
         if (Math.hypot(e.screenX - press.x, e.screenY - press.y) > 4) {
             dragging = true;
             dropping = null;
@@ -772,19 +969,21 @@
             director.dragStart(now());
         }
     });
-    document.addEventListener("pointerup", () => {
+    document.addEventListener("pointerup", (e) => {
         if (!press) return;
-        if (dragging) endClawdDrag();
+        if (dragging) endClawdDrag(e);
         else {
             press = null;
             director.boop(now());
-            toggleChat();
+            if (PANEL && mode === "asleep") send({ type: "wake" });
+            else toggleChat();
         }
     });
     // if the button-up never arrives (a menu opened, Alt+Tab), stop carrying Clawd
     document.addEventListener("pointercancel", endClawdDrag);
     document.body.addEventListener("lostpointercapture", () => { if (dragging) endClawdDrag(); });
-    window.addEventListener("blur", () => { if (dragging) endClawdDrag(); });
+    // (not while she's carried out of the panel: her window may come up meanwhile)
+    window.addEventListener("blur", () => { if (dragging && !outside) endClawdDrag(); });
 
     // the chat header drags the window too, once the pointer really moves
     $("chat-header").addEventListener("pointerdown", (e) => {

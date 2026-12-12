@@ -6,17 +6,18 @@ import {
     PlanNotAllowed, Registration, revokeLogin, signIn, SignInCancelled, SignInNeeded,
 } from "./chatgpt";
 import { agyEnv, agyFamilies, agyOffers, AgyStatus, findAgy } from "./agyCli";
-import { ClaudeInstall, resolveClaude } from "./claudeCli";
+import { ClaudeInstall, ClaudeNotFound, resolveClaude } from "./claudeCli";
 import { updateSetting } from "./config";
 import { COPILOT_VENDOR, copilotApi, copilotDefault, CopilotModel, copilotModelsOf } from "./copilot";
 import { AvatarRuntime } from "./avatarRuntime";
 import { bundledElectron, findElectron, sweepStorage, unpackElectron } from "./electronRuntime";
 import { chooseMascotCommand, installMascot, previewMascot } from "./mascotCommands";
+import { chooseMascot, defaultMascot, findMascot } from "./mascots";
 import { chooseModelCommand } from "./modelCommands";
-import { defaultModel, modelName, rememberCopilotModels, rememberModels, sameModel } from "./models";
-import { PANEL_VIEW, PanelHost } from "./panel";
+import { defaultModel, rememberCopilotModels, rememberModels, sameModel } from "./models";
+import { Look, PANEL_VIEW, PanelHost } from "./panel";
 import { choosePersonaCommand, installPersona, newPersona } from "./personaCommands";
-import { firstMeeting } from "./prompt";
+import { breaksTheIce, haveMet, markMet } from "./prompt";
 import { EditProposals } from "./proposals";
 import { CHATGPT_SECRET, Endpoint, endpointFor, Provider, providerFor, secretName } from "./providers";
 import { isWatchable } from "./sensors";
@@ -40,7 +41,12 @@ let lastDocument: vscode.TextDocument | undefined;
 /** Electron, for the avatar's window: the one Euterpe carries (unpacked in the background on macOS: avatarRuntime.ts). */
 let runtime: AvatarRuntime;
 let panelHost: PanelHost;
-let statusItem: vscode.StatusBarItem;
+/** What the panel's button does about what stands in the way of a session (checkHome). */
+let homeFix: (() => void) | null = null;
+let homeChecks = 0;
+let homeCheckedAt = 0;
+/** The mind's ChatGPT sign-in ended, during the session: the panel says so. */
+let signedOut = false;
 let output: vscode.OutputChannel;
 let root = "";
 let storage = "";
@@ -54,8 +60,6 @@ let signingIn: AbortController | null = null;
 const events = new vscode.EventEmitter<SessionEvent>();
 /** In globalState: this installation's ID to OpenAI, and Euterpe's registration with the writer's ChatGPT account. */
 const CHATGPT_HOST = "chatgpt.hostId", CHATGPT_REGISTRATION = "chatgpt.registration";
-/** In globalState: a session has answered the writer in this editor: they've met (prompt.ts, firstMeeting). */
-const MET_WRITER = "metWriter";
 /**
  * The ChatGPT sign-in, in VS Code's secret storage (every window's), renewed by one window at a time.
  * Once OpenAI won't renew it, what's left of it takes its place (EndedLogin): why, and whose it was.
@@ -80,8 +84,10 @@ const loginStore: LoginStore = {
 async function endedSignIn(): Promise<EndedLogin | undefined> {
     return parseEnded(await secrets.get(CHATGPT_SECRET));
 }
-/** The default keybinding of "Talk to Euterpe" (package.json). */
-const TALK_KEYS = process.platform === "darwin" ? "⌘K ⌘E" : "Ctrl+K Ctrl+E";
+/** The panel's word on what stands in the way is looked at again after this long, when it comes into sight. */
+const HOME_CHECK_MS = 60_000;
+/** Euterpe's home has been shown once (it comes into sight the first time). */
+const PANEL_SHOWN = "euterpe.panelShown";
 /** What the choosers and the settings window work with. */
 const host: SettingsHost = {
     get extensionRoot() { return root; },
@@ -125,7 +131,6 @@ export function activate(context: vscode.ExtensionContext): EuterpeApi {
     secrets = context.secrets;
     languageModelAccess = context.languageModelAccessInformation;
     output = vscode.window.createOutputChannel("Euterpe");
-    statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
     const packed = () => { const b = bundledElectron(root, storage); return b?.kind === "zip" ? b : null; };
     runtime = new AvatarRuntime({
         find: () => findElectron({ override: vscode.workspace.getConfiguration("euterpe").get<string>("electronPath") || "", extensionRoot: root, storageDir: storage }),
@@ -146,20 +151,34 @@ export function activate(context: vscode.ExtensionContext): EuterpeApi {
     }, 30_000);
     context.subscriptions.push({ dispose: () => clearTimeout(sweep) });
 
-    // Euterpe in VS Code's panel (euterpe.panel): the page lives on while the view is out of sight.
-    panelHost = new PanelHost(state);
+    // Euterpe's home, VS Code's panel: she sleeps there between sessions, and the page lives on
+    // while the view is out of sight.
+    panelHost = new PanelHost(state, {
+        look: homeLook,
+        wake: () => void startSession(),
+        fix: () => homeFix?.(),
+        settings: () => SettingsPanel.show(host),
+        // (carried out asleep: she wakes in a window there; not where waking takes a dialog)
+        out: () => { if (!session && !starting && vscode.workspace.isTrusted && !vscode.env.remoteName) { void startSession(); } },
+        shown: () => { if (Date.now() - homeCheckedAt > HOME_CHECK_MS) { void checkHome(); } },
+        log,
+    });
     context.subscriptions.push(
         output,
-        statusItem,
         events,
         vscode.window.registerWebviewViewProvider(PANEL_VIEW, panelHost, { webviewOptions: { retainContextWhenHidden: true } }),
-        vscode.commands.registerCommand("euterpe.moveToPanel", () => movePanel(true)),
-        vscode.commands.registerCommand("euterpe.moveOutOfPanel", () => movePanel(false)),
+        vscode.commands.registerCommand("euterpe.moveToPanel", () => session?.callBack()),
+        vscode.commands.registerCommand("euterpe.moveOutOfPanel", () => session?.moveOut()),
+        vscode.workspace.onDidChangeConfiguration((e) => {
+            if (!e.affectsConfiguration("euterpe")) { return; }
+            panelHost.refreshLook();
+            void checkHome();
+        }),
+        // (Copilot's models come once its extension is up, maybe after Euterpe's)
+        ...(typeof vscode.lm?.onDidChangeChatModels === "function" ? [vscode.lm.onDidChangeChatModels(() => void checkHome())] : []),
         vscode.commands.registerCommand("euterpe.startSession", () => startSession()),
         vscode.commands.registerCommand("euterpe.endSession", endSession),
-        vscode.commands.registerCommand("euterpe.toggleSession", () => (session ? sessionMenu() : startSession())),
         vscode.commands.registerCommand("euterpe.talk", talk),
-        vscode.commands.registerCommand("euterpe.sessionMenu", sessionMenu),
         vscode.commands.registerCommand("euterpe.showLog", () => output.show()),
         vscode.commands.registerCommand("euterpe.openMemory", openMemory),
         vscode.commands.registerCommand("euterpe.checkSetup", () => checkSetup({
@@ -181,6 +200,7 @@ export function activate(context: vscode.ExtensionContext): EuterpeApi {
         // A ChatGPT sign-in, here or in another window, lets a session that waits for one go on.
         context.secrets.onDidChange((e) => {
             SettingsPanel.refresh();
+            void checkHome();
             if (e.key === CHATGPT_SECRET && session) {
                 void loginStore.load().then((login) => { if (login) { session?.signedIn(); } });
             }
@@ -202,7 +222,11 @@ export function activate(context: vscode.ExtensionContext): EuterpeApi {
         }),
     );
     setStatus("idle");
-    statusItem.show();
+    // The first time: Euterpe's home comes into sight, her in it, asleep.
+    if (!state.get<boolean>(PANEL_SHOWN)) {
+        void state.update(PANEL_SHOWN, true);
+        void panelHost.reveal();
+    }
     const active = vscode.window.activeTextEditor?.document;
     if (active && isWatchable(active)) { lastDocument = active; }
     // After a restart for the trust, the new host is the one to start the session.
@@ -224,55 +248,103 @@ function log(msg: string): void {
     output.appendLine(`[${new Date().toLocaleTimeString()}] ${msg}`);
 }
 
+/** Where the session is: the commands that apply, and the panel's home card, follow it. */
 function setStatus(state: "idle" | "starting" | "active" | "signed-out" | "leaving"): void {
     void vscode.commands.executeCommand("setContext", "euterpe.sessionActive", state === "active" || state === "signed-out" || state === "starting");
+    if (state === "idle") { void vscode.commands.executeCommand("setContext", "euterpe.away", false); }
     SettingsPanel.refresh();
-    statusItem.backgroundColor = undefined;
-    switch (state) {
-        case "idle": {
-            const tip = vscode.workspace.isTrusted
-                ? "Invite Euterpe to write with you"
-                : "Euterpe waits until you trust this folder: click to see why";
-            statusItem.text = "$(euterpe-idle) Euterpe";
-            statusItem.tooltip = withSettingsLink(tip);
-            statusItem.accessibilityInformation = { label: `Euterpe: ${tip}` };
-            statusItem.command = "euterpe.startSession";
-            break;
-        }
-        case "starting":
-            statusItem.text = "$(loading~spin) Euterpe";
-            statusItem.tooltip = "Euterpe is on the way…";
-            statusItem.accessibilityInformation = { label: "Euterpe is on the way" };
-            statusItem.command = undefined;
-            break;
-        case "active":
-            statusItem.text = "$(euterpe-active) Euterpe";
-            statusItem.tooltip = withSettingsLink(`Euterpe is with you: click for options (${TALK_KEYS} to talk)`);
-            statusItem.accessibilityInformation = { label: `Euterpe is with you: options (${TALK_KEYS} to talk)` };
-            statusItem.command = "euterpe.sessionMenu";
-            break;
-        case "signed-out":
-            // Until the writer signs in again: a notice slips into the notification center, this stays.
-            statusItem.text = "$(euterpe-active) Euterpe $(sign-in)";
-            statusItem.tooltip = withSettingsLink("Your ChatGPT sign-in expired: click to sign in again.");
-            statusItem.accessibilityInformation = { label: "Your ChatGPT sign-in expired: sign in again" };
-            statusItem.command = "euterpe.signIn";
-            statusItem.backgroundColor = new vscode.ThemeColor("statusBarItem.warningBackground");
-            break;
-        case "leaving":
-            statusItem.text = "$(euterpe-idle) Euterpe (leaving…)";
-            statusItem.tooltip = "Euterpe is saying goodbye";
-            statusItem.accessibilityInformation = { label: "Euterpe is saying goodbye" };
-            statusItem.command = undefined;
-            break;
-    }
+    signedOut = state === "signed-out";
+    panelHost.setHome({ state: state === "starting" ? "waking" : "asleep" });
+    void checkHome();
 }
 
-/** A status bar tooltip, with a way to Euterpe's settings. */
-function withSettingsLink(text: string): vscode.MarkdownString {
-    const md = new vscode.MarkdownString(`${text}\n\n[$(settings-gear) Settings](command:euterpe.openSettings)`, true);
-    md.isTrusted = { enabledCommands: ["euterpe.openSettings"] };
-    return md;
+/** What the panel says stands in the way: looked at again when what it depends on changes, or when it comes into sight (now and then). */
+async function checkHome(): Promise<void> {
+    const n = ++homeChecks;
+    let found: HomeProblem | null;
+    try {
+        found = await homeProblem();
+    } catch (err) {
+        found = { text: (err as Error).message, button: "", fix: null };
+    }
+    if (n !== homeChecks) { return; }
+    homeCheckedAt = Date.now();
+    homeFix = found?.fix ?? null;
+    panelHost.setHome({ problem: found ? { text: found.text, button: found.button } : null });
+}
+
+type HomeProblem = { text: string; button: string; fix: (() => void) | null };
+
+/** What stands in the way of a session, as far as can be told without starting one; during one, a sign-in that ended. */
+async function homeProblem(): Promise<HomeProblem | null> {
+    if (session) {
+        return signedOut ? { text: "Your ChatGPT sign-in expired.", button: "Continue with ChatGPT…", fix: () => void signInWithChatGpt() } : null;
+    }
+    if (starting) { return null; }
+    if (vscode.env.remoteName) { return { text: "Euterpe only works in local windows.", button: "", fix: null }; }
+    if (!vscode.workspace.isTrusted) {
+        return { text: "Euterpe waits until you trust this folder.", button: "Trust…", fix: () => void askForTrust(writingDocument()) };
+    }
+    const avatar = runtime.status();
+    if (avatar.kind === "problem") { return { text: avatar.message, button: "", fix: null }; }
+    const settings = { button: "Open Settings", fix: () => SettingsPanel.show(host, "provider") };
+    const cfg = vscode.workspace.getConfiguration("euterpe");
+    const provider = providerFor(cfg.get("provider"));
+    if (provider === "claude") {
+        try {
+            resolveConfigDir(cfg.get<string>("claudeConfigDir") || "");
+            await findClaude();
+        } catch (err) {
+            return { text: err instanceof ClaudeNotFound ? "Claude Code isn't installed." : (err as Error).message, ...settings };
+        }
+        return null;
+    }
+    if (provider === "copilot") {
+        const models = await listCopilotModels();
+        return models.length ? null : { text: "Not signed in to GitHub Copilot.", button: "Set Up Copilot…", fix: () => void setUpCopilot() };
+    }
+    if (provider === "antigravity") {
+        const found = await antigravity();
+        return found.ok ? null : { text: found.message, ...settings };
+    }
+    const endpoint = endpointFor(cfg.get<string>("openaiBaseUrl"));
+    if (endpoint.chatgpt) {
+        return await loginStore.load() ? null : { text: (await endedSignIn())?.ended || "Not signed in to ChatGPT.", button: "Continue with ChatGPT…", fix: () => void signInWithChatGpt() };
+    }
+    if (!endpoint.local && !await apiKey(endpoint)) {
+        return { text: `No API key for ${endpoint.name}.`, button: "Set API Key…", fix: () => void askApiKey(endpoint).then(() => checkHome()) };
+    }
+    return null;
+}
+
+/** Claude Code as a session would find it, for a while (it runs `claude --version`); one that isn't there is looked for again at the next ask. */
+let claudeFound: { key: string; at: number; result: Promise<ClaudeInstall> } | undefined;
+function findClaude(): Promise<ClaudeInstall> {
+    const cfg = vscode.workspace.getConfiguration("euterpe");
+    const key = `${cfg.get<string>("claudePath") || ""}\n${cfg.get<string>("claudeConfigDir") || ""}`;
+    if (claudeFound && claudeFound.key === key && Date.now() - claudeFound.at < HOME_CHECK_MS) { return claudeFound.result; }
+    const result = resolveClaude(cfg.get<string>("claudePath") || "", bundledClaude(), process.env, () => { /* the panel says it */ });
+    const found = { key, at: Date.now(), result };
+    claudeFound = found;
+    result.catch(() => { if (claudeFound === found) { claudeFound = undefined; } });
+    return result;
+}
+
+/** What the panel's page wears between sessions: what's set now (a session wears what it started with). */
+function homeLook(): Look {
+    const cfg = vscode.workspace.getConfiguration("euterpe");
+    const provider = providerFor(cfg.get("provider"));
+    const bundled = path.join(root, "mascots");
+    const { mascot } = chooseMascot(cfg.get<string>("mascot") ?? "", bundled, path.join(memoryDir(), "mascots"), provider);
+    const fallback = provider === "claude" ? null : findMascot(defaultMascot(provider), bundled, "", provider);
+    const overlayDir = process.env.EUTERPE_OVERLAY_DIR || path.join(root, "overlay");
+    return {
+        pageDir: path.join(overlayDir, "renderer"),
+        scale: Math.min(6, Math.max(1, Math.round(cfg.get<number>("avatarScale") ?? 4))),
+        theme: provider,
+        mascot: { id: mascot.id, pack: mascot.pack },
+        fallback: fallback ? { id: fallback.id, pack: fallback.pack } : null,
+    };
 }
 
 /**
@@ -306,7 +378,9 @@ async function startSession(document?: vscode.TextDocument): Promise<void> {
         if (!mind) { return; }
         const electron = await obtainElectron();
         if (!electron) { return; }
-        const first = firstMeeting(!!state.get<boolean>(MET_WRITER), readMemory());
+        const home = memoryDir();
+        let met = haveMet(home);
+        const first = !met;
         const s = new WritingSession(doc, root, { electronPath: electron, mind, panel: panelHost, firstMeeting: first }, {
             log,
             onLeaving: () => { if (session === s) { setStatus("leaving"); } },
@@ -317,13 +391,17 @@ async function startSession(document?: vscode.TextDocument): Promise<void> {
                 }
             },
             onEvent: (e) => {
-                // Once Euterpe has answered, they've met: a session that failed to start doesn't count.
-                if (e.kind === "response" && !state.get<boolean>(MET_WRITER)) { void state.update(MET_WRITER, true); }
+                // Once Euterpe has answered something they did, they've met: a hello alone doesn't count.
+                if (!met && e.kind === "response" && breaksTheIce(e.reason)) {
+                    met = true;
+                    try { markMet(home); } catch (err) { log(`couldn't remember meeting the writer: ${(err as Error).message}`); }
+                }
                 events.fire(e);
             },
             previewMascot: (m) => previewMascot(host, m),
             signIn: async () => !!(await signInWithChatGpt()),
             onSignInWait: (waiting) => { if (session === s) { setStatus(waiting ? "signed-out" : "active"); } },
+            onMoved: (away) => { if (session === s) { void vscode.commands.executeCommand("setContext", "euterpe.away", away); } },
         });
         session = s;
         setStatus("starting");
@@ -801,64 +879,6 @@ async function talk(): Promise<void> {
     });
     if (text?.trim() && session === s) {
         s.chat(text.trim());
-    }
-}
-
-async function sessionMenu(): Promise<void> {
-    if (!session) {
-        await startSession();
-        return;
-    }
-    const s = session;
-    const edit = s.pendingEditId;   // the one the writer sees now, even if a newer one arrives meanwhile
-    const items: (vscode.QuickPickItem & { id: string })[] = [
-        ...(edit ? [
-            { id: "accept", label: "$(check) Accept Euterpe's edit" },
-            { id: "reject", label: "$(discard) Reject Euterpe's edit" },
-        ] : []),
-        { id: "talk", label: "$(comment-discussion) Talk to Euterpe", description: TALK_KEYS },
-        s.where === "panel"
-            ? { id: "panel", label: "$(link-external) Move out of the panel" }
-            : { id: "panel", label: "$(layout-sidebar-right) Move to a panel" },
-        { id: "end", label: "$(sign-out) End writing session", description: "Euterpe says goodbye first" },
-        { id: "memory", label: "$(book) Open Euterpe's memory" },
-        { id: "persona", label: "$(person) Choose persona", description: "from the next session" },
-        { id: "mascot", label: "$(smiley) Choose mascot" },
-        { id: "model", label: "$(sparkle) Choose model", description: modelName(s.model ?? "", s.provider) },
-        { id: "settings", label: "$(settings-gear) Settings" },
-        { id: "log", label: "$(output) Show log" },
-    ];
-    const pick = await vscode.window.showQuickPick(items, { placeHolder: "Euterpe" });
-    switch (pick?.id) {
-        case "accept": s.decideEdit(true, edit); break;
-        case "reject": s.decideEdit(false, edit); break;
-        case "talk": await talk(); break;
-        case "panel": await movePanel(s.where !== "panel"); break;
-        case "end": await endSession(); break;
-        case "memory": await openMemory(); break;
-        case "persona": await choosePersonaCommand(host); break;
-        case "mascot": await chooseMascotCommand(host); break;
-        case "model": await chooseModelCommand(host); break;
-        case "settings": SettingsPanel.show(host); break;
-        case "log": output.show(); break;
-    }
-}
-
-/** Euterpe in VS Code's panel, or out of it (euterpe.panel): the session moves there now. */
-async function movePanel(on: boolean): Promise<void> {
-    try {
-        await updateSetting("panel", on);
-    } catch (err) {
-        void vscode.window.showErrorMessage((err as Error).message);
-    }
-}
-
-/** What Euterpe's memory holds (memory.md), or null if there's none yet. */
-function readMemory(): string | null {
-    try {
-        return fs.readFileSync(path.join(memoryDir(), "memory.md"), "utf8");
-    } catch {
-        return null;
     }
 }
 

@@ -1,6 +1,8 @@
-// Euterpe in VS Code's panel rather than in a window of her own (euterpe.panel): the overlay's
-// page (overlay/renderer) in a webview view, talking to the session through the webview's
-// messages (overlay/renderer/panel.js). Electron isn't involved.
+// Euterpe's home in VS Code: a view in the secondary side bar (euterpe.panel), always there. It
+// shows the overlay's page (overlay/renderer, talking through overlay/renderer/panel.js), which
+// stays from one session to the next: Euterpe asleep in it between sessions, with what stands in the
+// way of one and the way to wake her; in it during one; or, while she's away in a window of her own,
+// the session's chat and the way to call her back. Electron isn't involved.
 
 import { EventEmitter } from "events";
 import * as fs from "fs";
@@ -8,37 +10,77 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { panelHtml } from "./panelPage";
 import { Presence, Scene } from "./presence";
-import { Arrival, FromOverlay, FromPanel, ToOverlay, ToPanel } from "./protocol";
+import { ArrivalAt, FromOverlay, FromPanel, HomeState, PanelMode, PanelRect, ToOverlay, ToPanel } from "./protocol";
 import type { Provider } from "./providers";
 
-/** The view (package.json): it shows while a session is in it (IN_PANEL). */
+/** The view (package.json). */
 export const PANEL_VIEW = "euterpe.panel";
-const IN_PANEL = "euterpe.inPanel";
 /** Where the writer put Clawd down in it last (globalState). */
 const SPOT = "euterpe.panelSpot";
 
 type Spot = { fx: number; fy: number };
 type Worn = { id: string; pack: object | null };
 
+/** What the page wears when it's made: the page, its scale, its colours, its body. */
+export interface Look {
+    /** overlay/renderer: the page and its files. */
+    pageDir: string;
+    /** Avatar pixel scale (1..6): his size where the panel has room for it. */
+    scale: number;
+    theme: Provider;
+    mascot: Worn | null;
+    fallback: Worn | null;
+}
+
+/** What the writer asks of the panel between sessions (extension.ts), and what it tells. */
+export interface HomeHooks {
+    /** What the page wears between sessions: what's set now. */
+    look(): Look;
+    wake(): void;
+    /** The button of what stands in the way. */
+    fix(): void;
+    settings(): void;
+    /** Carried out of the panel asleep: that wakes her, in a window there (the session hears the rest of it). */
+    out(at: ArrivalAt): void;
+    /** The view came into sight. */
+    shown(): void;
+    log(msg: string): void;
+}
+
+const lookKey = (l: Look) => JSON.stringify([l.pageDir, l.scale, l.theme, l.mascot?.id ?? null, l.fallback?.id ?? null]);
+
 /**
- * VS Code's side: the view, for as long as VS Code keeps it, and the session's PanelBridge in it,
- * if one is. One for the extension, registered when it starts.
+ * VS Code's side: the view, for as long as VS Code keeps it, its page, and the session's
+ * PanelBridge, while one is on. One for the extension, registered when it starts.
  */
 export class PanelHost implements vscode.WebviewViewProvider {
     private view: vscode.WebviewView | null = null;
+    /** The page is up and listening. */
+    private ready = false;
     private bridge: PanelBridge | null = null;
+    /** The look the page was made with. */
+    private worn = "";
+    private home: HomeState = { state: "asleep", problem: null };
+    /** Where the page is on the screen, as it last said. */
+    rect: PanelRect | null = null;
+    /** Carried out of the panel asleep: what the session that wakes her hears once it's there. */
+    private carried: FromPanel[] = [];
 
-    constructor(private readonly state: vscode.Memento) {}
+    constructor(private readonly state: vscode.Memento, private readonly hooks: HomeHooks) {}
 
     resolveWebviewView(view: vscode.WebviewView): void {
         this.view = view;
         view.onDidDispose(() => {
             if (this.view !== view) { return; }
             this.view = null;
+            this.ready = false;
+            this.rect = null;
             this.bridge?.lost();
         });
-        view.webview.onDidReceiveMessage((msg: FromPanel) => { if (this.view === view) { this.bridge?.receive(msg); } });
-        if (this.bridge) { this.bridge.render(view); }
+        view.onDidChangeVisibility(() => { if (this.view === view && view.visible) { this.hooks.shown(); } });
+        view.webview.onDidReceiveMessage((msg: FromPanel) => { if (this.view === view) { this.receive(msg); } });
+        this.render(this.bridge?.look ?? this.hooks.look());
+        this.hooks.shown();
     }
 
     get spot(): Spot | null {
@@ -51,23 +93,43 @@ export class PanelHost implements vscode.WebviewViewProvider {
         void this.state.update(SPOT, { fx: clamp(fx), fy: clamp(fy) });
     }
 
-    /** A session comes into the panel: the view shows, without taking the keyboard. */
-    async attach(bridge: PanelBridge): Promise<void> {
+    /** Between sessions, the page wears what's set now (the writer changed the mascot, the mind…). */
+    refreshLook(): void {
+        if (this.bridge || !this.view) { return; }
+        const look = this.hooks.look();
+        if (lookKey(look) !== this.worn) { this.render(look); }
+    }
+
+    /** What the panel says of the session to come, or of what stands in the way of this one. */
+    setHome(home: Partial<HomeState>): void {
+        this.home = { ...this.home, ...home };
+        if (this.home.state === "asleep" && !this.bridge) { this.carried = []; }
+        this.post({ type: "home", home: this.home });
+    }
+
+    /** A session comes in: the page wears its body and colours, and shows (`reveal`), without taking the keyboard. */
+    async attach(bridge: PanelBridge, reveal: boolean): Promise<void> {
         const old = this.bridge;
         this.bridge = bridge;
         old?.lost();
-        await vscode.commands.executeCommand("setContext", IN_PANEL, true);
-        if (this.bridge !== bridge) { return; }
-        if (this.view) { bridge.render(this.view); }
-        await vscode.commands.executeCommand(`${PANEL_VIEW}.open`, { preserveFocus: true });
+        if (this.view && lookKey(bridge.look) !== this.worn) { this.render(bridge.look); }
+        else if (this.ready) { bridge.opened(); }
+        // (she was carried out of the panel to wake her: her window takes her there)
+        for (const m of this.carried.splice(0)) { bridge.receive(m); }
+        if (reveal) { await this.reveal(); }
     }
 
-    /** It leaves: the view goes. */
+    /** It's over: the page stays, Euterpe asleep in it. */
     detach(bridge: PanelBridge): void {
         if (this.bridge !== bridge) { return; }
         this.bridge = null;
-        void vscode.commands.executeCommand("setContext", IN_PANEL, false);
-        if (this.view) { this.view.webview.html = ""; }
+        this.post({ type: "home", home: this.home });
+        this.refreshLook();
+    }
+
+    /** The view in sight, without taking the keyboard. */
+    reveal(): Thenable<unknown> {
+        return vscode.commands.executeCommand(`${PANEL_VIEW}.open`, { preserveFocus: true });
     }
 
     /** The keyboard to the view (Talk to Euterpe). */
@@ -76,58 +138,125 @@ export class PanelHost implements vscode.WebviewViewProvider {
     }
 
     /** To the page, if it's this bridge's. */
-    post(msg: ToPanel, from: PanelBridge): boolean {
-        if (!this.view || this.bridge !== from) { return false; }
-        void this.view.webview.postMessage(msg);
-        return true;
+    postFor(msg: ToPanel, from: PanelBridge): boolean {
+        return this.bridge === from && this.post(msg);
     }
 
     /** The view is on screen (not in a closed side bar, or behind another view). */
     get visible(): boolean {
         return !!this.view?.visible;
     }
+
+    private post(msg: ToPanel): boolean {
+        if (!this.view || !this.ready) { return false; }
+        void this.view.webview.postMessage(msg);
+        return true;
+    }
+
+    /** A new page in the view: its first, VS Code made the view again, or it wears another look. */
+    private render(look: Look): void {
+        const view = this.view;
+        if (!view) { return; }
+        this.ready = false;
+        this.worn = lookKey(look);
+        const dir = vscode.Uri.file(look.pageDir);
+        view.webview.options = { enableScripts: true, localResourceRoots: [dir] };
+        const page = fs.readFileSync(path.join(look.pageDir, "index.html"), "utf8");
+        const params = new URLSearchParams({ scale: String(look.scale) });
+        if (look.theme !== "claude") { params.set("theme", look.theme); }
+        const worn = (m: Worn | null) => (m?.pack ? { id: m.id, pack: m.pack } : null);
+        view.webview.html = panelHtml(page, (f) => view.webview.asWebviewUri(vscode.Uri.joinPath(dir, ...f.split("/"))).toString(), view.webview.cspSource, {
+            params: params.toString(), mascot: worn(look.mascot), fallback: worn(look.fallback), spot: this.spot,
+        });
+    }
+
+    private receive(msg: FromPanel): void {
+        switch (msg.type) {
+            case "ready":
+                this.ready = true;
+                this.post({ type: "home", home: this.home });
+                this.bridge?.opened();
+                return;
+            case "spot": this.saveSpot(msg.fx, msg.fy); return;
+            case "copy": if (typeof msg.text === "string") { void vscode.env.clipboard.writeText(msg.text); } return;
+            case "open": if (typeof msg.url === "string" && /^https?:\/\//i.test(msg.url)) { void vscode.env.openExternal(vscode.Uri.parse(msg.url)); } return;
+            case "log": this.hooks.log(`[panel] ${String(msg.text).slice(0, 500)}`); return;
+            case "blur": void vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup"); return;
+            case "wake": this.hooks.wake(); return;
+            case "fix": this.hooks.fix(); return;
+            case "settings": this.hooks.settings(); return;
+            case "rect":
+                this.rect = validRect(msg.rect);
+                this.bridge?.receive({ type: "rect", rect: this.rect });
+                return;
+        }
+        if (this.bridge) { this.bridge.receive(msg); return; }
+        // Asleep, carried out of the panel: that wakes her, in a window there.
+        switch (msg.type) {
+            case "out": {
+                const at = validAt(msg.at);
+                if (!at) { return; }
+                const first = !this.carried.length;
+                this.carried.push({ type: "out", at });
+                if (first) { this.hooks.out(at); }
+                return;
+            }
+            case "in": case "drop":
+                if (this.carried.length) { this.carried.push(msg); }
+                return;
+        }
+    }
 }
 
-export interface PanelOptions {
-    /** overlay/renderer: the page and its files. */
-    pageDir: string;
-    /** Avatar pixel scale (1..6): his size where the panel has room for it. */
-    scale: number;
-    theme: Provider;
-    mascot: Worn | null;
-    fallback: Worn | null;
-    /** The session's scene: a page that wasn't the first, or the first after a window, shows the session so far. */
-    scene: Scene;
-    resume: boolean;
-    log: (msg: string) => void;
-}
-
-/** A session in the panel. See Presence. */
+/**
+ * A session's line to the panel: Euterpe in it ("here"), or away in her window, the panel showing
+ * the session's chat ("away"). It hears everything the session says, wherever she is. See Presence.
+ */
 export class PanelBridge extends EventEmitter implements Presence {
     readonly where = "panel";
-    /** The page is up and listening. */
+    /** The page is the session's, and listening. */
     private ready = false;
     private pages = 0;
     private pending: ToPanel[] = [];
     private gone: (() => void) | null = null;
-    private answer: ((arrival: Arrival | null) => void) | null = null;
+    private answer: ((at: ArrivalAt | null) => void) | null = null;
     private closed = false;
+    private mode: PanelMode;
 
-    constructor(private readonly panel: PanelHost, private readonly opts: PanelOptions) {
+    constructor(private readonly panel: PanelHost, readonly look: Look, private readonly opts: {
+        /** The session's scene: a page VS Code made again shows the session so far. */
+        scene: Scene;
+        /** Where she is at first: in the panel, or away in her window (woken by being carried out). */
+        mode: "here" | "away";
+        /** The view comes into sight as the session starts. */
+        reveal: boolean;
+        log: (msg: string) => void;
+    }) {
         super();
+        this.mode = opts.mode;
     }
 
     async start(): Promise<void> {
-        if (!this.closed) { await this.panel.attach(this); }
+        if (!this.closed) { await this.panel.attach(this, this.opts.reveal); }
     }
 
     send(msg: ToOverlay): void {
-        this.opts.scene.record(msg);
         this.post(msg);
     }
 
+    /** Euterpe in the panel, or away in her window; back in it where the writer put her down (`at`). */
+    setMode(mode: "here" | "away", at?: { cx: number; cy: number }): void {
+        this.mode = mode;
+        this.post({ type: "mode", mode, ...(at ? { at } : {}) });
+    }
+
+    /** Carried over the panel from her window, or off it. */
+    over(on: boolean): void {
+        this.post({ type: "over", on });
+    }
+
     wear(mascot: Worn): void {
-        this.opts.mascot = { id: mascot.id, pack: mascot.pack };
+        this.look.mascot = { id: mascot.id, pack: mascot.pack };
     }
 
     host(): void { /* the panel is VS Code's own */ }
@@ -139,21 +268,22 @@ export class PanelBridge extends EventEmitter implements Presence {
     }
 
     /** Where Euterpe stands on the screen, if the page can tell (it's in view, and has seen the pointer since it last moved). */
-    async handoff(timeoutMs = 600): Promise<Arrival | null> {
+    async handoff(timeoutMs = 600): Promise<ArrivalAt | null> {
         if (this.closed || !this.ready || !this.panel.visible) { return null; }
-        const answer = new Promise<Arrival | null>((resolve) => { this.answer = resolve; });
+        const answer = new Promise<ArrivalAt | null>((resolve) => { this.answer = resolve; });
         this.post({ type: "handoff" });
-        const arrival = await Promise.race([answer, new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs))]);
+        const at = await Promise.race([answer, new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs))]);
         this.answer = null;
-        return arrival;
+        return at;
     }
 
-    async shutdown(timeoutMs = 4000, instant = false): Promise<void> {
+    /** The session's over: she dozes off in the panel (from her window, she comes back to it asleep). */
+    async shutdown(timeoutMs = 4000): Promise<void> {
         if (this.closed) { return; }
         this.closed = true;
         if (this.ready) {
             const gone = new Promise<void>((resolve) => { this.gone = resolve; });
-            this.post({ type: "shutdown", ...(instant ? { instant } : {}) });
+            this.post({ type: "shutdown" });
             await Promise.race([gone, new Promise((resolve) => setTimeout(resolve, timeoutMs))]);
         }
         this.panel.detach(this);
@@ -165,18 +295,18 @@ export class PanelBridge extends EventEmitter implements Presence {
         this.panel.detach(this);
     }
 
-    /** A new page in the view: the panel's first, or VS Code made the view again. */
-    render(view: vscode.WebviewView): void {
-        this.ready = false;
-        const dir = vscode.Uri.file(this.opts.pageDir);
-        view.webview.options = { enableScripts: true, localResourceRoots: [dir] };
-        const page = fs.readFileSync(path.join(this.opts.pageDir, "index.html"), "utf8");
-        const params = new URLSearchParams({ scale: String(this.opts.scale) });
-        if (this.opts.theme !== "claude") { params.set("theme", this.opts.theme); }
-        const worn = (m: Worn | null) => (m?.pack ? { id: m.id, pack: m.pack } : null);
-        view.webview.html = panelHtml(page, (f) => view.webview.asWebviewUri(vscode.Uri.joinPath(dir, ...f.split("/"))).toString(), view.webview.cspSource, {
-            params: params.toString(), mascot: worn(this.opts.mascot), fallback: worn(this.opts.fallback), spot: this.panel.spot,
-        });
+    /**
+     * The page is the session's, and listening: where she is, and what it missed. A page that isn't
+     * the first (VS Code made the view again, or it wore another look) gets the session so far.
+     */
+    opened(): void {
+        const replay = this.pages > 0;
+        this.pages++;
+        this.ready = true;
+        let missed = this.pending.splice(0);
+        if (replay) { missed = [this.opts.scene.snapshot(), ...missed.filter((m) => m.type === "shutdown" || m.type === "menu")]; }
+        this.panel.postFor({ type: "mode", mode: this.mode }, this);
+        for (const m of missed) { this.panel.postFor(m, this); }
     }
 
     /** The page went with its view (VS Code disposed it), or another session took the panel. */
@@ -187,41 +317,31 @@ export class PanelBridge extends EventEmitter implements Presence {
 
     receive(msg: FromPanel): void {
         switch (msg.type) {
-            case "ready": this.opened(); break;
-            case "spot": this.panel.saveSpot(msg.fx, msg.fy); break;
-            case "copy": if (typeof msg.text === "string") { void vscode.env.clipboard.writeText(msg.text); } break;
-            case "open": if (typeof msg.url === "string" && /^https?:\/\//i.test(msg.url)) { void vscode.env.openExternal(vscode.Uri.parse(msg.url)); } break;
-            case "log": this.opts.log(`[panel] ${String(msg.text).slice(0, 500)}`); break;
-            case "blur": void vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup"); break;
             case "gone": this.gone?.(); break;
-            case "handoff": this.answer?.(validArrival(msg.arrival)); break;
-            default: if (!this.closed || msg.type === "close") { this.emit("message", msg as FromOverlay); }
+            case "handoff": this.answer?.(validAt(msg.at)); break;
+            case "out": { const at = validAt(msg.at); if (at) { this.emit("message", { type: "out", at }); } break; }
+            case "drop": this.emit("message", { type: "drop", at: validAt(msg.at) }); break;
+            default: if (!this.closed || msg.type === "close") { this.emit("message", msg); }
         }
     }
 
     private post(msg: ToPanel): void {
-        if (this.ready && this.panel.post(msg, this)) { return; }
+        if (this.ready && this.panel.postFor(msg, this)) { return; }
         // (a page that comes back gets the scene, not each thing it missed)
-        if ((this.pages === 0 && !this.opts.resume) || msg.type === "shutdown" || msg.type === "menu") { this.pending.push(msg); }
-    }
-
-    /**
-     * The page is listening: what it missed. A page that isn't the first (or comes after a window)
-     * opened wearing today's body and gets the session so far, not each thing it missed.
-     */
-    private opened(): void {
-        const replay = this.pages > 0 || this.opts.resume;
-        this.pages++;
-        this.ready = true;
-        let missed = this.pending.splice(0);
-        if (replay) { missed = [this.opts.scene.snapshot(), ...missed.filter((m) => m.type === "shutdown" || m.type === "menu")]; }
-        for (const m of missed) { this.panel.post(m, this); }
+        if (this.pages === 0 || msg.type === "shutdown" || msg.type === "menu") { this.pending.push(msg); }
     }
 }
 
-/** What the page said, if it's numbers (they go on a command line). */
-function validArrival(a: Arrival | null | undefined): Arrival | null {
-    const at = a?.at;
+/** What the page said, if it's numbers. */
+function validAt(at: ArrivalAt | null | undefined): ArrivalAt | null {
     if (!at || ![at.sx, at.sy, at.dx, at.dy, at.dpr].every((v) => typeof v === "number" && Number.isFinite(v)) || at.dpr <= 0) { return null; }
-    return { at: { sx: at.sx, sy: at.sy, dx: at.dx, dy: at.dy, dpr: at.dpr }, bubble: typeof a.bubble === "string" && a.bubble ? a.bubble : null };
+    return { sx: at.sx, sy: at.sy, dx: at.dx, dy: at.dy, dpr: at.dpr };
 }
+
+function validRect(r: PanelRect | null | undefined): PanelRect | null {
+    if (!r || ![r.sx, r.sy, r.cx, r.cy, r.w, r.h, r.dpr].every((v) => typeof v === "number" && Number.isFinite(v)) || r.dpr <= 0 || r.w <= 0 || r.h <= 0) { return null; }
+    return { sx: r.sx, sy: r.sy, cx: r.cx, cy: r.cy, w: r.w, h: r.h, dpr: r.dpr };
+}
+
+/** A message the panel's bridge passes on to the session: what a window says, and the panel's own. */
+export type FromPanelSession = FromOverlay | Extract<FromPanel, { type: "carry" | "out" | "in" | "drop" | "letOut" | "callBack" | "rect" }>;

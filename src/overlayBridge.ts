@@ -4,7 +4,7 @@ import { EventEmitter } from "events";
 import { WebSocket, WebSocketServer } from "ws";
 import { linuxSwitches, needsNoSandbox } from "./electronRuntime";
 import { Presence, Scene } from "./presence";
-import { Arrival, FromOverlay, HostState, ToOverlay } from "./protocol";
+import { FromOverlay, HostState, ToOverlay } from "./protocol";
 import type { Provider } from "./providers";
 
 /**
@@ -33,19 +33,17 @@ export interface OverlayOptions {
     log: (msg: string) => void;
     /** Waits before opening a new window (tests); RESPAWN_DELAYS_MS by default. */
     respawnDelaysMs?: number[];
-    /** The session's scene (it outlives this window); a new one by default. */
+    /** The session's scene (it outlives this window, and the session keeps it); one of its own by default. */
     scene?: Scene;
-    /** Euterpe moved here from the panel: the first window shows the session so far too. */
+    /** The window opens hidden, and waits for Euterpe to be carried out of VS Code's panel (control: take-over). */
+    standby?: boolean;
+    /** The session was there before the window: the first one shows the session so far too. */
     resume?: boolean;
-    /** And where she stood there: the first window opens with her there, as she was (no entrance). */
-    arrival?: Arrival | null;
 }
 
-/** The window's command line for an arrival: numbers only. */
-export function arrivalArg(a: Arrival): string {
-    const { sx, sy, dx, dy, dpr } = a.at;
-    return `--euterpe-at=${[sx, sy, dx, dy, dpr].map((v) => String(Math.round(v * 1000) / 1000)).join(",")}`;
-}
+/** What a window is told to do rather than show: it gets them even when it's new (see control). */
+const CONTROLS = new Set<string>(["take-over", "standby", "drop", "panel-rect"]);
+
 
 /** A page connecting for the first time since it loaded (it says so), rather than one connecting again. */
 function freshPage(url: string | undefined): boolean {
@@ -81,8 +79,8 @@ export class OverlayBridge extends EventEmitter implements Presence {
     private respawnTimer: NodeJS.Timeout | null = null;
     /** Windows opened so far. */
     private spawns = 0;
-    /** The bubble the first page shows (arrival). */
-    private arrivalBubble: string | null;
+    /** The window waits, hidden, to take Euterpe over (a new one opens hidden too). */
+    private waiting: boolean;
     // Any local process can reach a localhost port; only the overlay we
     // spawned knows this.
     private readonly token = crypto.randomBytes(24).toString("hex");
@@ -90,7 +88,12 @@ export class OverlayBridge extends EventEmitter implements Presence {
     constructor(private readonly opts: OverlayOptions) {
         super();
         this.scene = opts.scene ?? new Scene();
-        this.arrivalBubble = opts.arrival?.bubble ?? null;
+        this.waiting = !!opts.standby;
+    }
+
+    /** A window is up, and listening. */
+    get ready(): boolean {
+        return !!this.socket && this.socket.readyState === WebSocket.OPEN;
     }
 
     async start(): Promise<void> {
@@ -126,12 +129,9 @@ export class OverlayBridge extends EventEmitter implements Presence {
             this.socket = socket;
             if (replay) {
                 this.opts.log("a new window: showing it the session so far");
-                const still = this.pending.filter((m) => m.type === "mascot" || m.type === "shutdown");
+                const still = this.pending.filter((m) => m.type === "mascot" || m.type === "shutdown" || CONTROLS.has(m.type));
                 this.pending = [];
-                // (the bubble Euterpe had up in the panel, for the window that took over there)
-                const bubble = this.arrivalBubble;
-                this.arrivalBubble = null;
-                socket.send(JSON.stringify({ ...this.scene.snapshot(), ...(bubble ? { bubble } : {}) }));
+                socket.send(JSON.stringify(this.scene.snapshot()));
                 for (const msg of still) {
                     socket.send(JSON.stringify(msg));
                 }
@@ -163,12 +163,29 @@ export class OverlayBridge extends EventEmitter implements Presence {
     }
 
     send(msg: ToOverlay): void {
-        this.scene.record(msg);
+        // (a session's scene is the session's to keep)
+        if (!this.opts.scene) { this.scene.record(msg); }
         if (this.socket && this.socket.readyState === WebSocket.OPEN) {
             this.socket.send(JSON.stringify(msg));
         } else {
             this.pending.push(msg);
         }
+    }
+
+    /**
+     * Euterpe carried out of the panel (take-over), back in it (standby), let go (drop), or where the
+     * panel is: what the window is to do, not what it shows. Before it's up, only the last move counts.
+     */
+    control(msg: Extract<ToOverlay, { type: "take-over" | "standby" | "drop" | "panel-rect" }>): void {
+        if (msg.type === "take-over") { this.waiting = false; }
+        else if (msg.type === "standby") { this.waiting = true; }
+        if (this.ready) {
+            this.socket!.send(JSON.stringify(msg));
+            return;
+        }
+        const moves = new Set(["take-over", "standby", "drop"]);
+        this.pending = this.pending.filter((m) => m.type !== msg.type && !(moves.has(msg.type) && moves.has(m.type)));
+        this.pending.push(msg);
     }
 
     /** The body a new window wears (the writer changed it during the session). */
@@ -261,9 +278,9 @@ export class OverlayBridge extends EventEmitter implements Presence {
             ...(this.opts.fallbackMascotFile ? [`--euterpe-fallback-mascot=${this.opts.fallbackMascotFile}`] : []),
             ...(this.opts.theme && this.opts.theme !== "claude" ? [`--euterpe-theme=${this.opts.theme}`] : []),
             `--euterpe-stay=${this.opts.host?.stay === false ? 0 : 1}`,
+            // (the first always waits: it's told where to show her; one opened again waits if she's in the panel)
+            ...((this.spawns++ === 0 ? this.opts.standby : this.waiting) ? ["--euterpe-standby"] : []),
             ...(this.opts.host?.focused ? ["--euterpe-host-focused"] : []),
-            // (the first window only: one that opens again opens where the last one was)
-            ...(this.spawns++ === 0 && this.opts.arrival ? [arrivalArg(this.opts.arrival)] : []),
             ...linuxSwitches(noSandbox),
         ], {
             stdio: ["ignore", "pipe", "pipe"],

@@ -1154,6 +1154,11 @@ function createVscode(bench) {
     api.version = "1.105.1";
     api.l10n = { t: (s, ...a) => (typeof s === "string" ? s.replace(/\{(\d+)\}/g, (_, i) => String(a[i])) : s.message) };
     api.languages = { createDiagnosticCollection: () => ({ set() { }, delete() { }, clear() { }, dispose() { } }) };
+    // Nothing is ever debugged on the bench (runSensor.ts listens).
+    api.debug = {
+        registerDebugAdapterTrackerFactory: () => new Disposable(() => { }),
+        onDidTerminateDebugSession: new EventEmitter().event,
+    };
 
     // ---------- what the page (and the scenario) do to the workbench ----------
     const control = {

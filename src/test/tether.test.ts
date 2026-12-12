@@ -55,10 +55,22 @@ test("a window too small for where Clawd was moves him in, and he goes back when
 const within = (b: Rect, host: Rect) => b.x >= host.x && b.y >= host.y && b.x + b.width <= host.x + host.width && b.y + b.height <= host.y + host.height;
 interface Rect { x: number; y: number; width: number; height: number }
 
-test("where the chat fits above Clawd, the window is his, with him at its bottom-right corner", () => {
+test("where the chat fits above Clawd, the window is his, with room for the chat below him too: it changes sides without moving the window", () => {
+    const tall = { x: 100, y: 50, width: 1200, height: 1400 };
     const n = { x: 500, y: 200, ...size };
-    assert.deepEqual(T.layoutIn(n, vscode, scale), { bounds: n, stage: { right: 0, bottom: 0 }, side: "above", held: "" });
+    const below = size.height - 64 * scale;
+    const bounds = { ...n, height: size.height + below };
+    assert.deepEqual(T.layoutIn(n, tall, scale), { bounds, stage: { right: 0, bottom: below }, side: "above", held: "" });
+    assert.deepEqual(T.layoutIn(n, tall, scale, "below", true), { bounds, stage: { right: 0, bottom: below }, side: "below", held: "" });
 });
+
+/** Where the page draws the stage's bottom-right corner with `stage` (maybe not yet told of the window's move) in a window at `b`. */
+function drawnAt(stage: { right: number; bottom?: number; top?: number }, b: Rect) {
+    return {
+        x: b.x + b.width - stage.right,
+        y: stage.top !== undefined ? b.y + stage.top + 64 * scale : b.y + b.height - (stage.bottom as number),
+    };
+}
 
 test("wherever Clawd is in VS Code's window, the chat is in it too, and the page is told where he is", () => {
     for (let x = -5000; x <= 5000; x += 37) {
@@ -67,12 +79,31 @@ test("wherever Clawd is in VS Code's window, the chat is in it too, and the page
             const l = T.layoutIn(n, vscode, scale);
             assert.ok(within(l.bounds, vscode), JSON.stringify({ n, l }));
             // the stage's bottom-right corner, drawn by the page, is the natural one's
-            assert.equal(l.bounds.x + l.bounds.width - l.stage.right, n.x + n.width);
-            assert.equal(l.bounds.y + l.bounds.height - l.stage.bottom, n.y + n.height);
+            assert.deepEqual(drawnAt(l.stage, l.bounds), { x: n.x + n.width, y: n.y + n.height });
+            // whichever side the chat is on
+            const other = T.layoutIn(n, vscode, scale, l.side === "above" ? "below" : "above", true);
+            assert.deepEqual([other.bounds, other.stage], [l.bounds, l.stage]);
             // and Clawd's body is in the window
             const body = T.bodyOf(n, scale);
             assert.ok(body.left >= l.bounds.x && body.right <= l.bounds.x + l.bounds.width && body.top >= l.bounds.y && body.bottom <= l.bounds.y + l.bounds.height);
         }
+    }
+});
+
+test("dragged anywhere in VS Code's window, Clawd is never drawn more than a step from the pointer, even before the page hears the window moved", () => {
+    const step = 6;
+    for (const host of [vscode, { x: 100, y: 50, width: 1200, height: 1400 }, { x: 100, y: 50, width: 1200, height: 500 }]) {
+        // up and down VS Code's window, at a slant, there and back
+        let n = T.clampInto({ x: host.x, y: host.y, ...size }, host, scale), l = T.layoutIn(n, host, scale), sides = new Set([l.side]);
+        for (let i = 0; i < 4 * (host.height / step); i++) {
+            const dy = (Math.floor(i / (host.height / step)) % 2 ? -1 : 1) * step;
+            const next = T.clampInto({ ...n, x: n.x + step / 3, y: n.y + dy }, host, scale);
+            const l2 = T.layoutIn(next, host, scale, l.side);
+            const was = drawnAt(l.stage, l2.bounds), is = { x: next.x + next.width, y: next.y + next.height };
+            assert.ok(Math.abs(was.x - is.x) <= step && Math.abs(was.y - is.y) <= step, JSON.stringify({ host, n, next, l, l2, was, is }));
+            n = next; l = l2; sides.add(l.side);
+        }
+        if (host.height === 800) assert.deepEqual([...sides].sort(), ["above", "below"], "the chat changed sides on the way");
     }
 });
 

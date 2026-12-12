@@ -36,7 +36,7 @@ function send(to, msg, extra = {}) {
     const line = JSON.stringify({ to, run: RUN, msg, ...extra });
     if (opened) { ws.send(line); } else { outbox.push(line); }
 }
-/** The last of what the page was told, by kind (the scenario reads the status bar, the tabs…). */
+/** The last of what the page was told, by kind (the scenario reads the context keys, the tabs…). */
 const last = {};
 let outputText = "";
 const state = { overlayUp: false };

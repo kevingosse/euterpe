@@ -109,15 +109,24 @@ export type ToOverlay =
     | { type: "proposal"; id: string; file: string; state: ProposalState; label?: string }
     /** A new body: a mascot pack (see mascots.ts), or null for Clawd. The old one walks off, the new one in. */
     | { type: "mascot"; id: string; pack: object | null }
-    /**
-     * A new window for the session (the last one went away): what the old one showed, without acting
-     * it out again. Coming from the panel where Euterpe stood (Arrival), the bubble it had up too.
-     */
-    | { type: "history"; rows: HistoryRow[]; notes: number; expression: Expression | null; thinking: boolean; bubble?: string }
+    /** A new window, or panel page, for the session: what the old one showed, without acting it out again. */
+    | { type: "history"; rows: HistoryRow[]; notes: number; expression: Expression | null; thinking: boolean }
     /** Session over: play the exit animation, then quit (instant: no exit, another body took over). The extension kills the process if it lingers. */
     | { type: "shutdown"; instant?: boolean }
     /** VS Code has (or lost) the focus, or euterpe.stayInWindow changed: the window stays in VS Code's, or anywhere. */
-    | { type: "host"; focused: boolean; stay: boolean };
+    | { type: "host"; focused: boolean; stay: boolean }
+    /**
+     * A window waiting for Euterpe (spawned hidden: OverlayOptions.standby) takes her over from VS
+     * Code's panel: it shows her with her feet where `at` says (null: where it is), following the
+     * pointer (drag) until "drop".
+     */
+    | { type: "take-over"; at: ArrivalAt | null; drag: boolean }
+    /** The writer let go of her (the panel saw it, as it kept the pointer): she's put down where she is. */
+    | { type: "drop" }
+    /** She went back into the panel before they let go: hidden again, waiting. */
+    | { type: "standby" }
+    /** Where VS Code's panel is on the screen (null: unknown), so she can be put down in it. */
+    | { type: "panel-rect"; rect: PanelRect | null };
 
 /** What the window needs to stay in VS Code's: whether VS Code has the focus (its active window is then the one), and euterpe.stayInWindow. */
 export interface HostState {
@@ -142,8 +151,12 @@ export type FromOverlay =
     | { type: "proposal"; id: string; decision: "accept" | "reject" | "show" }
     /** The writer asked for Euterpe in VS Code's panel (her window's menu). */
     | { type: "panel" }
-    /** A window that opened where Euterpe stood in the panel (Arrival) shows her: the panel can let go. */
-    | { type: "arrived" }
+    /** A waiting window shows her (take-over): the panel can let go. */
+    | { type: "taken" }
+    /** Carried over VS Code's panel (true), or off it again. */
+    | { type: "over-panel"; on: boolean }
+    /** Put down over VS Code's panel, at that point in its page (CSS pixels): she goes back in, there. */
+    | { type: "into-panel"; cx: number; cy: number }
     /** The writer put Euterpe down after carrying it: whether they shook it, and where it stands if that's somewhere else (null: about where it was). */
     | { type: "carried"; shaken: boolean; to: Whereabouts | null };
 
@@ -163,20 +176,43 @@ export interface Whereabouts {
 }
 
 /**
- * Where Euterpe stands in the panel, on the screen, for a window to open with her there (rather
- * than walk off and in). The screen point of a pointer event in the page (sx, sy: screen DIPs,
- * VS Code's window moves since included), and from it to Clawd's feet in the page's CSS pixels
- * (dx, dy), which VS Code's zoom scales: the window works the zoom out from the page's
- * devicePixelRatio (dpr) and its screen's scale factor.
+ * Where Euterpe stands in the panel, on the screen, for her window to take her over there. The
+ * screen point of a pointer event in the page (sx, sy: screen DIPs, VS Code's window moves since
+ * included), and from it to Clawd's feet in the page's CSS pixels (dx, dy), which VS Code's zoom
+ * scales: the window works the zoom out from the page's devicePixelRatio (dpr) and its screen's
+ * scale factor.
  */
-export interface Arrival {
-    at: { sx: number; sy: number; dx: number; dy: number; dpr: number };
-    /** The bubble that's up, if one is. */
-    bubble: string | null;
+export interface ArrivalAt { sx: number; sy: number; dx: number; dy: number; dpr: number }
+
+/**
+ * Where VS Code's panel is on the screen, as the page in it last saw the pointer: a screen point
+ * (DIPs) and the same point in the page (CSS pixels), the page's size, and its devicePixelRatio
+ * (which works VS Code's zoom out, as for an ArrivalAt).
+ */
+export interface PanelRect { sx: number; sy: number; cx: number; cy: number; w: number; h: number; dpr: number }
+
+/**
+ * Where Euterpe is, as VS Code's panel shows her: asleep there, between sessions; here, in it, during
+ * one; or away, in a window of her own (the panel shows the session's chat, and the way back).
+ */
+export type PanelMode = "asleep" | "here" | "away";
+
+/** What the panel says of the session to come: whether it's on its way, and what stands in the way (also during one: a sign-in that ended). */
+export interface HomeState {
+    state: "asleep" | "waking";
+    /** What's wrong, and the button that sees to it (extension.ts knows what it does). */
+    problem: { text: string; button: string } | null;
 }
 
-/** Extension -> the page in VS Code's panel (overlay/renderer/panel.js): what a window hears, its menu's picks, and the question before a window takes over. */
-export type ToPanel = ToOverlay | { type: "menu"; cmd: "talk" } | { type: "handoff" };
+/** Extension -> the page in VS Code's panel (overlay/renderer/panel.js): what a window hears, its menu's picks, the question before a window takes over, and how the panel shows Euterpe. */
+export type ToPanel = ToOverlay
+    | { type: "menu"; cmd: "talk" }
+    | { type: "handoff" }
+    /** Where she is now; back in the panel where the writer put her down over it (`at`, CSS pixels). */
+    | { type: "mode"; mode: PanelMode; at?: { cx: number; cy: number } }
+    | { type: "home"; home: HomeState }
+    /** Carried over the panel from her window (true), or off it: she can be put down there. */
+    | { type: "over"; on: boolean };
 
 /** The page in VS Code's panel -> extension: what a window says, and what its window would do for it. */
 export type FromPanel =
@@ -193,4 +229,19 @@ export type FromPanel =
     /** The exit is played: the page can go. */
     | { type: "gone" }
     /** Where Euterpe stands on the screen (null: the page can't tell), for a window to take over there. */
-    | { type: "handoff"; arrival: Arrival | null };
+    | { type: "handoff"; at: ArrivalAt | null }
+    /** The writer asked to wake her (her, or the button), for what stands in the way to be seen to, or for the settings. */
+    | { type: "wake" }
+    | { type: "fix" }
+    | { type: "settings" }
+    /** During a session, the strip at the panel's top: let her out into a window where she stands, or call her back from it. */
+    | { type: "letOut" }
+    | { type: "callBack" }
+    /** The writer picked her up in the panel: a window gets ready, should they carry her out. */
+    | { type: "carry" }
+    /** Carried out of the panel (the pointer's past its edge: at), back in, or let go out there (at: where). */
+    | { type: "out"; at: ArrivalAt }
+    | { type: "in" }
+    | { type: "drop"; at: ArrivalAt | null }
+    /** Where the panel is on the screen, as the pointer last said (null: it changed size since). */
+    | { type: "rect"; rect: PanelRect | null };

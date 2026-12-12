@@ -3,7 +3,7 @@
 "use strict";
 
 const path = require("path");
-const { startSession, chat } = require("./lib");
+const { wake, startSession, chat } = require("./lib");
 
 const REPO = path.resolve(__dirname, "..", "..");
 
@@ -36,7 +36,7 @@ module.exports = {
                 t.openPage({ kind: "markdown", path: path.join(REPO, "mind", "system-prompt.md") }, "system-prompt.md");
                 await t.screen("template", "The template", "mind/system-prompt.md, as written: the blanks in {{…}} are filled at each session's start. Every paragraph can take a comment.");
                 t.openPage({ kind: "markdown", path: path.join(REPO, "mind", "first-meeting.md") }, "first-meeting.md");
-                await t.screen("first-meeting", "The first meeting", "mind/first-meeting.md: it fills {{FIRST_MEETING}} until a session has answered the writer once, if Euterpe's memory holds nothing yet. Any other time, that blank goes, with its line.");
+                await t.screen("first-meeting", "The first meeting", "mind/first-meeting.md: it fills {{FIRST_MEETING}} until Euterpe has answered something the writer did (wrote and paused, chatted, carried it, decided on its edit); then ~/.euterpe/.met says they've met. Any other time, that blank goes, with its line.");
                 t.showTab("draft.md");
                 await startSession(t);
                 show(t, "The instructions, as a session on Claude writes them", t.mind.instructions, "mind/system-prompt.md", "doc");
@@ -47,7 +47,7 @@ module.exports = {
             id: "mind-instructions-later",
             title: "Euterpe's instructions, once they've met",
             summary: "A later session: no first meeting in them.",
-            world: { globalState: { metWriter: true } },
+            world: { files: { "~/.euterpe/.met": "Euterpe met you on 2026-12-01: its sessions skip the introductions. Delete this file to meet again.\n" } },
             async run(t) {
                 await startSession(t);
                 if (/## Your first session together/.test(t.mind.instructions || "")) { throw new t.ScenarioError("a later session's instructions shouldn't have the first meeting"); }
@@ -87,9 +87,8 @@ module.exports = {
             world: {},
             async run(t) {
                 const first = t.mind.turn({ kind: "session_start" });
-                t.run("euterpe.startSession");
+                await wake(t);
                 const start = await first;
-                await t.overlay.ready();
                 start.reply({ expression: "reading", say: null, notes: 0, action: null });
                 show(t, "The first perception (session_start)", start.text, "src/perception.ts");
                 await t.screen("start", "The first look", "The whole draft, with the time, the file, the cursor, the writer's activity.");
@@ -100,7 +99,7 @@ module.exports = {
                 p.reply({ expression: "reading", say: null, notes: 1, action: null });
                 show(t, "A pause", p.text, "src/perception.ts");
                 await t.screen("pause", "A look after a pause", "Only what changed since the last look, as a diff.");
-                await t.overlay.do("openChat");
+                await t.panel.do("openChat");
                 const c = await chat(t, "Is the last sentence too abrupt?", undefined, { open: false });
                 c.reply({ expression: "thinking", say: "A little. Earn it: one sentence on what the line was.", notes: 1, action: null });
                 show(t, "A chat", c.text, "src/mind.ts");
@@ -135,7 +134,7 @@ module.exports = {
             async run(t) {
                 await startSession(t, { hello: { expression: "smug", say: "I've got thoughts already.", notes: 2, action: null } });
                 const turn = t.mind.turn({ kind: "chat" });
-                await t.overlay.do("badge");
+                await t.panel.do("badge");
                 const n = await turn;
                 n.reply({ expression: "smug", say: "Two things…", notes: 0, action: null });
                 show(t, "The notes request", n.text, "src/session.ts");

@@ -7,6 +7,38 @@
     <link rel="stylesheet" href="style.css" />
 </head>
 <body>
+    <!-- In VS Code's panel (app.js, setMode, renderHome): during a session, a strip with what the
+         writer can do with it; under it, what stands in the way of a session, and, while Euterpe sleeps
+         there, the way to wake her. -->
+    <div id="top">
+        <div id="bar" class="hidden">
+            <button id="bar-move" class="bar-btn">
+                <svg class="icon-out" viewBox="0 0 16 16"><path d="M9.5 2.5h4v4M13.5 2.5l-6 6M11.5 9v4.5h-9v-9H7" /></svg>
+                <svg class="icon-back" viewBox="0 0 16 16"><path d="M13.5 2.5l-6 6M7.5 4.5v4h4M11.5 10v3.5h-9v-9H6" /></svg>
+                <span id="bar-move-label">Let out</span>
+            </button>
+            <button id="bar-end" class="bar-btn" title="End the writing session">
+                <svg viewBox="0 0 16 16"><path d="M8 1.8v6M4.8 4a5 5 0 1 0 6.4 0" /></svg>
+                <span>End session</span>
+            </button>
+            <button id="bar-settings" class="bar-btn" title="Euterpe's settings">
+                <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.6" /><circle cx="8" cy="8" r="1.8" /><path class="teeth" d="M12.6 8h1.8M11.25 11.25l1.28 1.28M8 12.6v1.8M4.75 11.25l-1.28 1.28M3.4 8H1.6M4.75 4.75L3.47 3.47M8 3.4V1.6M11.25 4.75l1.28-1.28" /></svg>
+                <span>Settings</span>
+            </button>
+        </div>
+        <div id="home" class="hidden">
+            <div id="home-problem" class="hidden pixel-frame">
+                <p id="home-problem-text"></p>
+                <button id="home-fix" class="home-btn primary pixel-frame"></button>
+            </div>
+            <div id="home-wake-row">
+                <button id="home-wake" class="home-btn primary pixel-frame">Wake Euterpe</button>
+                <p id="home-hint">or drag it out of the panel</p>
+            </div>
+            <button id="home-settings" class="home-link">Settings</button>
+        </div>
+    </div>
+
     <div id="chat-panel" class="hidden pixel-frame">
         <div class="resize-edge" data-edge="n"></div>
         <div class="resize-edge" data-edge="s"></div>

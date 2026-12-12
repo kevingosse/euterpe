@@ -154,12 +154,12 @@ module.exports = {
                 const qp = await t.quickPick({ title: "Euterpe's Mascot" });
                 qp.pick(/Make One with Euterpe/);
                 const tt = await turn;
-                await t.overlay.do("openChat");
+                await t.panel.do("openChat");
                 await t.screen("asked", "The writer's request, in the chat", "Make One with Euterpe sends this, as the writer.");
                 const offered = t.notification({ text: /made you a mascot/, timeout: 45_000 });
                 tt.reply({ tools: [{ name: "offer_mascot", args: { file: "mascots/sprout.json" } }], expression: "excited", action: "jump", say: "Meet Sprout: a drop of green ink with legs. Want to try it on?", notes: 0 });
                 const offer = await offered;
-                await t.overlay.do("closeChat");
+                await t.panel.do("closeChat");
                 await t.screen("offer", "The offer", "Wear it, see it first, or not now: the writer decides.");
                 offer.click("Preview");
                 await sheetOf(t, "Sprout");

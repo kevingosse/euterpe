@@ -11,7 +11,7 @@ node bench --no-open --port=7400
 
 - **The tour** (left) is Euterpe's scenarios, chapter by chapter. Click one to play it. It stops at each screen worth reviewing: the right side says what you're looking at and when a writer meets it.
 - **Next** (N or Enter) marks the screen reviewed and plays on. **R** restarts the scenario. **T** hides the tour.
-- **Comment** (C, or Alt+click at any time): point at anything on the desktop (the VS Code window, Euterpe's overlay, the settings window, a browser page), click it, and say what should change. *About the whole screen instead* comments on the screen as a whole. Tags (Wording, Remove, Bug…) are optional.
+- **Comment** (C, or Alt+click at any time): point at anything on the desktop (the VS Code window, Euterpe's panel or its own window, the settings window, a browser page), click it, and say what should change. *About the whole screen instead* comments on the screen as a whole. Tags (Wording, Remove, Bug…) are optional.
 - **Comments** lists every comment, and lets you edit, reclassify or delete one. Claude marks each comment it acts on as done, with a word on what it did.
 - **Coverage** lists every text in Euterpe's sources (found by reading them, see `server/extract.js`), and whether a screen you reviewed showed it. "Never on screen" texts are the ones no scenario reaches (most can't be reached: a broken install, a mascot file with a mistake in it, another platform). Each row has a comment button: comment on those texts right there.
 - **Play freely** lets go of the scenario: the world is yours. Click buttons, run commands (the title bar's search box opens the command palette), type in the draft, talk to Euterpe. Euterpe's mind answers from its panel on the right (*Euterpe's mind*), or stays silent on its own.
@@ -31,7 +31,7 @@ Nothing on screen is a copy of Euterpe's text: the bench runs the real extension
 - To show what's on screen while Euterpe waits on the network (Choose Model listing a plan's models, Check Setup), the bench holds the answer at that screen.
 - The mind's words are the scenario's (or yours, from its panel), not a model's. Euterpe's own words around them are real.
 - Minutes Euterpe would wait for (a stuck turn) pass in seconds.
-- Reloading the bench's page during a scenario loses the overlay's window: restart the scenario (R).
+- Reloading the bench's page during a scenario loses Euterpe's window: restart the scenario (R).
 
 ## Writing a scenario
 
@@ -44,13 +44,13 @@ Scenarios are in `scenarios/`, a file per chapter (`scenarios/index.js` lists th
     summary: "Shown in the tour, under the title.",
     world: { claude: { version: "2.1.204" } },            // see host/world.js
     async run(t) {                                       // see host/driver.js
-        t.run("euterpe.startSession");                   // a command, as the writer runs it
+        await t.panel.do("click", "#home-wake");         // Wake Euterpe, in its panel
         await t.notification({ text: /too old/ });       // what Euterpe shows…
         await t.screen("error", "Claude Code is too old", "Where and when a writer meets this.");
     },
 }
 ```
 
-`t.screen()` stops for review. Other waits (`t.modal`, `t.quickPick`, `t.input`, `t.progress`, `t.dialog`, `t.mind.turn`, `t.browser.next`, `t.session.started`…) give handles to act with (`click`, `pick`, `type`, `accept`, `reply`, `answer`…). `scenarios/lib.js` has the common steps (start a session, chat). An API request that would be answered while a screen is reviewed can be held: `network: { hold: ["/models"] }` in the world, until `t.release("network")`. GitHub Copilot's models, VS Code's answer to Euterpe and a refusal for every request are the world's `copilot` (see `host/world.js`), and change mid-scenario with `t.copilot({...})`; a turn on Copilot fails as a reply says (`{ error: { code: "Blocked", message } }`).
+`t.screen()` stops for review. `t.panel` is Euterpe in its panel (asleep there between sessions, in it during one), `t.overlay` its own window once it's out of the panel (`moveOut` and `carryOut` in `scenarios/lib.js`; a scripted drag moves Electron's pointer too, so the window follows it). Other waits (`t.modal`, `t.quickPick`, `t.input`, `t.progress`, `t.dialog`, `t.mind.turn`, `t.browser.next`, `t.session.started`…) give handles to act with (`click`, `pick`, `type`, `accept`, `reply`, `answer`…). `scenarios/lib.js` has the common steps (start a session, chat). An API request that would be answered while a screen is reviewed can be held: `network: { hold: ["/models"] }` in the world, until `t.release("network")`. GitHub Copilot's models, VS Code's answer to Euterpe and a refusal for every request are the world's `copilot` (see `host/world.js`), and change mid-scenario with `t.copilot({...})`; a turn on Copilot fails as a reply says (`{ error: { code: "Blocked", message } }`).
 
 `node bench/dev/run-all.js [chapter or scenario ids] --shots=<dir>` plays scenarios in a headless Chrome (`dev/chrome.js`), passing every screen and saving a screenshot of each, and reports what broke. (It marks the screens it passes as reviewed: delete `bench/review.json` afterwards, or keep a copy.)

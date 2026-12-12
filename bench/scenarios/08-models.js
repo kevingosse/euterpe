@@ -72,7 +72,7 @@ module.exports = {
                 await box.type("claude-opus-9");
                 box.accept();
                 await t.notification({ text: /from now on/ });
-                await t.overlay.do("openChat");
+                await t.panel.do("openChat");
                 await chat(t, "Ready?", { error: "There's an issue with the selected model (claude-opus-9). It may not exist or you may not have access to it. Run --model to pick a different model." }, { open: false });
                 await t.notification({ text: /back on/ });
                 await t.screen("back", "Back on Sonnet", "The turn runs again on the model before, and the setting goes back too.");

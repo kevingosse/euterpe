@@ -1,10 +1,12 @@
 // Chapter 1: what a writer meets before any session.
 "use strict";
 
+const { panelShows } = require("./lib");
+
 module.exports = {
     id: "first-contact",
     title: "1. First contact",
-    intro: "Before any session: Euterpe's page in the Extensions view, its place in the status bar, its commands, and its part of VS Code's Settings.",
+    intro: "Before any session: Euterpe's page in the Extensions view, its panel, its commands, and its part of VS Code's Settings.",
     scenarios: [
         {
             id: "marketplace",
@@ -15,17 +17,17 @@ module.exports = {
                 t.openPage({ kind: "extension", tab: "details" }, "Extension: Euterpe");
                 await t.screen("details", "The extension's page", "The top of Euterpe's page in VS Code's Extensions view (and on the Marketplace): its name, its one-line description, then the README. Scroll through it: every paragraph can take a comment.");
                 await t.page.do("extension-tab", "features");
-                await t.screen("features", "Features: what Euterpe contributes", "VS Code's Features tab lists the commands (with their titles and keybinding), the settings (with their descriptions and defaults) and the status bar icons, from package.json.");
+                await t.screen("features", "Features: what Euterpe contributes", "VS Code's Features tab lists the commands (with their titles and keybinding), the settings (with their descriptions and defaults) and Euterpe's icons, from package.json.");
             },
         },
         {
             id: "status-idle",
-            title: "The status bar, before a session",
-            summary: "VS Code just started, with a draft open: Euterpe sits in the status bar.",
+            title: "Euterpe's panel, before a session",
+            summary: "VS Code just started, with a draft open: Euterpe sleeps in its panel.",
             world: {},
             async run(t) {
-                await t.until(() => t.status(), { what: "Euterpe's status bar item" });
-                await t.screen("idle", "Euterpe in the status bar", "Bottom right: Euterpe's item, and the tooltip it shows on hover (with a link to Euterpe's settings). A click starts a session.", { focus: "status-tooltip" });
+                await panelShows(t, (h) => h.mode === "asleep" && h.home, "Euterpe asleep");
+                await t.screen("idle", "Asleep in its panel", "Euterpe's home, in the secondary side bar (shown once, the first time). Wake Euterpe, a click on it, or dragging it out of the panel starts a session.");
             },
         },
         {
@@ -35,7 +37,7 @@ module.exports = {
             world: {},
             async run(t) {
                 await t.page.do("palette", "Euterpe");
-                await t.screen("palette", "The command palette", "Euterpe's commands, as the palette lists them before a session. End Writing Session only shows during a session, Accept and Reject only while an edit waits for you, and Toggle Writing Session and Session Menu never (they're the status bar item's).");
+                await t.screen("palette", "The command palette", "Euterpe's commands, as the palette lists them before a session. End Writing Session and Move Out of the Panel show during a session, Call Back to the Panel while Euterpe is in its window, Accept and Reject while an edit waits for you.");
                 await t.page.do("close-palette");
             },
         },

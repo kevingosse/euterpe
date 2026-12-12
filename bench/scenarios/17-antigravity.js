@@ -103,7 +103,7 @@ module.exports = {
                     expression: "proud", say: "One sentence could go faster. In the diff.", notes: 0, action: null,
                 });
                 await t.until(() => t.tabs().some((x) => /Euterpe's edit/.test(x.label)), { what: "the diff" });
-                await t.overlay.chat("In the diff");
+                await t.panel.chat("In the diff");
                 await t.screen("chat", "A chat, and an edit", "Euterpe's tools work on Antigravity as elsewhere.");
             },
         },
@@ -120,9 +120,9 @@ module.exports = {
                 qp.pick("Gemini 4 Flash");
                 await t.notification({ text: /from now on/ });
                 await t.screen("switched", "Gemini 4 Flash from now on", "agy starts again on it once the turn in flight is done; the conversation carries over.");
-                await t.overlay.do("openChat");
+                await t.panel.do("openChat");
                 await chat(t, "Still with me?", { expression: "happy", say: "Right here. Same post, quicker brain.", notes: 0, action: null }, { open: false });
-                await t.overlay.chat("quicker brain");
+                await t.panel.chat("quicker brain");
                 await t.screen("after", "The next turn", "On Gemini 4 Flash at Euterpe's effort (gemini-4-flash-low): the mind's panel shows it.");
             },
         },
@@ -133,9 +133,9 @@ module.exports = {
             world: agy(),
             async run(t) {
                 await startSession(t, { hello: AGY_HELLO });
-                await t.overlay.do("openChat");
+                await t.panel.do("openChat");
                 await chat(t, "Read it all again?", { error: "You have exhausted your capacity on this model. Your quota will reset after 2h13m." }, { open: false });
-                await t.overlay.chat("exhausted your capacity", 30_000);
+                await t.panel.chat("exhausted your capacity", 30_000);
                 await t.screen("quota", "Out of quota", "With agy's own words. Euterpe tries again at its next look.");
             },
         },

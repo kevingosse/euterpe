@@ -33,6 +33,16 @@ window.benchElectron = {
 };
 
 function sendCursor(w) { toProc(w, { type: "cursor", x: cursor.x, y: cursor.y }); }
+/**
+ * The pointer is at desktop point `p` (the scenario's hands, in VS Code's panel): every overlay
+ * process hears it, as Electron's screen would, a window waiting hidden to take Euterpe over too.
+ */
+export function moveCursor(p) {
+    cursor = { x: p.x, y: p.y };
+    const procs = new Map();
+    for (const w of wins.values()) { procs.set(w.proc, w); }
+    for (const w of procs.values()) { sendCursor(w); }
+}
 function deskPoint(e, frameOffset) {
     const r = desktop().getBoundingClientRect();
     return { x: (frameOffset ? frameOffset.left + e.clientX : e.clientX) - r.left, y: (frameOffset ? frameOffset.top + e.clientY : e.clientY) - r.top };
@@ -111,6 +121,7 @@ net.on("electron", async (m) => {
             w.frame = frame;
             frame.addEventListener("load", () => wireFrame(w));
             wins.set(id, w);
+            sendCursor(w);
             break;
         }
         case "load": {
@@ -224,5 +235,5 @@ export function resetElectron() {
     closeMenu();
 }
 
-/** The overlay's window (the first one that isn't offscreen). */
-export function overlayWindow() { return [...wins.values()].find((w) => !w.offscreen && w.frame?.contentWindow); }
+/** Euterpe's window, on screen (not offscreen, nor waiting hidden to take Euterpe over from VS Code's panel). */
+export function overlayWindow() { return [...wins.values()].find((w) => !w.offscreen && w.visible && w.frame?.contentWindow); }

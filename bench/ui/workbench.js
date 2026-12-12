@@ -2,7 +2,7 @@
 // own pages), the panel (output, terminals) and the status bar, kept as the extension host says
 // they are. The writer's typing in an editor goes back to the host as edits.
 import { net } from "./net.js";
-import { el, esc, icons, md, diffRows, markChange, plainIcons } from "./util.js";
+import { el, esc, icons, md, diffRows, markChange } from "./util.js";
 import { renderPage } from "./pages.js";
 
 export const W = {
@@ -138,7 +138,9 @@ export function renderAux() {
     for (const v of views) {
         const actions = el("div", { class: "title-actions" });
         for (const item of pkg.menus?.["view/title"] || []) {
-            if (item.when && !new RegExp(`view\\s*==\\s*${v.id.replace(/\./g, "\\.")}\\b`).test(item.when)) { continue; }
+            // (this view's, and its other terms hold: the context keys the extension set)
+            const own = new RegExp(`view\\s*==\\s*${v.id.replace(/\./g, "\\.")}(?![\\w.])`);
+            if (item.when && (!own.test(item.when) || !whenTrue(item.when.replace(own, "true")))) { continue; }
             const cmd = (pkg.commands || []).find((c) => c.command === item.command);
             const icon = /\$\(([\w-]+)\)/.exec(cmd?.icon || "")?.[1] || "circle";
             const b = el("span", { title: cmd?.title || item.command, data: { command: item.command, manifest: "view/title" } }, el("i", { class: `codicon codicon-${icon}` }));
@@ -506,9 +508,4 @@ export function hideTooltip() {
     W.tooltip = null; W.tooltipPinned = false; renderStatus();
     const toasts = W.root?.querySelector("#vsc-toasts");
     if (toasts) { toasts.style.bottom = ""; }
-}
-export function showEuterpeTooltip() {
-    const i = W.status.find((x) => /Euterpe/.test(plainIcons(x.text)) || /euterpe/.test(x.text));
-    if (i) { showTooltip(i, null, true); }
-    return !!i;
 }

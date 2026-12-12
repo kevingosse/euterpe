@@ -1,9 +1,10 @@
 import * as assert from "node:assert/strict";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import { ATTENTION } from "../attention";
-import { assemblePrompt, firstMeeting, platformName } from "../prompt";
+import { assemblePrompt, breaksTheIce, haveMet, markMet, MET_FILE, platformName } from "../prompt";
 
 const FILL = {
     firstMeeting: "", persona: "Be kind.", memoryDir: "C:\\Users\\writer\\.euterpe", platform: "Windows (x64)", editor: "Visual Studio Code",
@@ -47,13 +48,15 @@ test("the first meeting's part has its blanks filled, and leaves no trace when i
         "Rules.\r\n\r\n## Hello\n\nYou write in Visual Studio Code.\n\n## Memory\r\n");
 });
 
-test("Euterpe meets a writer for the first time when no session has answered them and its memory holds nothing", () => {
-    assert.equal(firstMeeting(false, null), true);
-    assert.equal(firstMeeting(false, ""), true);
-    assert.equal(firstMeeting(false, "# Euterpe memory\n"), true);
-    assert.equal(firstMeeting(false, "  \r\n# Euterpe memory\r\n\r\n## The writer\r\n"), true);
-    assert.equal(firstMeeting(true, null), false);
-    assert.equal(firstMeeting(false, "# Euterpe memory\n\n- Writes in French, chats in English.\n"), false);
+test("Euterpe and the writer have met once it has answered something they did, remembered in its home", () => {
+    const home = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "euterpe-met-")), "home");
+    assert.equal(haveMet(home), false, "a home that isn't there yet");
+    markMet(home, new Date("2026-12-12T17:30:00Z"));
+    assert.equal(haveMet(home), true);
+    assert.match(fs.readFileSync(path.join(home, MET_FILE), "utf8"), /met you on 2026-12-12.*Delete this file to meet again/);
+    // the hello alone doesn't break the ice: something the writer did, answered, does
+    for (const r of ["session_start", "heartbeat", "idle", "doc_switch", "run", "session_end", undefined] as const) { assert.equal(breaksTheIce(r), false, r); }
+    for (const r of ["pause", "chat", "picked_up", "edit_review"] as const) { assert.equal(breaksTheIce(r), true, r); }
 });
 
 test("a persona is inserted as written, replacement patterns included", () => {

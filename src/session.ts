@@ -19,14 +19,14 @@ import { MindConsole } from "./mindConsole";
 import { defaultModel, modelName, modelSetting, sameModel } from "./models";
 import { ModelApi, OpenAIMind, PlanAuth } from "./openaiMind";
 import { OverlayBridge } from "./overlayBridge";
-import { PanelBridge, PanelHost } from "./panel";
-import { Presence, Scene } from "./presence";
-import { PerceptionWriter } from "./perception";
+import { FromPanelSession, Look, PanelBridge, PanelHost } from "./panel";
+import { Scene } from "./presence";
+import { PerceptionReason, PerceptionWriter } from "./perception";
 import { PendingRuns } from "./runs";
 import { choosePersona, Persona } from "./personas";
 import { assemblePrompt, platformName } from "./prompt";
 import { Decision, EditProposals } from "./proposals";
-import { Arrival, FromOverlay, HostState, MindResponse, ToOverlay } from "./protocol";
+import { ArrivalAt, HostState, MindResponse, ToOverlay } from "./protocol";
 import { Endpoint, Provider, providerName } from "./providers";
 import { displayName, isWatchable, Sensors } from "./sensors";
 
@@ -36,6 +36,8 @@ const API_COMPACT_WINDOW = 240_000;
 /** On GitHub Copilot, the share of the model's window a conversation fills before it's summarized (the size is an estimate). */
 const COPILOT_WINDOW_SHARE = 0.7;
 const NOTES_REQUEST = "[The writer clicked your notes badge — they'd like the notes you're holding.]";
+/** A window that waits, hidden, for Euterpe to be carried out of the panel goes after this long unused. */
+const SPARE_WINDOW_MS = 60_000;
 
 /** What the mind hears about its proposed edits, and the ones it offered (`offer`: its label), in the next perception. */
 const DECISIONS: Record<Decision, (file: string, offer: string | null) => string> = {
@@ -47,7 +49,8 @@ const DECISIONS: Record<Decision, (file: string, offer: string | null) => string
 
 export type SessionEvent =
     | { kind: "started" }
-    | { kind: "response"; response: MindResponse; turn: "chat" | "perception" }
+    /** `reason`: why the mind looked (a chat's is "chat"). */
+    | { kind: "response"; response: MindResponse; turn: "chat" | "perception"; reason?: PerceptionReason }
     | { kind: "turn-error"; text: string }
     | { kind: "ended" };
 
@@ -59,6 +62,8 @@ export interface SessionHooks {
     onEvent?: (e: SessionEvent) => void;
     /** Show the writer a mascot's model sheet (for an offer from the mind). */
     previewMascot?: (m: Mascot) => Promise<void>;
+    /** Euterpe went into her window (away), or back into the panel. */
+    onMoved?: (away: boolean) => void;
     /** Sign in with ChatGPT again (the mind's sign-in ended): true once signed in. */
     signIn?: () => Promise<boolean>;
     /** The mind waits for the writer to sign in again (true), or goes on (false). */
@@ -94,15 +99,27 @@ export function resolveConfigDir(setting: string): string {
     return dir;
 }
 
-/** One writing session: the mind, Euterpe's window or panel, and the sensors on the writer's documents. */
+/**
+ * One writing session: the mind, Euterpe in VS Code's panel (and in a window of her own, when the
+ * writer carries her out of it), and the sensors on the writer's documents.
+ */
 export class WritingSession implements vscode.Disposable {
     private mind: Mind | null = null;
-    /** Where Euterpe is: her window, or VS Code's panel (euterpe.panel). */
-    private body: Presence | null = null;
+    /** Euterpe in VS Code's panel: there all session long, showing her, or the chat while she's away. */
+    private panel: PanelBridge | null = null;
+    /** Her window: she's away in it, or it waits, hidden, for her to be carried out of the panel. */
+    private window: OverlayBridge | null = null;
+    /** She's in her window (it took her over), not in the panel. */
+    private away = false;
+    /** Where the writer's pointer is, carrying her out of the panel: past its edge, back in, or let go out there. */
+    private carrying: "out" | "in" | "dropped" | null = null;
+    /** Where it left the panel, carrying her: for a window that comes up after they let go. */
+    private outAt: ArrivalAt | null = null;
+    private spareTimer: NodeJS.Timeout | null = null;
     /** What she shows, wherever she is: a new window, or the panel, shows the session so far. */
     private readonly scene = new Scene();
-    /** Opens her in a window or the panel (set up by start()). */
-    private opening: ((where: "window" | "panel", resume: boolean, arrival?: Arrival | null) => Presence) | null = null;
+    /** Opens a window for her, hidden until it takes her over (set up by start()). */
+    private opening: (() => OverlayBridge) | null = null;
     private sensors: Sensors | null = null;
     private proposals: EditProposals | null = null;
     private tools: McpServer | null = null;
@@ -181,22 +198,22 @@ export class WritingSession implements vscode.Disposable {
         const scale = Math.min(6, Math.max(1, Math.round(cfg.get<number>("avatarScale") ?? 4)));
         // Off Claude, a pack that doesn't hold up leaves the default pack on stage, never Clawd.
         const fallback = provider === "claude" ? null : findMascot(defaultMascot(provider), bundledMascots, "", provider);
-        this.opening = (where, resume, arrival) => (where === "panel"
-            ? new PanelBridge(this.runtime.panel, {
-                pageDir: path.join(overlayDir, "renderer"), scale, theme: provider, mascot: this.mascot, fallback, scene: this.scene, resume, log,
-            })
-            : new OverlayBridge({
-                overlayDir, electronPath: this.runtime.electronPath, scale, mascotFile: this.mascot.file, fallbackMascotFile: fallback?.file ?? null,
-                theme: provider, host: hostState(), log, scene: this.scene, resume, arrival,
-            }));
-        const body = this.open(inPanel() ? "panel" : "window", false);
-        // The window stays in VS Code's (the one with the focus), or anywhere: it hears when either
-        // changes. Euterpe moves to the panel, or out of it, when the writer says.
+        const look: Look = {
+            pageDir: path.join(overlayDir, "renderer"), scale, theme: provider,
+            mascot: { id: mascot.id, pack: mascot.pack }, fallback: fallback ? { id: fallback.id, pack: fallback.pack } : null,
+        };
+        const panel = new PanelBridge(this.runtime.panel, look, { scene: this.scene, mode: "here", reveal: true, log });
+        this.panel = panel;
+        panel.on("message", (msg: FromPanelSession) => this.heard(msg, "panel"));
+        this.opening = () => new OverlayBridge({
+            overlayDir, electronPath: this.runtime.electronPath, scale, mascotFile: this.mascot.file, fallbackMascotFile: fallback?.file ?? null,
+            theme: provider, host: hostState(), log, scene: this.scene, resume: true, standby: true,
+        });
+        // Her window stays in VS Code's (the one with the focus), or anywhere: it hears when either changes.
         this.watchers.push(
-            vscode.window.onDidChangeWindowState(() => this.body?.host(hostState())),
+            vscode.window.onDidChangeWindowState(() => this.window?.host(hostState())),
             vscode.workspace.onDidChangeConfiguration((e) => {
-                if (e.affectsConfiguration("euterpe.stayInWindow")) { this.body?.host(hostState()); }
-                if (e.affectsConfiguration("euterpe.panel")) { void this.move(inPanel() ? "panel" : "window"); }
+                if (e.affectsConfiguration("euterpe.stayInWindow")) { this.window?.host(hostState()); }
             }),
         );
 
@@ -338,22 +355,29 @@ export class WritingSession implements vscode.Disposable {
         }
         this.mind = mind;
 
+        // A silent look that fails now and then isn't worth bothering the writer about. One is when it
+        // says something they need to know (a usage limit), and when looks fail before Euterpe has said
+        // a word (they're waiting for its hello) or keep failing: told once, until a turn works again.
+        let answered = false, failing = 0, told = false;
         mind.on("response", (r: MindResponse, turn: "chat" | "perception", view?: TurnView) => {
+            answered = true;
+            failing = 0;
+            told = false;
             // (the edits it offered this turn go with its words)
             const offers = proposals.takeOffers();
             // It read what the writer had just written, at their pause, and let them be.
             const looked = view?.reason === "pause" && !view.unchanged && !r.say && !r.action && !offers.length;
             this.show({ type: "mind", expression: r.expression, say: r.say, notes: r.notes, action: r.action, ...(offers.length ? { offers } : {}), ...(looked ? { looked } : {}) });
             this.show({ type: "status", state: "idle" });
-            this.hooks.onEvent?.({ kind: "response", response: r, turn });
+            this.hooks.onEvent?.({ kind: "response", response: r, turn, reason: view?.reason });
         });
         mind.on("thinking", () => this.show({ type: "status", state: "thinking" }));
         mind.on("turn-error", (text: string, turn: "chat" | "perception") => {
             proposals.dropOffers();
             this.show({ type: "status", state: "idle" });
-            // A failed silent perception isn't worth bothering the writer about
-            // unless it says something they need to know (e.g. a usage limit).
-            if (turn === "chat" || /limit|auth|log ?in|credit|key/i.test(text)) {
+            failing++;
+            if (turn === "chat" || /limit|auth|log ?in|credit|key/i.test(text) || (!told && (!answered || failing > 1))) {
+                told = true;
                 this.show({ type: "error", text });
             }
             this.hooks.onEvent?.({ kind: "turn-error", text });
@@ -406,7 +430,7 @@ export class WritingSession implements vscode.Disposable {
         });
 
         try {
-            await body.start();
+            await panel.start();
             if (this.tools) {
                 await this.tools.start();
                 this.writeToolsConfig(this.tools, ownTools.map((t) => t.name));
@@ -415,21 +439,21 @@ export class WritingSession implements vscode.Disposable {
             this.teardown();
             throw err;
         }
-        if (this.ending || this.finished) { return; } // ended while Euterpe's window was starting
+        if (this.ending || this.finished) { return; } // ended while it was starting
         mind.start();
         sensors.start();
         log(`session started on ${sensors.watched?.fileName ?? "no document yet"} (workspace ${workspaceDir})`);
         this.hooks.onEvent?.({ kind: "started" });
     }
 
-    /** Where Euterpe is: her window, or VS Code's panel. */
-    get where(): "window" | "panel" | undefined {
-        return this.body?.where;
+    /** Where Euterpe is: in VS Code's panel, or away in her window. */
+    get where(): "window" | "panel" {
+        return this.away ? "window" : "panel";
     }
 
-    /** "Talk to Euterpe": in the panel, its chat opens for it (true); elsewhere VS Code asks. */
+    /** "Talk to Euterpe": the panel's chat opens for it (true), wherever she is. */
     talkInPlace(): boolean {
-        return !!this.body && !this.ending && this.body.talk();
+        return !!this.panel && !this.ending && this.panel.talk();
     }
 
     /** The writer said something from VS Code ("Talk to Euterpe"): same path as the overlay chat. */
@@ -525,7 +549,9 @@ export class WritingSession implements vscode.Disposable {
                     await new Promise((resolve) => setTimeout(resolve, readingDelay(r.say)));
                 }
             }
-            await this.body?.shutdown(4_000);
+            // (from her window, she comes back to the panel asleep)
+            this.clearSpare();
+            await Promise.all([this.window?.shutdown(4_000, !this.away), this.panel?.shutdown(4_000)]);
             this.teardown();
         })();
         return this.ending;
@@ -534,7 +560,8 @@ export class WritingSession implements vscode.Disposable {
     /** Immediate teardown, no goodbye (VS Code is closing). */
     dispose(): void {
         this.sensors?.stop();
-        this.body?.dispose();
+        this.window?.dispose();
+        this.panel?.dispose();
         this.mind?.dispose(true);
         this.teardown();
     }
@@ -546,7 +573,9 @@ export class WritingSession implements vscode.Disposable {
         this.mind?.dispose();
         this.proposals?.dispose();   // an edit still under review is withdrawn, its diff closed
         this.tools?.close();
-        this.body?.dispose();
+        this.clearSpare();
+        this.window?.dispose();
+        this.panel?.dispose();
         for (const w of this.watchers.splice(0)) { w.dispose(); }
         // Terminal stays open for post-mortem reading; the next session replaces it.
         this.console?.sessionEnded();
@@ -559,86 +588,163 @@ export class WritingSession implements vscode.Disposable {
         this.hooks.onEnded();
     }
 
-    /** To Euterpe's window or panel, wherever she is. */
+    /** To Euterpe, wherever she is: the panel always hears it, and her window, while there's one. */
     private show(msg: ToOverlay): void {
-        this.body?.send(msg);
+        this.scene.record(msg);
+        this.panel?.send(msg);
+        this.window?.send(msg);
     }
 
-    /** Euterpe opens in a window or the panel: what she hears from there comes here. */
-    private open(where: "window" | "panel", resume: boolean, arrival?: Arrival | null): Presence {
-        const p = this.opening!(where, resume, arrival);
-        this.body = p;
-        p.on("message", (msg) => { if (this.body === p) { this.heard(msg); } });
-        // (a window that went away once is opened again: see OverlayBridge)
-        p.on("died", (why?: string, again?: boolean) => {
-            if (this.body !== p || this.ending) { return; }
-            if (why) { void vscode.window.showErrorMessage(`Euterpe's window couldn't start (${why}): ending the session.`); }
-            else if (again) { void vscode.window.showWarningMessage("Euterpe's window keeps closing — ending the session."); }
-            else { void vscode.window.showInformationMessage("Euterpe's window closed — ending the session."); }
-            void this.end(false);
-        });
-        return p;
-    }
-
-    private heard(msg: FromOverlay): void {
-        if (msg.type === "chat") {
-            this.show({ type: "user-echo", text: msg.text });
-            this.talk(msg.text);
-        } else if (msg.type === "notes") {
-            this.talk(NOTES_REQUEST);
-        } else if (msg.type === "close") {
-            this.hooks.log("writer closed Euterpe from the overlay");
-            void this.end(true);
-        } else if (msg.type === "proposal") {
-            if (msg.decision === "accept") { void this.proposals?.accept(msg.id); }
-            else if (msg.decision === "reject") { this.proposals?.reject(msg.id); }
-            else if (msg.decision === "show") { void this.proposals?.show(msg.id); }
-        } else if (msg.type === "panel") {
-            void updateSetting("panel", true).catch((err: Error) => this.hooks.log(`moving to the panel: ${err.message}`));
-        } else if (msg.type === "carried") {
-            if (this.handling.carried(msg.shaken === true, validWhereabouts(msg.to), Date.now())) { this.sensors?.wake("picked_up"); }
+    private heard(msg: FromPanelSession, from: "panel" | "window"): void {
+        switch (msg.type) {
+            case "chat":
+                this.show({ type: "user-echo", text: msg.text });
+                this.talk(msg.text);
+                return;
+            case "notes": this.talk(NOTES_REQUEST); return;
+            case "close":
+                this.hooks.log(`writer closed Euterpe from ${from === "panel" ? "the panel" : "its window"}`);
+                void this.end(true);
+                return;
+            case "proposal":
+                if (msg.decision === "accept") { void this.proposals?.accept(msg.id); }
+                else if (msg.decision === "reject") { this.proposals?.reject(msg.id); }
+                else if (msg.decision === "show") { void this.proposals?.show(msg.id); }
+                return;
+            case "carried":
+                // (from where she is: the panel's page keeps her while she's away, out of reach)
+                if ((from === "window") !== this.away) { return; }
+                if (this.handling.carried(msg.shaken === true, validWhereabouts(msg.to), Date.now())) { this.sensors?.wake("picked_up"); }
+                return;
+            // carried out of the panel, and back
+            case "carry": this.spare(); return;
+            case "out": this.carryOut(msg.at); return;
+            case "in": this.carryIn(); return;
+            case "drop": this.letGo(msg.at); return;
+            case "rect": this.window?.control({ type: "panel-rect", rect: msg.rect }); return;
+            case "taken": if (from === "window") { this.tookOver(); } return;
+            case "over-panel": if (from === "window") { this.panel?.over(msg.on); } return;
+            case "into-panel": if (from === "window") { this.callBack({ cx: msg.cx, cy: msg.cy }); } return;
+            // her window's menu, the panel's button
+            case "panel": case "callBack": this.callBack(); return;
+            case "letOut": if (from === "panel") { void this.moveOut(); } return;
         }
     }
 
     /**
-     * Euterpe moves to the panel, or out of it (euterpe.panel changed): she leaves where she is,
-     * then comes in there with the session so far. Out of a panel she's seen in, a window opens
-     * with her where she stood, and then the panel lets her go: she doesn't move.
+     * Picked up in the panel: a window gets ready, hidden, should they carry her out of it (a window
+     * takes a moment to come up). It goes again once she's been back in the panel a while.
      */
-    private async move(where: "window" | "panel"): Promise<void> {
-        const from = this.body;
-        if (!from || !this.opening || this.ending || this.finished || from.where === where) { return; }
-        this.hooks.log(where === "panel" ? "moving to the panel" : "moving out of the panel");
-        const arrival = where === "window" ? await from.handoff?.() ?? null : null;
-        // (the writer may have changed their mind meanwhile)
-        if (this.body !== from || this.ending || this.finished || (inPanel() ? "panel" : "window") !== where) { return; }
-        const to = this.open(where, true, arrival);
-        if (arrival) {
-            this.hooks.log("the window takes over where Euterpe stands");
-            const arrived = new Promise<void>((resolve) => {
-                const timer = setTimeout(resolve, 8_000);
-                to.on("message", (m) => { if (m.type === "arrived") { clearTimeout(timer); resolve(); } });
-            });
-            const started = await this.startBody(to);
-            if (started) { await arrived; }
-            await from.shutdown(1_000, true);
-            return;
+    private spare(): OverlayBridge | null {
+        if (this.ending || this.finished || !this.opening) { return null; }
+        this.carrying = null;
+        if (!this.window) {
+            const w = this.opening();
+            this.window = w;
+            w.on("message", (m: FromPanelSession) => { if (this.window === w) { this.heard(m, "window"); } });
+            w.on("died", (why?: string, again?: boolean) => this.windowDied(w, why, again));
+            const rect = this.runtime.panel.rect;
+            if (rect) { w.control({ type: "panel-rect", rect }); }
+            w.start().catch((err: Error) => this.windowDied(w, err.message));
         }
-        await from.shutdown(4_000);
-        if (this.body !== to || this.ending || this.finished) { return; }
-        await this.startBody(to);
+        this.keepSpare();
+        return this.window;
     }
 
-    /** Start the body a move opened; a window that can't start ends the session. */
-    private async startBody(to: Presence): Promise<boolean> {
-        try {
-            await to.start();
-            return true;
-        } catch (err) {
-            void vscode.window.showErrorMessage(`Euterpe's window couldn't start (${(err as Error).message}): ending the session.`);
-            void this.end(false);
-            return false;
-        }
+    /** Carried past the panel's edge: her window takes her there, in the writer's hand. */
+    private carryOut(at: ArrivalAt): void {
+        const w = this.spare();
+        if (!w) { return; }
+        this.carrying = "out";
+        this.outAt = at;
+        this.hooks.log("carried out of the panel");
+        w.control({ type: "take-over", at, drag: true });
+    }
+
+    /** Back into the panel before they let go: she's in it again, the window waits. */
+    private carryIn(): void {
+        if (this.carrying !== "out") { return; }
+        this.carrying = "in";
+        this.outAt = null;
+        this.hooks.log("carried back into the panel");
+        this.window?.control({ type: "standby" });
+        if (this.away) { this.moved(false); }
+        this.keepSpare();
+    }
+
+    /** Let go out of the panel: her window puts her down there (one still coming up opens there). */
+    private letGo(at: ArrivalAt | null): void {
+        const w = this.window;
+        if (!w || this.carrying !== "out") { return; }
+        this.carrying = "dropped";
+        this.hooks.log(`let go out of the panel${w.ready ? "" : ", before her window is up"}`);
+        if (w.ready) { w.control({ type: "drop" }); }
+        else { w.control({ type: "take-over", at: at ?? this.outAt, drag: false }); }
+        this.outAt = null;
+    }
+
+    /** Her window shows her: the panel lets her go, and keeps the chat. */
+    private tookOver(): void {
+        if (this.away || this.carrying === "in" || this.ending) { return; }
+        this.moved(true);
+    }
+
+    /** "Move Out of the Panel": her window takes her where she stands in it (where it was last, if the panel can't tell). */
+    async moveOut(): Promise<void> {
+        if (this.away || !this.panel || this.ending) { return; }
+        const at = await this.panel.handoff();
+        const w = this.spare();
+        if (!w || this.away) { return; }
+        this.carrying = "dropped";
+        w.control({ type: "take-over", at, drag: false });
+    }
+
+    /** Back into the panel (put down over it: there): her window hides, and goes after a while. */
+    callBack(at?: { cx: number; cy: number }): void {
+        if (!this.away || this.ending) { return; }
+        this.carrying = null;
+        this.window?.control({ type: "standby" });
+        this.moved(false, at);
+        void this.runtime.panel.reveal();
+    }
+
+    private moved(away: boolean, at?: { cx: number; cy: number }): void {
+        this.away = away;
+        this.panel?.setMode(away ? "away" : "here", at);
+        if (away) { this.clearSpare(); } else { this.keepSpare(); }
+        this.hooks.log(away ? "Euterpe is away in its window" : "Euterpe is back in the panel");
+        this.hooks.onMoved?.(away);
+    }
+
+    /** The window waits a while longer for her, hidden. */
+    private keepSpare(): void {
+        this.clearSpare();
+        if (this.away || !this.window) { return; }
+        this.spareTimer = setTimeout(() => {
+            this.spareTimer = null;
+            const w = this.window;
+            if (!w || this.away || this.carrying === "out") { return; }
+            this.window = null;
+            void w.shutdown(1_000, true);
+        }, SPARE_WINDOW_MS);
+    }
+
+    private clearSpare(): void {
+        if (this.spareTimer) { clearTimeout(this.spareTimer); }
+        this.spareTimer = null;
+    }
+
+    /** Her window is gone for good (it couldn't start, or kept closing): she's back in the panel. */
+    private windowDied(w: OverlayBridge, why?: string, again?: boolean): void {
+        if (this.window !== w) { return; }
+        this.window = null;
+        this.clearSpare();
+        w.dispose();
+        if (this.ending || this.finished) { return; }
+        const wasAway = this.away;
+        if (wasAway) { this.moved(false); }
+        if (why) { void vscode.window.showErrorMessage(`Euterpe's window couldn't start: ${why}`); }
+        else if (wasAway) { void vscode.window.showWarningMessage(again ? "Euterpe's window keeps closing: it's back in the panel." : "Euterpe's window closed: it's back in the panel."); }
     }
 
     /** A directory the extension ships (overlay/, mind/). */
@@ -695,10 +801,11 @@ export class WritingSession implements vscode.Disposable {
 
     /** A new body (the writer picked one): the old one walks off, the new one in, and the mind hears of it. */
     changeMascot(m: Mascot): void {
-        if (!this.body || this.ending || m.id === this.mascot.id) { return; }
+        if (!this.panel || this.ending || m.id === this.mascot.id) { return; }
         this.mascot = m;
-        this.body.send({ type: "mascot", id: m.id, pack: m.pack });
-        this.body.wear(m);
+        this.show({ type: "mascot", id: m.id, pack: m.pack });
+        this.panel.wear(m);
+        this.window?.wear(m);
         this.events.push(`you have a new body: ${m.name}, ${m.body}.`);
         this.hooks.log(`mascot: ${m.name}${m.file ? ` (${m.file})` : ""}`);
     }
@@ -761,10 +868,10 @@ export interface StartedWith {
 export interface SessionRuntime {
     /** The Electron executable for the overlay (electronRuntime.ts). */
     electronPath: string;
-    /** VS Code's panel, for Euterpe in it (euterpe.panel). */
+    /** VS Code's panel, Euterpe's home. */
     panel: PanelHost;
     mind: MindRuntime;
-    /** Euterpe meets the writer for the first time (prompt.ts, firstMeeting): its instructions say so. */
+    /** Euterpe and the writer haven't met yet (prompt.ts, haveMet): its instructions say so. */
     firstMeeting: boolean;
 }
 
@@ -779,11 +886,6 @@ export type MindRuntime =
     | { provider: "antigravity"; agyPath: string; models: AgyModel[] }
     | { provider: "openai"; endpoint: Endpoint; apiKey: string; model: string; chatgpt?: PlanAuth }
     | { provider: "copilot"; model: string; context: number; api: ModelApi };
-
-/** Euterpe is in VS Code's panel rather than in a window of her own (euterpe.panel). */
-function inPanel(): boolean {
-    return vscode.workspace.getConfiguration("euterpe").get<boolean>("panel") ?? false;
-}
 
 /** VS Code's focus, and whether Euterpe stays in its window (euterpe.stayInWindow). */
 function hostState(): HostState {

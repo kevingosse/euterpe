@@ -1,7 +1,7 @@
 // Chapter 10: Euterpe's mind on an OpenAI-compatible API, with the writer's own key.
 "use strict";
 
-const { HELLO, startSession, settingsInstead, chat } = require("./lib");
+const { HELLO, wake, startSession, settingsInstead, chat } = require("./lib");
 
 const OPENAI = "https://api.openai.com/v1";
 const KEY = (origin, key) => ({ [`euterpe.apiKey:${origin}`]: key });
@@ -29,13 +29,12 @@ module.exports = {
                 box.accept();
                 await t.webview.do("wait", ".key-set");
                 const first = t.mind.turn({ kind: "session_start" });
-                t.run("euterpe.startSession");
+                await wake(t);
                 const turn = await first;
-                await t.overlay.ready();
                 const answered = t.session.response();
                 turn.reply({ ...HELLO, say: "Hey you. Inky, on OpenAI's API today. A benchmark post that admits the benchmark lied? I'm hooked." });
                 await answered;
-                await t.overlay.bubble();
+                await t.panel.bubble();
                 await t.screen("session", "A session on OpenAI's API", "In Codex's periwinkle, in Inky.");
             },
         },
@@ -46,11 +45,10 @@ module.exports = {
             world: api("http://localhost:11434/v1", { settings: { openaiModel: "llama3.3:70b" } }),
             async run(t) {
                 const first = t.mind.turn({ kind: "session_start" });
-                t.run("euterpe.startSession");
+                await wake(t);
                 const turn = await first;
-                await t.overlay.ready();
                 turn.reply({ ...HELLO, say: "Hi! Running right here on your machine today." });
-                await t.overlay.bubble();
+                await t.panel.bubble();
                 await t.screen("session", "A session on Ollama", "No key asked for.");
             },
         },
@@ -106,7 +104,7 @@ module.exports = {
             world: api(OPENAI, { secrets: KEY("https://api.openai.com", "sk-proj-bench1234") }),
             async run(t) {
                 await startSession(t, { hello: { ...HELLO, say: "Hey. On OpenAI's API today." } });
-                await t.overlay.do("openChat");
+                await t.panel.do("openChat");
                 const cases = [
                     ["rate", { status: 429, type: "requests", code: "rate_limit_exceeded", message: "Rate limit reached for gpt-6.1-sol in organization org-bench on requests per min (RPM): Limit 500, Used 500." }, "rate-limiting", "Rate-limited", "Passing: Euterpe tries again at its next look."],
                     ["credit", { status: 429, type: "insufficient_quota", code: "insufficient_quota", message: "You exceeded your current quota, please check your plan and billing details." }, "out of credit", "Out of credit", ""],
@@ -126,11 +124,11 @@ module.exports = {
                     } else {
                         await chat(t, `Try ${key}?`, { error }, { open: false });
                     }
-                    await t.overlay.chat(expect, 30_000);
+                    await t.panel.chat(expect, 30_000);
                     await t.screen(key, title, notes);
                 }
                 await chat(t, "And offline?", { network: "getaddrinfo ENOTFOUND api.openai.com" }, { open: false });
-                await t.overlay.chat("couldn't reach", 30_000);
+                await t.panel.chat("couldn't reach", 30_000);
                 await t.screen("offline", "Out of reach", "No answer at all (no network, a wrong host).");
             },
         },
@@ -141,9 +139,8 @@ module.exports = {
             world: api(OPENAI, { secrets: KEY("https://api.openai.com", "sk-proj-revoked") }),
             async run(t) {
                 const first = t.mind.turn({ kind: "session_start" });
-                t.run("euterpe.startSession");
+                await wake(t);
                 const turn = await first;
-                await t.overlay.ready();
                 const ended = t.session.ended();
                 turn.reply({ error: { status: 401, code: "invalid_api_key", message: "Incorrect API key provided: sk-proj-****oked." } });
                 await t.notification({ text: /refused Euterpe's API key/ });
@@ -158,9 +155,8 @@ module.exports = {
             world: api(OPENAI, { secrets: KEY("https://api.openai.com", "sk-proj-bench1234"), settings: { openaiModel: "gpt-9" } }),
             async run(t) {
                 const first = t.mind.turn({ kind: "session_start" });
-                t.run("euterpe.startSession");
+                await wake(t);
                 const turn = await first;
-                await t.overlay.ready();
                 const ended = t.session.ended();
                 turn.reply({ error: { status: 404, code: "model_not_found", message: "The model `gpt-9` does not exist or you do not have access to it." } });
                 await t.notification({ text: /doesn't know the model/ });
@@ -175,7 +171,7 @@ module.exports = {
                 await box.type("gpt-9-mini");
                 box.accept();
                 await t.notification({ text: /from now on/ });
-                await t.overlay.do("openChat");
+                await t.panel.do("openChat");
                 await chat(t, "Ready?", { error: { status: 404, code: "model_not_found", message: "The model `gpt-9-mini` does not exist or you do not have access to it." } }, { open: false });
                 await t.notification({ text: /back on/ });
                 await t.screen("mid-session", "Unknown model, mid-session", "Euterpe goes back to the model before, and says so.");
@@ -188,9 +184,8 @@ module.exports = {
             world: api(OPENAI, { secrets: KEY("https://api.openai.com", "sk-proj-bench1234"), settings: { openaiModel: "gpt-6.1-sol-pro" } }),
             async run(t) {
                 const first = t.mind.turn({ kind: "session_start" });
-                t.run("euterpe.startSession");
+                await wake(t);
                 const turn = await first;
-                await t.overlay.ready();
                 const ended = t.session.ended();
                 turn.reply({ error: { status: 403, code: "model_not_allowed", message: "Project `proj_8Hk2Lm` does not have access to model `gpt-6.1-sol-pro`." } });
                 await t.notification({ text: /won't run Euterpe's mind/ });

@@ -159,6 +159,8 @@ function createDriver(ctx) {
         }));
     }
 
+    const away = () => !!last.context?.keys?.["euterpe.away"];
+
     const sessionEvents = new EventEmitter();
     let sub = null;
     const watchSession = () => {
@@ -237,7 +239,7 @@ function createDriver(ctx) {
         get ext() { return ctx.ext; },
         get net() { return ctx.net; },
         browserOpened: (p) => browserQueue.push(p),
-        /** Run a command as the writer would (palette, keybinding, status bar…); its promise. */
+        /** Run a command as the writer would (palette, keybinding, a view's title bar…); its promise. */
         run(command, ...args) {
             const p = Promise.resolve(wb.runCommand(command, ...args));
             p.catch((err) => log(`command ${command} failed: ${err.stack || err}`));
@@ -247,25 +249,29 @@ function createDriver(ctx) {
         quickPick, input, progress, dialog,
         screen, wait, until, type,
         note(text) { post({ type: "narration", text }); },
+        /** Euterpe's own window, once it's out of VS Code's panel (euterpe.moveOutOfPanel, or carried out). */
         overlay: {
-            /** The avatar's window is up, and connected to the extension. */
-            ready: () => until(() => ctx.overlayUp, { what: "the overlay's window", timeout: 30_000 }),
+            /** Its window is up, connected to the extension, and has taken Euterpe over: it's away from the panel. */
+            ready: () => until(() => ctx.overlayUp && away(), { what: "Euterpe's window to take it over from the panel", timeout: 30_000 }),
             do: (action, ...args) => act("overlay", action, ...args),
             /** Euterpe's bubble, up and done writing itself out: its text. */
             bubble: () => act("overlay", "wait-bubble"),
             /** The chat log says this (a message from Euterpe, the writer, or the system). */
             chat: (text) => act("overlay", "wait-chat", text),
         },
-        /** Euterpe in VS Code's panel (euterpe.panel): the same hands as in her window (overlay). */
+        /** Euterpe in VS Code's panel (euterpe.panel), its home: asleep there between sessions, in it during one. */
         panel: {
             ready: () => act("panel", "ready"),
             do: (action, ...args) => act("panel", action, ...args),
             bubble: () => act("panel", "wait-bubble"),
             chat: (text) => act("panel", "wait-chat", text),
+            /** What the panel shows at its top: { mode, home, problem, fix, wake, waking, bar (its first button's label, during a session), over }. */
+            home: () => act("panel", "home"),
         },
         webview: {
             do: (action, ...args) => act("webview", action, ...args),
-            panel: () => [...wb.panels.values()][0],
+            /** The first webview in an editor (Euterpe's settings window), not a side bar's view. */
+            panel: () => [...wb.panels.values()].find((p) => typeof p.reveal === "function"),
         },
         page: { do: (action, ...args) => act("workbench", action, ...args) },
         session: {
@@ -275,8 +281,10 @@ function createDriver(ctx) {
             turnError: () => sessionEvent("turn-error"),
         },
         mind, browser,
-        statusbar: () => last.statusbar?.items || [],
-        status: () => (last.statusbar?.items || []).find((i) => /Euterpe/.test(i.text || "")),
+        /** Euterpe is away from the panel, in its own window (the euterpe.away context key). */
+        away,
+        /** VS Code's context keys, as the extension set them (euterpe.sessionActive, euterpe.away…). */
+        context: () => ({ ...(last.context?.keys || {}) }),
         tabs: () => wb.tabs().map((t) => ({ id: t._id, label: t.label, kind: t._kind, active: t.isActive })),
         output: () => ctx.outputText(),
         /** Set a setting as the writer would in settings.json (user settings). */
