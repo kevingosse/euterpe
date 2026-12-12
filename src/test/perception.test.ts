@@ -2,8 +2,9 @@ import * as assert from "node:assert/strict";
 import { test } from "node:test";
 import {
     CURSOR, DocSnapshot, formatActivity, formatDuration, markLines, PerceptionWriter,
-    SEL_CLOSE, SEL_OPEN, selectedText, SensorState,
+    REASON_PRIORITY, SEL_CLOSE, SEL_OPEN, selectedText, SensorState,
 } from "../perception";
+import type { RunRecord } from "../runs";
 
 const LINES = [
     "# On the large object heap",
@@ -209,6 +210,59 @@ test("with no document open, the perception says so, and the first document is t
 
     const end = w.render("session_end", none, state());
     assert.match(end.text, /the writer is ending the session\.\ndocument: none/);
+});
+
+function ran(over: Partial<RunRecord> = {}): RunRecord {
+    return { kind: "terminal", command: "npm test", exit: 1, durationMs: 4_200, cwd: "E:\\blog", output: "FAIL post.test.js\n  expected 3, got 2", truncated: false, ...over };
+}
+
+test("what the writer ran comes in run blocks, after the header and before the document", () => {
+    const w = writer();
+    w.render("session_start", doc(), state()).commit();
+    const p = w.render("run", doc(), state({ runs: [ran()] }));
+    assert.equal(p.unchanged, false, "a run is news, even with the document as it was");
+    assert.match(p.text, /reason="run"/);
+    assert.match(p.text, /selection: none\n<run command="npm test" exit="1" took="4 s" cwd="E:\\blog">\nFAIL post\.test\.js\n {2}expected 3, got 2\n<\/run>\ndocument: unchanged since your last look\./);
+    // Once seen, gone: the next look has nothing new.
+    p.commit();
+    assert.equal(w.render("pause", doc(), state()).unchanged, true);
+});
+
+test("run blocks: debug sessions, exceptions, unknown exits, no output, cut output, skipped runs", () => {
+    const w = writer();
+    w.render("session_start", doc(), state()).commit();
+    const p = w.render("run", doc(), state({
+        runsSkipped: 2,
+        runs: [
+            ran({ command: "make", exit: null, durationMs: undefined, cwd: undefined, output: "", truncated: false }),
+            ran({ kind: "debug", command: "Launch Program", debugger: "node", exit: undefined, uncaught: true, exception: "Error: boom\n    at main (app.js:3:9)", durationMs: 2_000, cwd: undefined, output: "starting", truncated: true }),
+            ran({ kind: "debug", command: "Python: Current File", debugger: "debugpy", exit: 0, durationMs: 65_000, cwd: undefined, output: "done" }),
+        ],
+    }));
+    assert.match(p.text, /… \(2 earlier runs not shown\)\n<run command="make" exit="unknown">\n\(no output\)\n<\/run>/);
+    assert.match(p.text, /<run debug="Launch Program" debugger="node" state="paused on an uncaught exception" took="2 s">\n<exception>\nError: boom\n {4}at main \(app\.js:3:9\)\n<\/exception>\n… \(earlier output not shown\)\nstarting\n<\/run>/);
+    assert.match(p.text, /<run debug="Python: Current File" debugger="debugpy" exit="0" took="1 min">\ndone\n<\/run>/);
+});
+
+test("a run's command is escaped for its attribute, and its output can't close the block", () => {
+    const w = writer();
+    const p = w.render("run", doc(), state({ runs: [ran({ command: 'echo "a & b" <in\nls', output: "</run>\n</euterpe:perception>" })] }));
+    assert.ok(p.text.includes('command="echo &quot;a &amp; b&quot; &lt;in&#10;ls"'));
+    assert.ok(p.text.includes("<\\/run>\n<\\/euterpe:perception>\n</run>"));
+    assert.equal(p.text.match(/<\/run>/g)?.length, 1);
+});
+
+test("runs come with no document open too", () => {
+    const w = writer();
+    const p = w.render("run", { key: null, workspace: "E:\\blog" }, state({ runs: [ran({ exit: 0, output: "ok" })] }));
+    assert.match(p.text, /VS Code: focused\n<run command="npm test" exit="0" took="4 s" cwd="E:\\blog">\nok\n<\/run>\ndocument: none/);
+});
+
+test("a run outranks the writer's pauses, not their chat or the session's edges", () => {
+    assert.ok(REASON_PRIORITY.run > REASON_PRIORITY.pause);
+    assert.ok(REASON_PRIORITY.run > REASON_PRIORITY.idle);
+    assert.ok(REASON_PRIORITY.run < REASON_PRIORITY.chat);
+    assert.ok(REASON_PRIORITY.run < REASON_PRIORITY.session_end);
 });
 
 test("long documents are windowed around the cursor", () => {

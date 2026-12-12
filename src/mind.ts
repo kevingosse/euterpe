@@ -219,9 +219,9 @@ export abstract class Mind extends EventEmitter {
             return;
         }
         // Cost throttle: a pause/heartbeat with nothing new to see (a chat
-        // turn already carried the latest text) isn't worth a turn.
+        // turn already carried the latest text, or the run it was woken for) isn't worth a turn.
         if (turn.kind === "perception" && rendered.unchanged &&
-            (turn.reason === "pause" || turn.reason === "heartbeat")) {
+            (turn.reason === "pause" || turn.reason === "heartbeat" || turn.reason === "run")) {
             turn.waiters.forEach((w) => w(null));
             this.pump();
             return;

@@ -21,6 +21,7 @@ import { OverlayBridge } from "./overlayBridge";
 import { PanelBridge, PanelHost } from "./panel";
 import { Presence, Scene } from "./presence";
 import { PerceptionWriter } from "./perception";
+import { PendingRuns } from "./runs";
 import { choosePersona, Persona } from "./personas";
 import { assemblePrompt, platformName } from "./prompt";
 import { Decision, EditProposals } from "./proposals";
@@ -109,6 +110,8 @@ export class WritingSession implements vscode.Disposable {
     private readonly writer = new PerceptionWriter();
     /** Events for the next perception, until a turn carrying them succeeds. */
     private readonly events: string[] = [];
+    /** What the writer ran, for the next perception, until a turn carrying it succeeds. */
+    private readonly runs = new PendingRuns();
     private console: MindConsole | null = null;
     /** The session's own files (prompt, settings, tool config): private to the writer, removed at the end. */
     private tmpDir = "";
@@ -205,6 +208,10 @@ export class WritingSession implements vscode.Disposable {
             wake: (reason) => void this.mind?.requestPerception(reason),
             typing: (active) => this.show({ type: "activity", typing: active }),
             switched: (doc) => log(`following ${doc.fileName}`),
+            ran: (run) => {
+                log(`the writer ran ${run.kind === "debug" ? `${run.command} (debugger)` : run.command}: ${run.exit === undefined ? "stopped on an exception" : `exit ${run.exit ?? "unknown"}`}`);
+                this.runs.add(run);
+            },
         }, { attention, follow: cfg.get<boolean>("followActiveEditor") ?? true });
         this.sensors = sensors;
 
@@ -236,8 +243,9 @@ export class WritingSession implements vscode.Disposable {
             log,
             perceive: (reason: Parameters<Mind["requestPerception"]>[0]) => {
                 const events = this.events.slice();
-                const r = this.writer.render(reason, sensors.snapshot(), { ...sensors.state(), events });
-                return { ...r, commit: () => { r.commit(); this.events.splice(0, events.length); } };
+                const runs = this.runs.take();
+                const r = this.writer.render(reason, sensors.snapshot(), { ...sensors.state(), events, runs: runs.runs, runsSkipped: runs.skipped });
+                return { ...r, commit: () => { r.commit(); this.events.splice(0, events.length); runs.commit(); } };
             },
             invalidate: () => this.writer.invalidate(),
         };

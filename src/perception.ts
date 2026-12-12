@@ -8,6 +8,7 @@
 // jokes) without making Euterpe any less caught up.
 
 import { applyHunks, changedChars, diffLines, hunkHeader, toHunks } from "./lineDiff";
+import type { RunRecord } from "./runs";
 
 export type PerceptionReason =
     | "session_start"
@@ -16,6 +17,7 @@ export type PerceptionReason =
     | "doc_switch"
     | "idle"
     | "edit_review"
+    | "run"
     | "chat"
     | "session_end";
 
@@ -25,10 +27,11 @@ export const REASON_PRIORITY: Record<PerceptionReason, number> = {
     pause: 1,
     idle: 2,
     edit_review: 3,
-    chat: 4,
-    doc_switch: 5,
-    session_start: 6,
-    session_end: 7,
+    run: 4,
+    chat: 5,
+    doc_switch: 6,
+    session_start: 7,
+    session_end: 8,
 };
 
 export interface Position {
@@ -75,13 +78,17 @@ export interface SensorState {
     activity: { added: number; removed: number }[];
     /** Things that happened since the last perception Euterpe took in (e.g. the writer accepted an edit). */
     events?: string[];
+    /** What the writer ran since then (in VS Code's terminal, or under its debugger), oldest first. */
+    runs?: RunRecord[];
+    /** Runs before those, left out for room. */
+    runsSkipped?: number;
 }
 
 export interface RenderedPerception {
     text: string;
     /** Whether the document body was sent in full (vs a diff or "unchanged"). */
     full: boolean;
-    /** Nothing new: the document is exactly what Euterpe last saw (cursor and selection aside), and no events. */
+    /** Nothing new: the document is exactly what Euterpe last saw (cursor and selection aside), and no events or runs. */
     unchanged: boolean;
     /** Call once the turn carrying this perception succeeded: it becomes the new baseline. */
     commit(): void;
@@ -144,7 +151,8 @@ export class PerceptionWriter {
     render(reason: PerceptionReason, doc: DocSnapshot | NoDocument, state: SensorState): RenderedPerception {
         if (doc.key === null) {
             // Nothing to compare, and no baseline to move: the first document the writer opens is seen in full.
-            const text = `<euterpe:perception reason="${reason}">\n${renderHeaderWithout(reason, doc, state)}\ndocument: none — the writer hasn't opened one yet.\n</euterpe:perception>`;
+            const parts = [renderHeaderWithout(reason, doc, state), ...renderRuns(state), "document: none — the writer hasn't opened one yet."];
+            const text = `<euterpe:perception reason="${reason}">\n${parts.join("\n")}\n</euterpe:perception>`;
             return { text, full: false, unchanged: false, commit: () => { /* nothing to keep */ } };
         }
         const base = this.baselines.get(doc.key);
@@ -179,7 +187,7 @@ export class PerceptionWriter {
             body = renderFull(doc, this.opts.docCharCap);
         }
 
-        const parts = [header, body];
+        const parts = [header, ...renderRuns(state), body];
         if (selection) { parts.push(selection); }
         const text = `<euterpe:perception reason="${reason}">\n${parts.join("\n")}\n</euterpe:perception>`;
 
@@ -187,7 +195,7 @@ export class PerceptionWriter {
         return {
             text,
             full,
-            unchanged: unchanged && !state.events?.length,
+            unchanged: unchanged && !state.events?.length && !state.runs?.length,
             commit: () => {
                 this.baselines.set(doc.key, { lines, diffsSinceFull: full ? 0 : diffsSinceFull });
                 this.forceFull = false;
@@ -236,6 +244,47 @@ function headerEnd(reason: PerceptionReason, s: SensorState): string[] {
         lines.push("the writer is ending the session.");
     }
     return lines;
+}
+
+/**
+ * What the writer ran, one `<run>` block each, oldest first: what it was and how it ended in the
+ * tag, the end of its output inside (an exception it stopped on first).
+ */
+function renderRuns(s: SensorState): string[] {
+    const runs = s.runs ?? [];
+    if (!runs.length) { return []; }
+    const out: string[] = [];
+    if (s.runsSkipped) { out.push(`… (${s.runsSkipped} earlier run${s.runsSkipped === 1 ? "" : "s"} not shown)`); }
+    for (const r of runs) {
+        const attrs = [r.kind === "debug" ? `debug="${attr(r.command)}"` : `command="${attr(r.command)}"`];
+        if (r.debugger) { attrs.push(`debugger="${attr(r.debugger)}"`); }
+        if (r.exit === undefined) {
+            attrs.push(`state="paused on ${r.uncaught ? "an uncaught" : "an"} exception"`);
+        } else {
+            attrs.push(`exit="${r.exit ?? "unknown"}"`);
+        }
+        if (r.durationMs !== undefined) { attrs.push(`took="${formatDuration(r.durationMs)}"`); }
+        if (r.cwd) { attrs.push(`cwd="${attr(r.cwd)}"`); }
+        const body: string[] = [];
+        if (r.exception !== undefined) { body.push(`<exception>\n${closeable(r.exception)}\n</exception>`); }
+        if (r.truncated) { body.push("… (earlier output not shown)"); }
+        body.push(r.output ? closeable(r.output) : "(no output)");
+        out.push(`<run ${attrs.join(" ")}>\n${body.join("\n")}\n</run>`);
+    }
+    return out;
+}
+
+const COMMAND_CAP = 500;
+
+/** A value for a tag's attribute: quotes and line breaks escaped, a pasted script cut short. */
+function attr(v: string): string {
+    const s = v.length > COMMAND_CAP ? v.slice(0, COMMAND_CAP) + "…" : v;
+    return s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/\r?\n/g, "&#10;");
+}
+
+/** Output can't close the block it's quoted in. */
+function closeable(text: string): string {
+    return text.replace(/<\/(run|exception|euterpe:perception)>/gi, "<\\/$1>");
 }
 
 function renderFull(doc: DocSnapshot, cap: number): string {

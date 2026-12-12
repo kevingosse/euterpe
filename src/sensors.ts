@@ -3,6 +3,8 @@ import * as vscode from "vscode";
 import { Attention, ATTENTION } from "./attention";
 import { IdleMarks } from "./idle";
 import { DocSnapshot, NoDocument, PerceptionReason, Position, REASON_PRIORITY, SensorState } from "./perception";
+import type { RunRecord } from "./runs";
+import { RunSensor } from "./runSensor";
 
 // These constants, and the cadence in attention.ts, are cost/latency throttles for how often the
 // mind is woken — they carry no behavioral policy. Deciding what a pause (or an idle half hour)
@@ -35,6 +37,8 @@ export interface SensorEvents {
     typing(active: boolean): void;
     /** The watched document changed (following the active editor). */
     switched(doc: vscode.TextDocument): void;
+    /** The writer ran something (a command in the terminal, a program under the debugger): queue it for the next perception. */
+    ran(run: RunRecord): void;
 }
 
 /** Documents Euterpe can follow: real text files and untitled buffers — not output panes, diffs or settings UIs. */
@@ -124,6 +128,7 @@ export class Sensors implements vscode.Disposable {
             vscode.workspace.onDidCloseTextDocument((doc) => {
                 if (doc === this.document) { this.onActiveEditor(vscode.window.activeTextEditor); }
             }),
+            new RunSensor((run) => this.onRun(run)),
         );
         this.armIdle();
         this.fire("session_start");
@@ -279,6 +284,14 @@ export class Sensors implements vscode.Disposable {
             this.events.switched(target);
             this.request("doc_switch");
         }, DOC_SWITCH_SETTLE_MS);
+    }
+
+    /** Something the writer ran came to an end (or stopped on an exception): the mind sees it. Running things is presence too. */
+    private onRun(run: RunRecord): void {
+        if (!this.running) { return; }
+        this.events.ran(run);
+        this.armIdle();
+        this.request("run");
     }
 
     // ---------- waking the mind (cost throttles only) ----------
