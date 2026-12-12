@@ -100,6 +100,7 @@ window.Clawd = window.Clawd || {};
     };
 
     // Draw a glyph with its top-left at (x, y) into anything with px(x, y, hex) or put(x, y, hex).
+    // A mascot's own glyph (its eyeShapes, pack.js) brings the colours of its digits.
     function drawGlyph(target, glyph, x, y, mirror = false, recolor = null) {
         const put = target.px ? target.px.bind(target) : target.put.bind(target);
         for (let j = 0; j < glyph.h; j++) {
@@ -107,7 +108,7 @@ window.Clawd = window.Clawd || {};
             for (let i = 0; i < glyph.w; i++) {
                 const ch = row[mirror ? glyph.w - 1 - i : i];
                 if (ch === "." || ch === " ") continue;
-                const hex = (recolor && recolor[ch]) || KEY[ch];
+                const hex = (recolor && recolor[ch]) || (glyph.colors && glyph.colors[ch]) || KEY[ch];
                 if (hex) put(x + i, y + j, hex);
             }
         }

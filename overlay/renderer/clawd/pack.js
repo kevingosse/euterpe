@@ -10,6 +10,7 @@ window.Clawd = window.Clawd || {};
     const { makeXf, Yrow, shear, glyphAt, fillRect, drawArm, legMotion, drawShadow, eyeName, drawTears, drawSmear } = C;
 
     const MAX_W = 48, MAX_H = 40, MAX_TALL = 46;   // the stage is 80 × 64 art pixels, emotes included
+    const MAX_EYE = 11;                             // an eye or a lid of the pack's own (eyeShapes, lids), each way
     // The body's own shades: a mood tints them (love goes pink, sadness blue).
     const ROLES = { B: "base", L: "lt", H: "hi", M: "md", D: "dk", F: "far" };
     const FIXED = "icbrRdyYkKvgG";   // the glyphs' colours (glyphs.js), never tinted
@@ -44,6 +45,8 @@ window.Clawd = window.Clawd || {};
         closed: "happy", sleepy: "low", narrow: "low", squeeze: "angry", angry: "angry", determined: "angry",
         sad: "worried", x: "worried", swirl: "worried",
     };
+    // The eyes that are closed: a lid of the pack's own goes under them, not over them.
+    const SHUT = new Set(["happy", "closed", "sleepy", "squeeze"]);
 
     class PackError extends Error {
         constructor(problems) {
@@ -95,7 +98,9 @@ window.Clawd = window.Clawd || {};
         const legs = limbs(pack.legs, "legs", { width: [1, 6], height: [1, 10] }, bad);
         const arms = limbs(pack.arms, "arms", { y: [0, MAX_H], length: [2, 12], thickness: [1, 4] }, bad);
         const brows = browSpec(pack.brows, bad);
-        const float = pack.float === true ? 3 : pack.float == null || pack.float === false ? 0
+        const eyeShapes = eyeShapeSpec(pack.eyeShapes, palette, bad);
+        const lids = lidSpec(pack.lids, palette, bad);
+        const float =pack.float === true ? 3 : pack.float == null || pack.float === false ? 0
             : typeof pack.float === "number" && pack.float >= 0 && pack.float <= 8 ? pack.float
             : (bad(`"float" should be true, or a hover height from 0 to 8 pixels.`), 0);
 
@@ -112,7 +117,7 @@ window.Clawd = window.Clawd || {};
         const front = views.front;
         const pick = (view) => views[FALLBACK[view].find((k) => views[k]) || "front"];
         const mascot = {
-            id, name, description, body, ramp, outline, float, arms, legs, brows,
+            id, name, description, body, ramp, outline, float, arms, legs, brows, eyeShapes, lids,
             top: Math.min(...Object.values(views).map((v) => v.top)),
             eyeY: front.eyes.length ? front.eyes.reduce((s, e) => s + e.y, 0) / front.eyes.length : front.top / 2,
             halfWidth: Math.ceil(front.w / 2),
@@ -150,6 +155,61 @@ window.Clawd = window.Clawd || {};
         const color = s.color == null ? BROW_INK : typeof s.color === "string" && HEX.test(s.color) ? s.color
             : (bad(`brows."color" should be a "#RRGGBB" colour.`), BROW_INK);
         return { above, width, color };
+    }
+
+    // Optional eyes of the pack's own, by name: { "normal": ["…"], "blink": ["…"] }. Each takes the
+    // place of the engine's eye of that name, centred on the eye's point and moving as that one does
+    // (the resting eye looks around and blinks); "shades" is a lens of the sunglasses, and "squint"
+    // the eye of the instant a face changes. Ink, cream and the other glyph colours, or the pack's
+    // own (digits); never the body's shades, which a mood tints.
+    function eyeShapeSpec(spec, palette, bad) {
+        if (spec == null) return null;
+        if (typeof spec !== "object" || Array.isArray(spec)) { bad(`"eyeShapes" should be an object: { "normal": ["…"], … }, rows of pixels by eye.`); return null; }
+        const names = [...Object.keys(EYES), "blink", "shades", "squint"];
+        const out = {};
+        for (const [name, rows] of Object.entries(spec)) {
+            const at = `eyeShapes."${name}"`;
+            if (!names.includes(name)) { bad(`${at}: the eyes are ${names.join(", ")}.`); continue; }
+            const gl = faceRows(rows, at, palette, false, bad);
+            if (!gl) continue;
+            const own = name === "blink" ? BLINK : name === "shades" ? LENS : name === "squint" ? SQUINT : EYES[name];
+            out[name] = { ...gl, sym: !!own.sym, blink: !!own.blink, ring: !!own.ring };
+        }
+        return Object.keys(out).length ? out : null;
+    }
+
+    // Optional lids, drawings of the pack's own centred on each eye's point: one per shape of the
+    // brows ({ "rest": ["…"], "low": ["…"] }; the mood picks it, as it shapes brows), drawn over an
+    // open eye, and "shut", drawn under a closed one (a blink and a squint too) and under sunglasses.
+    // "shut" is the eye's whole shape: the other lids never show outside it. A lid is skin: besides
+    // an eye's colours, it can have the body's shades, in the mood's tint.
+    function lidSpec(spec, palette, bad) {
+        if (spec == null) return null;
+        if (typeof spec !== "object" || Array.isArray(spec)) { bad(`"lids" should be an object: { "rest": ["…"], … }, rows of pixels by lid.`); return null; }
+        const names = [...Object.keys(BROW_SHAPES), "shut"];
+        const out = {};
+        for (const [name, rows] of Object.entries(spec)) {
+            const at = `lids."${name}"`;
+            if (!names.includes(name)) { bad(`${at}: the lids are ${names.join(", ")}.`); continue; }
+            const gl = faceRows(rows, at, palette, true, bad);
+            if (gl) out[name] = gl;
+        }
+        return Object.keys(out).length ? out : null;
+    }
+
+    // The rows of an eye or a lid of the pack's own -> a glyph, or null once its problem is reported.
+    function faceRows(rows, at, palette, skin, bad) {
+        if (!Array.isArray(rows) || !rows.length || !rows.every((r) => typeof r === "string")) { bad(`${at} should be rows of pixels, a list of strings.`); return null; }
+        const w = Math.max(...rows.map((r) => r.length)), h = rows.length;
+        if (!w || w > MAX_EYE || h > MAX_EYE) { bad(`${at} is ${w} × ${h} pixels; at most ${MAX_EYE} × ${MAX_EYE}.`); return null; }
+        const colors = {};
+        const wrong = [...rows.join("")].find((ch) => {
+            if (ch === "." || ch === " " || ch in GLYPH_KEY || (skin && ch in ROLES)) return false;
+            if (/[0-9]/.test(ch) && palette[ch]) { colors[ch] = palette[ch]; return false; }
+            return true;
+        });
+        if (wrong) { bad(`${at} has "${wrong}", which isn't a colour ${skin ? "a lid" : "an eye"} can have: . is transparent, ${skin ? "B L H M D F the body's shades, " : ""}i c b r R d y Y k K v g G the glyph colours (ink, cream, blush…), and digits your own colours from "colors".`); return null; }
+        return { rows: rows.map((r) => r.padEnd(w, ".")), w, h, colors };
     }
 
     function point(v, where, bad, shape = "[x, y]") {
@@ -267,8 +327,9 @@ window.Clawd = window.Clawd || {};
             });
         }
         drawBody(frame, xf, V, ramp, o, m.outline);
+        drawFace(frame, xf, o, V, t, m.eyeShapes, m.lids, ramp);
+        // over the eyes: brows set low on them are lids
         if (m.brows) drawBrows(frame, xf, o, V, m.brows, m.outline);
-        drawFace(frame, xf, o, V, t);
         if (arm) {
             for (const a of V.arms) if (o.front === a.which) tips[a.which] = drawArm(frame, xf, a.x, a.dir, armAngle(a.which), ramp, false, true, arm);
         }
@@ -306,18 +367,23 @@ window.Clawd = window.Clawd || {};
         }
     }
 
+    // The shape of the brow over one eye, by name: the mood's, or what the eyes say.
+    function browShape(o, side) {
+        const E = C.EXPR && C.EXPR[o.expr];
+        const own = !!E && o.eyes === E.eyes;   // the mood's own eyes, not ones a gesture put on
+        let name = (o.squint || 0) > 0.5 ? "low" : own ? BROWS_BY_MOOD[o.expr] : BROWS_BY_EYES[eyeName(o, side)];
+        if (Array.isArray(name)) name = name[side < 0 ? 0 : 1];
+        return name in BROW_SHAPES ? name : "rest";
+    }
+
     // Brows above the eyes, in the mood's shape, as one outlined part in their own colour. A
     // mascot without a mouth talks with them.
     function drawBrows(frame, xf, o, V, spec, outline) {
         if (!V.eyes.length) return;
-        const E = C.EXPR && C.EXPR[o.expr];
-        const own = !!E && o.eyes === E.eyes;   // the mood's own eyes, not ones a gesture put on
         const lift = !V.mouth && o.speaking ? 1 : 0;
         frame.part((L) => {
             for (const e of V.eyes) {
-                let name = (o.squint || 0) > 0.5 ? "low" : own ? BROWS_BY_MOOD[o.expr] : BROWS_BY_EYES[eyeName(o, e.side)];
-                if (Array.isArray(name)) name = name[e.side < 0 ? 0 : 1];
-                const shape = BROW_SHAPES[name] || BROW_SHAPES.rest;
+                const shape = BROW_SHAPES[browShape(o, e.side)];
                 const w = spec.width, left = sround(e.x - w / 2), y0 = e.y - spec.above - lift;
                 for (let i = 0; i < w; i++) {
                     const k = (i / (w - 1)) * (shape.length - 1), j = Math.floor(k);
@@ -330,9 +396,28 @@ window.Clawd = window.Clawd || {};
         }, outline);
     }
 
-    function drawFace(frame, xf, o, V, t) {
+    // A lid centred on an eye's point, `lift` rows up, drawn as the left eye's and only `within`
+    // another (the eye's whole shape). Pixel by pixel through the pose's transform, as the body
+    // is: it squashes and leans with the eye it covers.
+    function drawLid(frame, xf, lid, e, lift, skin, within) {
+        const corner = (g) => ({ x: sround(e.x - g.w / 2), y: sround(e.y) - Math.floor(g.h / 2) });
+        const at = corner(lid), box = within && corner(within);
+        const ink = (g, i, j) => { const ch = (g.rows[j] || "")[e.side > 0 ? g.w - 1 - i : i]; return ch && ch !== "." && ch !== " " ? ch : null; };
+        for (let j = 0; j < lid.h; j++) {
+            for (let i = 0; i < lid.w; i++) {
+                const ch = ink(lid, i, j), x = at.x + i, y = at.y + j - lift;
+                if (!ch || (within && !ink(within, x - box.x, y - box.y))) continue;
+                fillRect(frame, xf, x, x + 1, y, y + 1, skin[ch] || lid.colors[ch] || GLYPH_KEY[ch]);
+            }
+        }
+    }
+
+    // The face: blush, eyes (the engine's, or the pack's own `shapes`) with the pack's `lids`, and mouth.
+    function drawFace(frame, xf, o, V, t, shapes, lids, ramp) {
         if (!V.eyes.length) return;
         const flip = xf.flip;
+        // a lid is skin, in the body's shades as the mood tints them
+        const skin = lids && { B: ramp.base, L: ramp.lt, H: ramp.hi, M: ramp.md, D: ramp.dk, F: ramp.far };
         const b = o.blush || 0;
         if (b > 0.12) {
             for (const p of V.blush) {
@@ -341,25 +426,35 @@ window.Clawd = window.Clawd || {};
             }
         }
         if (o.eyes === "shades") {
-            const y = V.eyes[0].y;
+            const y = V.eyes[0].y, lens = (shapes && shapes.shades) || LENS;
+            if (lids && lids.shut) for (const e of V.eyes) drawLid(frame, xf, lids.shut, e, 0, skin);   // the eyes are behind them
             if (V.eyes.length > 1) {
-                const x0 = V.eyes[0].x - 7.5, x1 = V.eyes[V.eyes.length - 1].x + 7.5;
-                fillRect(frame, xf, x0, x1, y - 3, y - 2, PAL.ink);
+                // the bar, along the lenses' tops
+                const x0 = V.eyes[0].x - 7.5, x1 = V.eyes[V.eyes.length - 1].x + 7.5, top = y - Math.floor(lens.h / 2) - 1;
+                fillRect(frame, xf, x0, x1, top, top + 1, PAL.ink);
             }
-            for (const e of V.eyes) glyphAt(frame, xf, LENS, e.x, y, flip);
+            for (const e of V.eyes) glyphAt(frame, xf, lens, e.x, y, flip);
         } else {
             const lx = Math.round(clamp(o.lookX || 0, -1, 1) * 1.6), ly = Math.round(clamp(o.lookY || 0, -1, 1) * 1.3);
+            const lift = lids && !V.mouth && o.speaking ? 1 : 0;   // without a mouth, the lids talk: up a row
             for (const e of V.eyes) {
                 const name = eyeName(o, e.side);
-                let gl = EYES[name] || EYES.normal;
+                let gl = (shapes && shapes[name]) || EYES[name] || EYES.normal;
                 const moves = gl.blink || name === "blank";
-                if ((o.squint || 0) > 0.5) gl = SQUINT;
-                else if (o.blink && gl.blink) gl = BLINK;
+                const squint = (o.squint || 0) > 0.5;
+                let shut = squint || SHUT.has(name);
+                if (squint) gl = (shapes && shapes.squint) || SQUINT;
+                else if (o.blink && gl.blink) { gl = (shapes && shapes.blink) || BLINK; shut = true; }
                 const mirror = gl.sym ? false : (e.side > 0) !== flip;
                 const dx = moves ? (flip ? -lx : lx) : 0, dy = moves ? ly : 0;
+                // (Clawd's blink is a lid at the bottom of his eye; a pack's own is centred like its other eyes)
                 const cy = gl === BLINK ? e.y + 2 : gl === SQUINT ? e.y + 0.5 : e.y;
-                glyphAt(frame, xf, gl, e.x, cy, mirror, dx, dy);
-                if (o.tears && gl !== SQUINT) drawTears(frame, xf, e.x, e.side, t, e.y + 3, V.bottom - 1);
+                // the lid: under a closed eye, over an open one
+                const lid = lids && lids[shut ? "shut" : browShape(o, e.side)];
+                if (lid && shut) drawLid(frame, xf, lid, e, 0, skin);
+                glyphAt(frame, xf, gl, e.x, cy, mirror, dx, lid && shut ? dy - lift : dy);
+                if (lid && !shut) drawLid(frame, xf, lid, e, lift, skin, lids.shut);
+                if (o.tears && !squint) drawTears(frame, xf, e.x, e.side, t, e.y + 3, V.bottom - 1);
             }
         }
         if (o.mouth && MOUTHS[o.mouth] && V.mouth) {

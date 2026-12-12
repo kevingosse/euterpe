@@ -131,3 +131,83 @@ test("a body of odd width is drawn pixel for pixel", () => {
         assert.equal(bottom.filter((v) => v === C.pack("#aabbcc")).length, row.length, `${row.length} wide`);
     }
 });
+
+test("eye shapes that don't hold up are reported, each with where it is", () => {
+    const pack = { name: "Owl", colors: { B: "#aabbcc", 1: "#123456" }, views: { front: { rows: ["BBBB"], eyes: [[2, 0]] } } };
+    assert.doesNotThrow(() => C.compileMascot({ ...pack, eyeShapes: { normal: ["i1", "c."], blink: ["iii"], shades: ["iii"] } }));
+    assert.throws(() => C.compileMascot({ ...pack, eyeShapes: { pupil: ["i"], wide: "iii", sad: ["iB"], heart: ["i2"], dot: ["i".repeat(12)] } }), (err: any) => {
+        assert.equal(err.problems.length, 5);
+        assert.match(err.problems.join("\n"), /eyeShapes\."pupil"[\s\S]*eyeShapes\."wide"[\s\S]*eyeShapes\."sad" has "B"[\s\S]*eyeShapes\."heart" has "2"[\s\S]*eyeShapes\."dot" is 12 × 1/);
+        return true;
+    });
+    assert.throws(() => C.compileMascot({ ...pack, eyeShapes: ["i"] }), /"eyeShapes" should be an object/);
+});
+
+test("a pack's own eyes take the engine's place, and its brows go over them", () => {
+    const own = "#123456", green = "#00ff00";
+    const owl = (extra: object) => C.compileMascot({
+        name: "Owl", colors: { B: "#aabbcc", 1: own }, views: { front: { rows: Array(9).fill("BBBBBBBBB"), eyes: [[4.5, 4.5]] } }, ...extra,
+    });
+    const drawn = (m: any, pose: object, hex: string) => {
+        const f = new C.Frame(80, 64);
+        m.draw(f, 40, 57, { noShadow: true, ...pose }, 0);
+        const at: number[] = [];
+        f.data.forEach((v: number, i: number) => { if (v === C.pack(hex)) at.push(i % 80); });
+        return at;
+    };
+    const m = owl({ eyeShapes: { normal: ["1"], blink: ["111"], squint: ["1111"], shades: ["11111"] } });
+    const rest = drawn(m, {}, own);
+    assert.equal(rest.length, 1, "the resting eye is the pack's");
+    assert.deepEqual(drawn(m, { lookX: 1 }, own), [rest[0] + 2], "and it looks around");
+    assert.equal(drawn(m, { blink: true }, own).length, 3, "the blink too");
+    assert.equal(drawn(m, { squint: 1 }, own).length, 4, "the squint");
+    assert.equal(drawn(m, { eyes: "shades" }, own).length, 5, "and the lens");
+    assert.equal(drawn(m, { eyes: "heart" }, own).length, 0, "the eyes it leaves out are the engine's");
+    // brows set low on the engine's own eye cover it: lids
+    assert.equal(drawn(owl({ brows: { above: 3, width: 3, color: green } }), {}, green).length, 6);
+});
+
+test("lids that don't hold up are reported, each with where it is", () => {
+    const pack = { name: "Owl", colors: { B: "#aabbcc", 1: "#123456" }, views: { front: { rows: ["BBBB"], eyes: [[2, 0]] } } };
+    assert.doesNotThrow(() => C.compileMascot({ ...pack, lids: { rest: ["Bi", "1."], shut: ["LM"] } }));
+    assert.throws(() => C.compileMascot({ ...pack, lids: { half: ["B"], low: "BBB", angry: ["Bz"], up: ["B2"], shut: ["B".repeat(12)] } }), (err: any) => {
+        assert.equal(err.problems.length, 5);
+        assert.match(err.problems.join("\n"), /lids\."half"[\s\S]*lids\."low"[\s\S]*lids\."angry" has "z"[\s\S]*lids\."up" has "2"[\s\S]*lids\."shut" is 12 × 1/);
+        return true;
+    });
+    assert.throws(() => C.compileMascot({ ...pack, lids: ["B"] }), /"lids" should be an object/);
+});
+
+test("a pack's lids go over an open eye in the mood's shape, and under a closed one", () => {
+    const skin = "#aabbcc", white = "#ffffff", edge = "#123456", pupil = "#654321";
+    // a white 3 wide and 5 tall in the body's rows, a pupil for an eye, and lids with an edge of their own to count
+    const owl = C.compileMascot({
+        name: "Owl", colors: { B: skin, 1: white, 2: edge, 3: pupil },
+        eyeShapes: { normal: ["3"], wide: ["3"], closed: ["3"], blink: ["333"] },
+        lids: {
+            rest: [".BBB.", "22222", ".....", ".....", "....."],
+            low: ["BBB", "BBB", "222", "...", "..."],
+            shut: ["BBB", "BBB", "BBB", "BBB", "BBB"],
+        },
+        views: { front: { rows: [...Array(2).fill("BBBBBBBBB"), ...Array(5).fill("BBB111BBB"), ...Array(2).fill("BBBBBBBBB")], eyes: [[4.5, 4]] } },
+    });
+    const count = (pose: object, hex: string) => {
+        const f = new C.Frame(80, 64);
+        owl.draw(f, 40, 57, { noShadow: true, ...pose }, 0);
+        return f.data.filter((v: number) => v === C.pack(hex)).length;
+    };
+    assert.equal(count({}, white), 8, "at rest, the lid covers the top of the white");
+    assert.equal(count({}, edge), 3, "and stays inside the eye's shape, the shut lid's");
+    assert.equal(count({ eyes: "narrow" }, white), 6, "lower with narrowed eyes");
+    assert.equal(count({ eyes: "wide" }, white), 14, "and none where the pack draws none");
+    assert.equal(count({ speaking: true }, white), 11, "without a mouth, it talks: up a row");
+    assert.equal(count({ tint: "rosy" }, skin), 0, "its skin takes the mood's tint");
+    // closed, the eye is drawn over the lid
+    for (const pose of [{ eyes: "closed" }, { blink: true }, { squint: 1 }, { eyes: "shades" }]) assert.equal(count(pose, white), 0, JSON.stringify(pose));
+    assert.equal(count({ eyes: "closed" }, pupil), 1);
+    assert.equal(count({ blink: true }, pupil), 3);
+    // it squashes and leans with the white it covers
+    for (const pose of [{ sq: 0.25 }, { sq: -0.2 }, { lean: 0.12 }, { lean: -0.12, sq: 0.1 }, { flip: true, lean: 0.1 }]) {
+        assert.equal(count({ eyes: "closed", ...pose }, white), 0, JSON.stringify(pose));
+    }
+});

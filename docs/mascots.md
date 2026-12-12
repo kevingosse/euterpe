@@ -29,7 +29,8 @@ A pack provides only the drawing and where things go on it:
 - the body, as rows of pixels, in a front view and optionally side and back views;
 - where the eyes, mouth and cheeks sit (the engine draws the face);
 - optionally, arms and legs, which the engine draws and moves;
-- optionally, eyebrows, which the engine shapes with the mood.
+- optionally, eyebrows, which the engine shapes with the mood;
+- optionally, its own drawings of the eyes, in place of the engine's, and of their lids.
 
 Every part gets a one-pixel dark outline automatically, so don't draw one yourself.
 
@@ -64,6 +65,8 @@ Every part gets a one-pixel dark outline automatically, so don't draw one yourse
 | `arms` | optional | See [Arms](#arms). |
 | `legs` | optional | See [Legs](#legs). |
 | `brows` | optional | See [Brows](#brows). |
+| `eyeShapes` | optional | See [Eye shapes](#eye-shapes). |
+| `lids` | optional | See [Lids](#lids). |
 | `views` | required | `front`, and optionally `side` and `back`. See [Views](#views). |
 
 ### Colours
@@ -104,6 +107,30 @@ Face positions are points measured from the rows' top-left corner, where each fe
 
 The face is drawn in dark ink. On a dark body, give the face a light patch to sit on, or pick a body colour that ink shows against.
 
+### Eye shapes
+
+```json
+"eyeShapes": { "normal": ["cii", "iii", "iii", "..."], "wide": [".i.", "iii", ".i."], "blink": ["iiiiiii"] }
+```
+
+- Your own drawing of an eye, in place of the engine's of that name: `normal` (at rest: it looks around and blinks), `wide` (surprise, excitement, being picked up), `narrow` (smug, bored, mischief), `sad`, `determined`, `shine` (an idea), `happy`, `closed`, `sleepy`, `squeeze`, `heart`, `spark`, `swirl`, `x`, `dot`, `blank`, `angry`, `blink`, `squint` (the instant a face changes), and `shades`, a lens of the sunglasses. The others stay the engine's.
+- Rows like the body's, up to 11 by 11, centred on the eye's point. Draw `sad`, `determined`, `angry`, `squeeze` and `swirl` as the left eye: the right one is their mirror image.
+- Colours: `i` ink, `c` cream and the other fixed ones, and your digits; not the body's shades, which moods tint.
+- For googly eyes, draw the whites and their rims in the rows, and make the shapes the pupils. Empty rows in a shape move its pupil up or down.
+
+### Lids
+
+```json
+"lids": { "rest": [".BBB.", "iiiii", "....."], "low": ["BBBBB", "BBBBB", "iiiii"], "shut": ["BBBBB", "BBBBB", "BBBBB"] }
+```
+
+- Your own drawings of a lid over an open eye, one for each shape the [brows](#brows) take: `rest`, `happy`, `up`, `low`, `worried`, `angry`. The mood picks it as it shapes brows. A shape you leave out has no lid.
+- `shut` is the whole eye, closed. It goes under a closed eye (`happy`, `closed`, `sleepy`, `squeeze`, a blink, a squint) and under sunglasses, and the other lids never show outside it.
+- Rows like an eye shape's, centred on the eye's point. Draw the left eye's lid: the right one is its mirror image.
+- Colours: an eye shape's, and the body's shades, in the mood's tint. `B` over a white is skin, and a row of `i` under it the lid's edge.
+- Lids squash and lean with the body, so they fit whites drawn in the rows.
+- A mascot without a mouth talks with them.
+
 ### Arms
 
 ```json
@@ -137,13 +164,14 @@ Arms are drawn as rounded bars in the body's colours, behind it; a gesture can b
 - `color` is their fill, a soft ink by default. They get an outline like every part, so pick a fill that still shows on a dark editor.
 - `"brows": true` takes every default.
 - Brows can sit on the body, or float over the background above the eyes, as Clippy's do. Leave a few rows for them to rise into.
+- Brows are drawn over the eyes: set low on them, they're lids.
 
 ## Drawing it well
 
 - **Silhouette first.** At 20 to 30 pixels, what reads is the outline: ears, a tip, a hem, a tail. Get the shape right in `B` before shading.
 - **One light, top left.** Put `L` along the top and the left edge, one to three `H` pixels near the top left, `M` down the right edge and along the underside, and `D` on the bottom row. The bundled packs follow this.
 - **Keep the face area plain `B`.** The engine draws eyes, mouths and blushes over it, and a pattern underneath muddies them.
-- **Don't draw the eyes or the mouth** in the rows; they're the engine's, and they change with every mood.
+- **Don't draw the eyes or the mouth** in the rows; they change with every mood. The whites of googly eyes are the exception (see [Eye shapes](#eye-shapes)).
 - **Symmetric front, centred features.** Build the front view symmetric, and put the face on its middle line (see [The face](#the-face)).
 - **Check both backgrounds.** Writers use dark and light editors; the model sheet shows both.
 
