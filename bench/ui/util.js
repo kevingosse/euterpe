@@ -19,8 +19,8 @@ export function el(tag, attrs = {}, ...children) {
     return e;
 }
 
-/** Euterpe's own status bar icons (media/euterpe-icons.ttf). */
-const EUTERPE_ICONS = { "euterpe-idle": "", "euterpe-active": "" };
+/** Euterpe's own icon (media/euterpe-icons.ttf). */
+const EUTERPE_ICONS = { "euterpe-logo": "\ue001" };
 
 /** Text with $(icon) codicons, as VS Code draws it (HTML). */
 export function icons(text) {

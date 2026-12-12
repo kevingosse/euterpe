@@ -57,18 +57,11 @@
   },
   "contributes": {
     "icons": {
-      "euterpe-idle": {
-        "description": "Euterpe, before a session",
+      "euterpe-logo": {
+        "description": "Euterpe",
         "default": {
           "fontPath": "./media/euterpe-icons.ttf",
           "fontCharacter": "\\E001"
-        }
-      },
-      "euterpe-active": {
-        "description": "Euterpe, during a session",
-        "default": {
-          "fontPath": "./media/euterpe-icons.ttf",
-          "fontCharacter": "\\E002"
         }
       }
     },
@@ -77,7 +70,7 @@
         "command": "euterpe.startSession",
         "title": "Start Writing Session",
         "category": "Euterpe",
-        "icon": "$(euterpe-idle)"
+        "icon": "$(euterpe-logo)"
       },
       {
         "command": "euterpe.endSession",
@@ -191,7 +184,7 @@
         {
           "id": "euterpe",
           "title": "Euterpe",
-          "icon": "$(euterpe-active)"
+          "icon": "$(euterpe-logo)"
         }
       ]
     },

@@ -1,56 +1,33 @@
-// Builds media/euterpe-icons.ttf, the icon font behind Euterpe's status bar item (package.json,
-// contributes.icons): the mark drawn as 16×16 pixels, idle (outline) and active (filled), like the
-// codicons it sits among.   npm run icons
+// Builds media/euterpe-icons.ttf, the icon font behind Euterpe's panel in VS Code's side bar (package.json,
+// contributes.icons): the mark drawn as 16×16 pixels, among the codicons.   npm run icons
 // TrueType, not WOFF: VS Code serves an extension's fonts from outside its extensions folder (an
 // extension installed from a folder, or under development) only if they're .ttf or .otf.
 const fs = require("fs");
 const path = require("path");
 const svg2ttf = require("svg2ttf");
 
-// A speech bubble with eyes: someone beside you who talks, whichever body they wear.
-const MARKS = {
-    "euterpe-idle": {
-        code: 0xe001,
-        rows: [
-            "................",
-            "................",
-            "..############..",
-            ".#............#.",
-            ".#............#.",
-            ".#...#....#...#.",
-            ".#...#....#...#.",
-            ".#...#....#...#.",
-            ".#............#.",
-            ".#............#.",
-            "..#####..######.",
-            "......#.#.......",
-            "......##........",
-            "......#.........",
-            "................",
-            "................",
-        ],
-    },
-    "euterpe-active": {
-        code: 0xe002,
-        rows: [
-            "................",
-            "................",
-            "..############..",
-            ".##############.",
-            ".##############.",
-            ".####.####.####.",
-            ".####.####.####.",
-            ".####.####.####.",
-            ".##############.",
-            ".##############.",
-            "..#############.",
-            "......###.......",
-            "......##........",
-            "......#.........",
-            "................",
-            "................",
-        ],
-    },
+// The paragraph mark, alive: its bowl is a head, looking back at your page.
+const MARK = {
+    name: "euterpe-logo",
+    code: 0xe001,
+    rows: [
+        "................",
+        "....##########..",
+        "..#######.#.##..",
+        ".########.#.##..",
+        ".##.#.###.#.##..",
+        ".##.#.###.#.##..",
+        ".########.#.##..",
+        "..#######.#.##..",
+        "....#####.#.##..",
+        ".........##.##..",
+        ".........##.##..",
+        ".........##.##..",
+        ".........##.##..",
+        "........###.###.",
+        "................",
+        "................",
+    ],
 };
 
 // A 1 em square sitting slightly below the baseline, as the codicons do.
@@ -69,48 +46,76 @@ const svg = `<?xml version="1.0" standalone="no"?>
 <svg xmlns="http://www.w3.org/2000/svg"><defs><font id="euterpe-icons" horiz-adv-x="${EM}">
 <font-face font-family="euterpe-icons" units-per-em="${EM}" ascent="${EM - DESCENT}" descent="${-DESCENT}"/>
 <missing-glyph horiz-adv-x="${EM}"/>
-${Object.entries(MARKS).map(([name, m]) => `<glyph glyph-name="${name}" unicode="&#x${m.code.toString(16)};" horiz-adv-x="${EM}" d="${outline(m.rows)}"/>`).join("\n")}
+<glyph glyph-name="${MARK.name}" unicode="&#x${MARK.code.toString(16)};" horiz-adv-x="${EM}" d="${outline(MARK.rows)}"/>
 </font></defs></svg>`;
 
-const ttf = svg2ttf(svg, { ts: 0, version: "1.0", description: "Euterpe's status bar marks" });
+const ttf = svg2ttf(svg, { ts: 0, version: "1.0", description: "Euterpe's mark" });
 const out = path.join(__dirname, "euterpe-icons.ttf");
 fs.writeFileSync(out, Buffer.from(ttf.buffer));
-console.log(`wrote ${out}: ${Object.keys(MARKS).map((n) => `${n} \\${MARKS[n].code.toString(16).toUpperCase()}`).join(", ")}`);
+console.log(`wrote ${out}: ${MARK.name} \\${MARK.code.toString(16).toUpperCase()}`);
 
 // ---------- the extension's icon (media/icon.png, for the Marketplace): the same mark, 32 × 32 pixels at 4× ----------
-// The settings window wears it in the mind's provider's colour: media/icon-openai.png in Codex's periwinkle, media/icon-copilot.png in GitHub's purple,
-// media/icon-antigravity.png in Antigravity's blue (its logo's).
+// On a tile of aged papyrus, fibres in the sheet and browned at its edges. The settings window wears it in the colour of
+// the mind's provider: media/icon-claude.png in Claude's clay, media/icon-openai.png in Codex's periwinkle,
+// media/icon-copilot.png in GitHub's purple, media/icon-antigravity.png in Antigravity's blue (its logo's).
 
-const PALETTE = { ".": null, t: [0xd9, 0x77, 0x57], T: [0xa8, 0x4d, 0x33], c: [0xff, 0xf5, 0xe2], i: [0x2b, 0x22, 0x33], b: [0xf4, 0x9a, 0xab] };
+// t the tile, T its shade (bottom right); u, v, w the paper's fibres and browned edges (darker, lighter, a little
+// darker); c the mark, i its eyes, b its blush.
+const TILE = [
+    ".....uuuuuuuuuuuuuuuuuuuuuu.....",
+    "..uuuuuuutuuuuuuttttuuuututuut..",
+    ".uwttttwuuwwwvvwwwwtwttwtwtuutt.",
+    ".ttttttttwttttttwwttttvuuttuutt.",
+    ".uwuutttttttttttttttttttutwtuTT.",
+    "uutwtttttttttttttttttttttuwuuTTT",
+    "uttttttttcccccccccccccccwwuuuTTT",
+    "uutttttcccccccccccccccccwttuuTTT",
+    "utttttcccccccccctccttccctwwuuTTT",
+    "uuwwtccccccccccctccttccctvtuuTTT",
+    "uutttccciccicccctccttcccvtwuuTTT",
+    "uttwtccciccicccctccttccctttuuTTT",
+    "uttttccciccicccctccttccctttuuTTT",
+    "uttttcccccccccccuccttccctttuuTTT",
+    "uutttcbbcccccbbctccutccctttuuTTT",
+    "uttwttcccccccccctcctucccttwuuTTT",
+    "uuwttttccccccccctccttcccttttuTTT",
+    "uttutttttccccccctccttccctttuuTTT",
+    "uuuwtttttuuuuuttcccttcccttwtuTTT",
+    "uuttttututuuuuttcccttcccttttuTTT",
+    "utttvututtttttttcccttcccttwuuTTT",
+    "uuttuuuuutttttttcccttcccttwtuTTT",
+    "uttuttvtttttttttcccttcccutwuuTTT",
+    "uutttwwvttttttttcccttccctttuuTTT",
+    "uutttwtttttttttvcccttccctttuuTTT",
+    "ututttttttttttcccccttccccctuuTTT",
+    "uuwwtwtwwwttwwcccccwwcccccwuuTTT",
+    ".uutuuttuuwuuuttuuuutuuuuuttuTT.",
+    ".uuuuuuuuuuuuuuuuuuuuuuuuuuuuTT.",
+    ".TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT.",
+    "..TTTTTTTTTTTTTTTTTTTTTTTTTTTT..",
+    ".....TTTTTTTTTTTTTTTTTTTTTT.....",
+];
 
-const PERIWINKLE = { ...PALETTE, t: [0x7c, 0x7e, 0xe3], T: [0x45, 0x48, 0xd7] };
-const PURPLE = { ...PALETTE, t: [0x82, 0x50, 0xdf], T: [0x66, 0x39, 0xba] };
-const AZURE = { ...PALETTE, t: [0x31, 0x86, 0xff], T: [0x15, 0x57, 0xb0] };
+const INK = [0x2b, 0x22, 0x33], CREAM = [0xff, 0xf5, 0xe2], BLUSH = [0xf4, 0x9a, 0xab], WHITE = [0xff, 0xff, 0xff];
+const mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
 
-function iconRows() {
-    const N = 32, g = Array.from({ length: N }, () => Array(N).fill("."));
-    const round = (x, y, x0, y0, x1, y1, r) => {
-        const cx = Math.min(Math.max(x, x0 + r), x1 - r), cy = Math.min(Math.max(y, y0 + r), y1 - r);
-        return x >= x0 && x <= x1 && y >= y0 && y <= y1 && (x - cx) ** 2 + (y - cy) ** 2 <= r * r + 0.6;
+/** A tile and its shade; the paper's texture drawn from them, at `texture` strength. */
+function palette(tile, shade, texture = 1) {
+    return {
+        ".": null, t: tile, T: shade, c: CREAM, i: INK, b: BLUSH,
+        u: mix(tile, shade, 0.42 * texture), v: mix(tile, WHITE, 0.13 * texture), w: mix(tile, shade, 0.14 * texture),
     };
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-        if (round(x, y, 0, 0, 31, 31, 5)) g[y][x] = y >= 29 || (x >= 29 && y > 3) ? "T" : "t";   // a tile, shaded bottom right
-    }
-    const bubble = (x, y) => round(x, y, 5, 5, 26, 21, 3) || (y >= 21 && y <= 25 && x >= 9 && x <= 9 + (25 - y));
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-        if (!bubble(x, y)) continue;
-        const edge = !bubble(x - 1, y) || !bubble(x + 1, y) || !bubble(x, y - 1) || !bubble(x, y + 1);
-        g[y][x] = edge ? "i" : "c";
-    }
-    for (const ex of [11, 19]) {
-        for (let y = 10; y <= 15; y++) for (let x = ex; x <= ex + 2; x++) g[y][x] = "i";
-        g[11][ex] = "c";   // the glint, as Clawd's eyes have it
-    }
-    for (const bx of [8, 21]) for (let x = bx; x <= bx + 2; x++) g[17][x] = "b";
-    return g.map((r) => r.join(""));
 }
 
-function png(rows, scale, palette = PALETTE) {
+const ICONS = {
+    "icon.png": palette([0xd1, 0xb0, 0x6e], [0xa5, 0x86, 0x4a]),
+    "icon-claude.png": palette([0xd9, 0x77, 0x57], [0xa8, 0x4d, 0x33]),
+    "icon-openai.png": palette([0x7c, 0x7e, 0xe3], [0x45, 0x48, 0xd7]),
+    "icon-copilot.png": palette([0x82, 0x50, 0xdf], [0x66, 0x39, 0xba]),
+    "icon-antigravity.png": palette([0x31, 0x86, 0xff], [0x15, 0x57, 0xb0], 0.6),   // the brightest: at full strength its fibres speckle
+};
+
+function png(rows, scale, palette) {
     const zlib = require("zlib");
     const w = rows[0].length * scale, h = rows.length * scale;
     const raw = Buffer.alloc((w * 4 + 1) * h);
@@ -135,8 +140,8 @@ function png(rows, scale, palette = PALETTE) {
     return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
 }
 
-for (const [name, palette] of [["icon.png", PALETTE], ["icon-openai.png", PERIWINKLE], ["icon-copilot.png", PURPLE], ["icon-antigravity.png", AZURE]]) {
+for (const [name, colours] of Object.entries(ICONS)) {
     const icon = path.join(__dirname, name);
-    fs.writeFileSync(icon, png(iconRows(), 4, palette));
+    fs.writeFileSync(icon, png(TILE, 4, colours));
     console.log(`wrote ${icon}`);
 }

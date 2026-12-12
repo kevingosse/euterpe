@@ -145,7 +145,7 @@ export class SettingsPanel implements vscode.Disposable {
 
     private constructor(private readonly panel: vscode.WebviewPanel, private readonly host: SettingsHost, section?: string) {
         this.pendingSection = section;
-        panel.iconPath = vscode.Uri.file(path.join(host.extensionRoot, "media", "icon.png"));
+        panel.iconPath = this.icon(this.provider());
         panel.webview.html = this.html();
         this.subscriptions.push(
             panel.onDidDispose(() => this.dispose()),
@@ -183,8 +183,7 @@ export class SettingsPanel implements vscode.Disposable {
             this.host.output.appendLine(`settings window: ${(err as Error).stack ?? err}`);
             return false;
         }
-        // the tab wears the provider's colours too
-        this.panel.iconPath = vscode.Uri.file(path.join(this.host.extensionRoot, "media", state.provider === "claude" ? "icon.png" : `icon-${state.provider}.png`));
+        this.panel.iconPath = this.icon(state.provider);
         return this.panel.webview.postMessage({ type: "state", state });
     }
 
@@ -293,6 +292,11 @@ export class SettingsPanel implements vscode.Disposable {
     /** What the window is set up for: the mind of the next session. */
     private provider(): Provider {
         return providerFor(vscode.workspace.getConfiguration("euterpe").get("provider"));
+    }
+
+    /** The tab wears the colours of the mind's provider, as the window's header does. */
+    private icon(provider: Provider): vscode.Uri {
+        return vscode.Uri.file(path.join(this.host.extensionRoot, "media", `icon-${provider}.png`));
     }
 
     /** The OpenAI-compatible API in the settings, or undefined when its address isn't one. */
@@ -523,7 +527,7 @@ export class SettingsPanel implements vscode.Disposable {
     <title>Euterpe Settings</title>
 </head>
 <body>
-    <main id="app" data-icon="${uri("media", "icon.png")}" data-icon-openai="${uri("media", "icon-openai.png")}" data-icon-copilot="${uri("media", "icon-copilot.png")}" data-icon-antigravity="${uri("media", "icon-antigravity.png")}" aria-busy="true"></main>
+    <main id="app" data-icon-claude="${uri("media", "icon-claude.png")}" data-icon-openai="${uri("media", "icon-openai.png")}" data-icon-copilot="${uri("media", "icon-copilot.png")}" data-icon-antigravity="${uri("media", "icon-antigravity.png")}" aria-busy="true"></main>
 ${scripts.map((s) => `    <script nonce="${nonce}" src="${s}"></script>`).join("\n")}
 </body>
 </html>`;

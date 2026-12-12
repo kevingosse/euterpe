@@ -112,7 +112,7 @@
 
     function header() {
         return h`<header class="top">
-            <img class="mark" src="${claude() ? app.dataset.icon : onCopilot() ? app.dataset.iconCopilot : onAgy() ? app.dataset.iconAntigravity : app.dataset.iconOpenai}" alt="" width="44" height="44">
+            <img class="mark" src="${claude() ? app.dataset.iconClaude : onCopilot() ? app.dataset.iconCopilot : onAgy() ? app.dataset.iconAntigravity : app.dataset.iconOpenai}" alt="" width="44" height="44">
             <h1>Euterpe</h1>
         </header>`;
     }
