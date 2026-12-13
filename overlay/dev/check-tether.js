@@ -17,7 +17,8 @@ const { anchorOf, bodyOf } = require("../tether.js");
 
 const overlayDir = path.join(__dirname, "..");
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "euterpe-tether-"));
-const SCALE = 4;
+// The size writers get by default (package.json's euterpe.avatarScale), told to the overlay.
+const SCALE = 3;
 
 async function electronPath() {
     if (!process.argv.includes("--bundled")) return require("electron");
@@ -156,7 +157,7 @@ async function main() {
 
     const script = path.join(work, "steps.json");
     fs.writeFileSync(script, JSON.stringify(steps));
-    const child = spawn(exe, [overlayDir, "--demo", "--euterpe-stay=1", "--euterpe-host-focused", ...linux], {
+    const child = spawn(exe, [overlayDir, "--demo", "--euterpe-stay=1", "--euterpe-host-focused", `--euterpe-scale=${SCALE}`, ...linux], {
         env: { ...env, EUTERPE_DEV_SCRIPT: script, EUTERPE_VSCODE_PID: pid, EUTERPE_DEV_HOST_WINDOW: id },
         stdio: "inherit",
     });
