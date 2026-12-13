@@ -272,9 +272,9 @@
           },
           "euterpe.mascot": {
             "type": "string",
-            "default": "clawd",
+            "default": "piper",
             "order": 2,
-            "markdownDescription": "The body Euterpe wears on screen: `clawd`, `boo`, `mochi`, `inky`, `clippy`, or one of your own (a mascot file in the `mascots` folder of Euterpe's home). [Choose a mascot](command:euterpe.chooseMascot), or watch them all move in [Euterpe's settings](command:euterpe.openSettings?%5B%22mascot%22%5D). Changes at once during a session."
+            "markdownDescription": "The body Euterpe wears on screen: `piper`, `boo`, `mochi`, `inky`, `clippy`, `clawd` (with a mind on Claude), or one of your own (a mascot file in the `mascots` folder of Euterpe's home). [Choose a mascot](command:euterpe.chooseMascot), or watch them all move in [Euterpe's settings](command:euterpe.openSettings?%5B%22mascot%22%5D). Changes at once during a session."
           },
           "euterpe.avatarScale": {
             "type": "integer",
@@ -345,7 +345,7 @@
             "type": "string",
             "default": "",
             "order": 3,
-            "markdownDescription": "The model Euterpe's mind thinks with on **OpenAI and others** (`#euterpe.provider#`). On your ChatGPT plan: one it offers, like `gpt-5.6-sol` (empty: Euterpe's pick, the plan's Sol rather than its first, the frontier model a plan allows least of). On OpenAI's API: `gpt-6.1-sol` (the default when empty: nearly as thoughtful as Astra, quicker and much cheaper), `gpt-6-astra` (the best writer, at five times the price), `gpt-6-luna` (the quickest and cheapest), or any model the API knows. Elsewhere, the model as your provider names it (`meta-llama/llama-3.3-70b-instruct`, `qwen3-coder:30b`…): another provider has no default. [Choose a model](command:euterpe.chooseModel): it also switches during a session."
+            "markdownDescription": "The model Euterpe's mind thinks with on **OpenAI and others** (`#euterpe.provider#`). On your ChatGPT plan: one it offers (empty: Euterpe's pick, the plan's Sol rather than its first, the frontier model a plan allows least of). On an API, OpenAI's or another: the model as the API names it (an API has no default). [Choose a model](command:euterpe.chooseModel) among the ones it lists: it also switches during a session."
           },
           "euterpe.openaiBaseUrl": {
             "type": "string",

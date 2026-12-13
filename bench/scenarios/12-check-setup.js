@@ -84,8 +84,8 @@ module.exports = {
         {
             id: "check-api-ok",
             title: "All good, on OpenAI's API",
-            summary: "OpenAI's API, a key, the default model.",
-            world: { provider: "openai", settings: { openaiBaseUrl: "https://api.openai.com/v1" }, secrets: { "euterpe.apiKey:https://api.openai.com": "sk-proj-bench" } },
+            summary: "OpenAI's API, a key, a model it lists.",
+            world: { provider: "openai", settings: { openaiBaseUrl: "https://api.openai.com/v1", openaiModel: "gpt-6.1-sol" }, secrets: { "euterpe.apiKey:https://api.openai.com": "sk-proj-bench" } },
             async run(t) { await check(t, "ok", "All set, on OpenAI's API", "The report says the API answers, and takes the key.", { hold: true }); },
         },
         {

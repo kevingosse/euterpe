@@ -12,9 +12,10 @@ import { COPILOT_VENDOR, copilotApi, copilotDefault, CopilotModel, copilotModels
 import { AvatarRuntime } from "./avatarRuntime";
 import { bundledElectron, findElectron, sweepStorage, unpackElectron } from "./electronRuntime";
 import { chooseMascotCommand, importMascot, previewMascot } from "./mascotCommands";
-import { chooseMascot, defaultMascot, findMascot } from "./mascots";
+import { chooseMascot, DEFAULT_MASCOT, findMascot } from "./mascots";
 import { chooseModelCommand } from "./modelCommands";
-import { defaultModel, rememberCopilotModels, rememberModels, sameModel } from "./models";
+import { chatModels, rememberCopilotModels, rememberModels, sameModel } from "./models";
+import { apiModels } from "./openaiMind";
 import { Look, PANEL_VIEW, PanelHost } from "./panel";
 import { choosePersonaCommand, importPersona, newPersona } from "./personaCommands";
 import { breaksTheIce, haveMet, markMet } from "./prompt";
@@ -113,6 +114,7 @@ const host: SettingsHost = {
     cancelSignIn: () => signingIn?.abort(),
     signOut: () => signOutOfChatGpt(),
     planModels: () => listPlanModels(),
+    apiModels: () => listApiModels(),
     copilotModels: () => listCopilotModels(),
     setUpCopilot: () => setUpCopilot(),
     antigravity: () => antigravity(),
@@ -347,7 +349,7 @@ function homeLook(): Look {
     const provider = providerFor(cfg.get("provider"));
     const bundled = path.join(root, "mascots");
     const { mascot } = chooseMascot(cfg.get<string>("mascot") ?? "", bundled, path.join(memoryDir(), "mascots"), provider);
-    const fallback = provider === "claude" ? null : findMascot(defaultMascot(provider), bundled, "", provider);
+    const fallback = findMascot(DEFAULT_MASCOT, bundled, "", provider);
     const overlayDir = process.env.EUTERPE_OVERLAY_DIR || path.join(root, "overlay");
     return {
         pageDir: path.join(overlayDir, "renderer"),
@@ -514,7 +516,7 @@ async function obtainMind(provider: Provider): Promise<MindRuntime | null> {
         showSettings(`no API key for ${endpoint.origin}`, "provider");
         return null;
     }
-    const model = (cfg.get<string>("openaiModel") ?? "").trim() || defaultModel("openai", endpoint.openai);
+    const model = (cfg.get<string>("openaiModel") ?? "").trim();
     if (!model) {
         showSettings(`no model named for ${endpoint.name} (euterpe.openaiModel), which has no default`, "mind");
         return null;
@@ -642,6 +644,21 @@ async function signOutOfChatGpt(): Promise<void> {
         void vscode.window.showWarningMessage("Euterpe forgot its ChatGPT sign-in, but couldn't confirm OpenAI ended it. To be sure, disconnect Euterpe in ChatGPT's settings.", "Open ChatGPT Settings").then((p) => {
             if (p) { void vscode.env.openExternal(vscode.Uri.parse(MANAGE_USAGE_URL)); }
         });
+    }
+}
+
+/**
+ * The models the OpenAI-compatible API in the settings lists that Euterpe can talk with (the settings
+ * window, Choose Model); throws what stands in the way: no key, no answer.
+ */
+async function listApiModels(): Promise<string[]> {
+    const endpoint = endpointFor(vscode.workspace.getConfiguration("euterpe").get<string>("openaiBaseUrl"));
+    const key = await apiKey(endpoint);
+    if (!key && !endpoint.local) { throw new Error(`Set your API key for ${endpoint.name} first.`); }
+    try {
+        return chatModels(await apiModels(endpoint.baseURL, key ?? ""));
+    } catch (err) {
+        throw new Error(`${endpoint.name} didn't list its models: ${(err as Error).message.slice(0, 200)}`);
     }
 }
 

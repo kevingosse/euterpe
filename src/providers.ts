@@ -29,7 +29,7 @@ export interface Endpoint {
     baseURL: string;
     /** scheme://host[:port]: what an API key belongs to (a key is only ever sent where it was given for). */
     origin: string;
-    /** OpenAI's own API, with an API key: Euterpe's picks among its models. */
+    /** OpenAI's own API, with an API key. */
     openai: boolean;
     /** The writer's ChatGPT plan: OpenAI's API too, signed in with ChatGPT rather than a key, on the models the plan offers. */
     chatgpt: boolean;

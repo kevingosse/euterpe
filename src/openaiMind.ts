@@ -89,6 +89,17 @@ export function apiClient(baseURL: string, apiKey: string, o: { maxRetries?: num
     });
 }
 
+/** What an OpenAI-compatible API lists (GET /models): each model, and when it came out if the API says. Throws what the API says. */
+export async function apiModels(baseURL: string, apiKey: string): Promise<{ id: string; created?: number }[]> {
+    const client = apiClient(baseURL, apiKey, { maxRetries: 1, timeout: 20_000 });
+    const listed: { id: string; created?: number }[] = [];
+    for await (const m of client.models.list()) {
+        if (typeof m?.id === "string") { listed.push({ id: m.id, ...(typeof m.created === "number" && m.created > 0 ? { created: m.created } : {}) }); }
+        if (listed.length >= 5000) { break; }
+    }
+    return listed;
+}
+
 /** Tool rounds in one turn before the mind is asked to answer with what it has. */
 const MAX_STEPS = 40;
 /** Optional parameters a provider may refuse ("Unsupported parameter"): dropped, and the call tried again. */

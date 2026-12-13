@@ -1,7 +1,7 @@
 """Cut a `frames:` model sheet (renderer/sheet.js) into frames and assemble an animated GIF.
 
-    electron dev/render-sheet.js --sheet=frames:reel:21 --scale=3 --bg=#1e1c22 --out=reel.png
-    python dev/make-reel.py reel.png ../docs/clawd.gif --scale=3
+    electron overlay/render-sheet.js --sheet=frames:reel:21 --scale=3 --bg=#1e1c22 --mascot=mascots/piper.json --out=reel.png
+    python overlay/dev/make-reel.py reel.png docs/piper.gif --scale=3
 """
 import sys
 from PIL import Image

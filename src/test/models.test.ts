@@ -1,7 +1,7 @@
 import * as assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-    CLAUDE_DEFAULT_MODEL, defaultModel, MODELS, modelName, modelSetting, modelsFor, OPENAI_DEFAULT_MODEL, OPENAI_MODELS, rememberModels, sameModel, settingProvider,
+    chatModels, CLAUDE_DEFAULT_MODEL, defaultModel, MODELS, modelName, modelSetting, modelsFor, rememberModels, sameModel, settingProvider,
 } from "../models";
 
 test("a model goes by its name, whatever its spelling", () => {
@@ -21,28 +21,50 @@ test("the picks are Claude Code's aliases, quickest first, with no [1m] suffix",
     assert.ok(MODELS.some((m) => m.id === CLAUDE_DEFAULT_MODEL), "the default is one of the picks");
 });
 
-test("OpenAI's picks, and what an empty setting means on each provider", () => {
-    for (const m of OPENAI_MODELS) { assert.match(m.id, /^[a-z0-9][a-z0-9.-]*$/, m.id); }
-    assert.equal(modelsFor("openai"), OPENAI_MODELS);
+test("off Claude, no picks kept here: an API's model is the writer's to name, by the API's own name for it", () => {
     assert.equal(modelsFor("claude"), MODELS);
-    assert.equal(defaultModel("claude", true), CLAUDE_DEFAULT_MODEL);
-    assert.equal(defaultModel("openai", true), OPENAI_DEFAULT_MODEL);
-    assert.ok(OPENAI_MODELS.some((m) => m.id === OPENAI_DEFAULT_MODEL), "the default is one of the picks");
-    assert.equal(defaultModel("openai", false), "", "another provider's model is the writer's to name");
-    assert.equal(modelName(OPENAI_MODELS[0].id, "openai"), OPENAI_MODELS[0].name);
+    assert.deepEqual(modelsFor("openai"), []);
+    assert.equal(defaultModel("claude"), CLAUDE_DEFAULT_MODEL);
+    assert.equal(defaultModel("openai"), "", "no default on an API, OpenAI's included (on a plan, Euterpe picks among its models: planDefault)");
+    assert.equal(modelName("gpt-6.1-sol", "openai"), "gpt-6.1-sol");
     assert.equal(modelName("llama3.3:70b", "openai"), "llama3.3:70b");
     assert.equal(modelName("", "openai"), "no model yet");
 });
 
+test("an API's list, as Euterpe offers it: the models it can talk with, newest first", () => {
+    const day = (d: string) => Date.parse(d) / 1000;
+    const openai = [
+        { id: "gpt-4.1-mini", created: day("2025-04-14") },
+        { id: "text-embedding-4-large", created: day("2026-03-01") },
+        { id: "gpt-6.1-sol", created: day("2026-09-18") },
+        { id: "gpt-image-2", created: day("2026-05-20") },
+        { id: "gpt-6-astra", created: day("2026-06-02") },
+        { id: "gpt-6-mini-tts", created: day("2026-07-01") },
+        { id: "whisper-1", created: day("2023-02-27") },
+        { id: "gpt-6-transcribe", created: day("2026-07-01") },
+        { id: "omni-moderation-latest", created: day("2024-11-15") },
+        { id: "gpt-realtime-2", created: day("2026-08-28") },
+        { id: "gpt-6-audio", created: day("2026-08-28") },
+        { id: "dall-e-3", created: day("2023-10-31") },
+        { id: "sora-3", created: day("2026-10-01") },
+        { id: "gpt-6-luna", created: day("2026-06-02") },
+    ];
+    assert.deepEqual(chatModels(openai), ["gpt-6.1-sol", "gpt-6-astra", "gpt-6-luna", "gpt-4.1-mini"]);
+    // undated (a server on this computer, say): by name; what can't talk is left out whatever the provider calls it
+    assert.deepEqual(chatModels([{ id: "qwen3-coder:30b" }, { id: "nomic-embed-text:latest" }, { id: "llama3.3:70b" }, { id: "embeddinggemma:300m" }]), ["llama3.3:70b", "qwen3-coder:30b"]);
+    assert.deepEqual(chatModels([{ id: "meta-llama/llama-3.3-70b-instruct" }, { id: "google/gemini-3-flash-image" }, { id: "openai/gpt-6.1-sol" }]), ["meta-llama/llama-3.3-70b-instruct", "openai/gpt-6.1-sol"]);
+    assert.deepEqual(chatModels([]), []);
+});
+
 test("GitHub Copilot's models are its own: no picks, no default, a setting of their own", () => {
     assert.deepEqual(modelsFor("copilot"), []);
-    assert.equal(defaultModel("copilot", true), "", "Euterpe picks among the models Copilot offers (copilotDefault)");
+    assert.equal(defaultModel("copilot"), "", "Euterpe picks among the models Copilot offers (copilotDefault)");
     assert.deepEqual(["claude", "openai", "copilot"].map((p) => modelSetting(p as "claude")), ["model", "openaiModel", "copilotModel"]);
 });
 
 test("Antigravity's models are its own too: \"\" is the one Antigravity starts on, and they go by the names it lists", () => {
     assert.deepEqual(modelsFor("antigravity"), []);
-    assert.equal(defaultModel("antigravity", true), "");
+    assert.equal(defaultModel("antigravity"), "");
     assert.equal(modelSetting("antigravity"), "agyModel");
     for (const k of ["model", "openaiModel", "copilotModel", "agyModel"] as const) { assert.equal(modelSetting(settingProvider(k)), k); }
     assert.equal(modelName("", "antigravity"), "Antigravity's default");

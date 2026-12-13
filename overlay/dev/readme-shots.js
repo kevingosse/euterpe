@@ -1,5 +1,6 @@
 // Dev tool: the README's pictures, drawn offscreen from the real overlay and model sheets.
 //   electron overlay/dev/readme-shots.js      (writes docs/overlay.png and docs/mascots.png)
+// The hero reel, docs/piper.gif: overlay/dev/make-reel.py.
 const { app, BrowserWindow } = require("electron");
 const { spawn } = require("child_process");
 const fs = require("fs");
@@ -10,7 +11,7 @@ const root = path.join(__dirname, "..", "..");
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "euterpe-shots-"));
 const BG = "#1f1b24";
 
-// The overlay mid-session, in the demo: the greeting bubble, then the chat.
+// The overlay mid-session, in the demo, wearing Piper: the greeting bubble, then the chat.
 function overlayShots() {
     const chat = [
         { type: "mind", expression: "smug", action: null, notes: 0, say: "Finalizers, huh. Brave choice of villain." },
@@ -26,7 +27,7 @@ function overlayShots() {
     fs.writeFileSync(path.join(work, "steps.json"), JSON.stringify(steps));
     const env = { ...process.env, EUTERPE_DEV_SCRIPT: path.join(work, "steps.json"), EUTERPE_OVERLAY_OFFSCREEN: "1" };
     delete env.ELECTRON_RUN_AS_NODE;
-    return new Promise((resolve) => spawn(process.execPath, [path.join(root, "overlay"), "--demo"], { env, stdio: "inherit" }).on("exit", resolve));
+    return new Promise((resolve) => spawn(process.execPath, [path.join(root, "overlay"), "--demo", `--euterpe-mascot=${path.join(root, "mascots", "piper.json")}`], { env, stdio: "inherit" }).on("exit", resolve));
 }
 
 async function page(html, width, height) {
@@ -62,7 +63,7 @@ app.whenReady().then(async () => {
     fs.writeFileSync(path.join(root, "docs", "overlay.png"), await page(
         `<body style="margin:0;background:${BG};display:flex;gap:20px">${shots.map((s) => `<img src="${dataUrl(s)}">`).join("")}</body>`, 2 * w + 20, h));
 
-    const cast = [["Clawd", null, "happy"], ["Boo", "boo.json", "happy"], ["Mochi", "mochi.json", "happy"], ["Inky", "inky.json", "happy"], ["Clippy", "clippy.json", "neutral"]];
+    const cast = [["Piper", "piper.json", "happy"], ["Boo", "boo.json", "happy"], ["Mochi", "mochi.json", "happy"], ["Inky", "inky.json", "happy"], ["Clippy", "clippy.json", "neutral"]];
     const cells = [];
     for (const [name, pack, mood] of cast) cells.push({ name, url: await portrait(pack, mood, 4) });
     fs.writeFileSync(path.join(root, "docs", "mascots.png"), await page(

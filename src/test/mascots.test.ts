@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { chooseMascot, CLAWD, defaultMascot, findMascot, listMascots, loadMascotFile, MAX_MASCOT_BYTES } from "../mascots";
+import { chooseMascot, CLAWD, DEFAULT_MASCOT, findMascot, listMascots, loadMascotFile, MAX_MASCOT_BYTES } from "../mascots";
 import { sheetProblems } from "../sheet";
 
 const BUNDLED = path.join(__dirname, "..", "..", "mascots");
@@ -13,9 +13,10 @@ function scratch(): string {
 }
 const pack = (name: string, extra: object = {}) => JSON.stringify({ name, colors: { B: "#aabbcc" }, views: { front: { rows: ["BB"], eyes: [[0, 0]] } }, ...extra });
 
-test("Clawd comes first, then the bundled packs, each named, described and given a body", () => {
+test("Piper comes first, then Clawd and the other bundled packs, each named, described and given a body", () => {
     const all = listMascots(BUNDLED, "");
-    assert.equal(all[0], CLAWD);
+    assert.equal(all[0].id, "piper");
+    assert.equal(all[1], CLAWD);
     assert.ok(all.length > 1, "at least one bundled pack");
     for (const m of all) {
         assert.ok(m.name && m.description && m.body, m.id);
@@ -38,9 +39,18 @@ test("the writer's packs shadow bundled ones; Clawd's name stays Clawd's", () =>
     assert.ok(!all.some((m) => m.id === "broken"));
 });
 
-test("a missing mascot leaves Clawd on stage, and says which", () => {
-    assert.deepEqual(chooseMascot("gone", BUNDLED, ""), { mascot: CLAWD, missing: "gone" });
-    assert.deepEqual(chooseMascot("", BUNDLED, ""), { mascot: CLAWD });
+test("none set is Piper; a missing mascot leaves Piper on stage, and says which", () => {
+    assert.deepEqual([chooseMascot("", BUNDLED, "").mascot.id, chooseMascot("", BUNDLED, "").missing], ["piper", undefined]);
+    assert.deepEqual([chooseMascot("gone", BUNDLED, "").mascot.id, chooseMascot("gone", BUNDLED, "").missing], ["piper", "gone"]);
+    assert.equal(chooseMascot("clawd", BUNDLED, "").mascot, CLAWD);
+});
+
+test("the setting's default is the default mascot, which comes with the extension", () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "package.json"), "utf8"));
+    const sections = [manifest.contributes.configuration].flat();
+    const setting = sections.map((c: { properties: Record<string, { default?: unknown }> }) => c.properties["euterpe.mascot"]).find(Boolean);
+    assert.equal(setting?.default, DEFAULT_MASCOT);
+    assert.equal(findMascot(DEFAULT_MASCOT, BUNDLED, "")?.bundled, true);
 });
 
 test("a pack's text reaches the mind on one line, capped; a body is made up if it has none", () => {
@@ -74,21 +84,19 @@ test("the renderer's report is read for the pack's problems, without Chromium's 
     assert.match(sheetProblems("boom\n", 1), /couldn't be drawn \(exit 1\): boom/);
 });
 
-test("off Claude, Clawd stays out: the lists leave it out, and Inky is the default body", () => {
+test("off Claude, Clawd stays out: the lists leave it out, and Piper is the default body there too", () => {
     const all = listMascots(BUNDLED, "", "openai");
     assert.ok(!all.some((m) => m.id === "clawd"));
-    assert.ok(all.some((m) => m.id === "inky"));
+    assert.equal(all[0].id, "piper");
     assert.equal(findMascot("clawd", BUNDLED, "", "openai"), null);
-    // Clawd, the setting's default, isn't "missing": it waits for Claude
-    assert.deepEqual(chooseMascot("clawd", BUNDLED, "", "openai").mascot.id, "inky");
+    // Clawd isn't "missing": it waits for Claude
+    assert.deepEqual(chooseMascot("clawd", BUNDLED, "", "openai").mascot.id, "piper");
     assert.equal(chooseMascot("clawd", BUNDLED, "", "openai").missing, undefined);
-    assert.equal(chooseMascot("", BUNDLED, "", "openai").mascot.id, "inky");
+    assert.equal(chooseMascot("", BUNDLED, "", "openai").mascot.id, "piper");
     assert.equal(chooseMascot("boo", BUNDLED, "", "openai").mascot.id, "boo");
-    assert.deepEqual([chooseMascot("gone", BUNDLED, "", "openai").mascot.id, chooseMascot("gone", BUNDLED, "", "openai").missing], ["inky", "gone"]);
+    assert.deepEqual([chooseMascot("gone", BUNDLED, "", "openai").mascot.id, chooseMascot("gone", BUNDLED, "", "openai").missing], ["piper", "gone"]);
     // and back on Claude, Clawd is back
     assert.equal(chooseMascot("clawd", BUNDLED, "", "claude").mascot, CLAWD);
-    assert.equal(defaultMascot("openai"), "inky");
-    assert.equal(defaultMascot("claude"), "clawd");
 });
 
 test("off Claude, the writer's own pack named clawd is still theirs to wear", () => {

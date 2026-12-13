@@ -6,7 +6,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 import {
     AGENT_NAME, authorizeUrl, ChatGptAuth, ChatGptLogin, DYNAMIC_CLIENT, EndedLogin, endLogin, fileLock, LoginStore, loginTime, newHostId, parseEnded, parseLogin, PLAN_SCOPE,
-    planModels, PlanNotAllowed, refreshLogin, Registration, RESOURCE, revokeLogin, signIn, SignInCancelled, SignInNeeded, verifyIdToken,
+    planDefault, planModels, PlanNotAllowed, refreshLogin, Registration, RESOURCE, revokeLogin, signIn, SignInCancelled, SignInNeeded, verifyIdToken,
 } from "../chatgpt";
 
 // ---------- a fake OpenAI: its signing key, its token endpoint ----------
@@ -355,4 +355,10 @@ test("the plan's models: OpenAI's catalog for this account, listed ones in its o
     assert.deepEqual(calls, ["https://api.openai.com/v1/models Bearer at-1"]);
     const refused = (async () => new Response(JSON.stringify({ detail: "Direct routing is unavailable" }), { status: 503 })) as typeof fetch;
     await assert.rejects(planModels({}, refused), /didn't list your plan's models \(503\): Direct routing is unavailable/);
+});
+
+test("Euterpe's pick on a plan: its newest Sol rather than its frontier model, else its first", () => {
+    assert.equal(planDefault([{ id: "gpt-6.1" }, { id: "gpt-6.1-sol" }, { id: "gpt-5.6-sol" }]), "gpt-6.1-sol");
+    assert.equal(planDefault([{ id: "gpt-7" }, { id: "gpt-7-mini" }]), "gpt-7");
+    assert.equal(planDefault([]), undefined);
 });

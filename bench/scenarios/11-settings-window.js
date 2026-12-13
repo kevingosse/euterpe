@@ -282,14 +282,13 @@ module.exports = {
                 await t.webview.do("top");
                 await t.screen("key", "A key", "Change it, or forget it.");
                 await t.webview.do("scroll", "#mind");
-                await t.screen("models", "OpenAI's models", "Euterpe's picks among them.");
+                await t.screen("models", "No model yet", "An API has no default, OpenAI's included: the window asks for one.");
                 await t.webview.do("top");
                 await t.webview.do("click", '[data-set="openaiBaseUrl"][data-value="https://openrouter.ai/api/v1"]');
                 await t.wait(1000);
                 await t.webview.do("top");
                 await t.screen("openrouter", "OpenRouter, no key yet", "");
                 await t.webview.do("scroll", "#mind");
-                await t.screen("openrouter-model", "OpenRouter, no model", "Another provider has no default model: the window says so.");
                 await t.webview.do("click", '[data-run="listModels"]');
                 await t.wait(1200);
                 await t.screen("list-no-key", "Listing needs a key", "");

@@ -4,7 +4,7 @@
 
 import * as fs from "fs";
 import * as path from "path";
-import { DEFAULT_MASCOT, loadMascotFile, Mascot, mascotId } from "./mascots";
+import { CLAWD_ID, loadMascotFile, Mascot, mascotId } from "./mascots";
 import { McpTool } from "./mcpServer";
 import { renderMascotSheet } from "./sheet";
 
@@ -69,7 +69,7 @@ export function mascotTools(h: MascotToolHost): McpTool[] {
                 fs.rmSync(r.png, { force: true });
                 const dir = path.join(h.home, "mascots");
                 const id = mascotId(m.name);
-                const target = path.join(dir, `${id === DEFAULT_MASCOT ? `my-${id}` : id}.json`);   // Clawd's name is taken
+                const target = path.join(dir, `${id === CLAWD_ID ? `my-${id}` : id}.json`);   // Clawd's name is taken
                 if (path.resolve(file) !== path.resolve(target)) {
                     fs.mkdirSync(dir, { recursive: true });
                     fs.copyFileSync(file, target);

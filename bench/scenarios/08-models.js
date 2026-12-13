@@ -81,12 +81,12 @@ module.exports = {
         {
             id: "choose-model-openai",
             title: "Choose Model, on OpenAI's API",
-            summary: "On OpenAI's API (with a key): Euterpe's picks among OpenAI's models.",
+            summary: "On OpenAI's API (with a key): the models it lists.",
             world: { provider: "openai", settings: { openaiBaseUrl: "https://api.openai.com/v1" }, secrets: { "euterpe.apiKey:https://api.openai.com": "sk-bench-1234" } },
             async run(t) {
                 t.run("euterpe.chooseModel");
                 const qp = await t.quickPick({ title: "Euterpe's Model" });
-                await t.screen("chooser", "OpenAI's models", "Euterpe's three picks on OpenAI's API.");
+                await t.screen("chooser", "OpenAI's models", "As the API lists them, newest first, without the ones made for something else (embeddings, images, speech).");
                 qp.pick(/Another Model/);
                 await t.input({ title: "Euterpe's Model" });
                 await t.screen("another", "Another model OpenAI's API knows", "");
@@ -95,15 +95,21 @@ module.exports = {
         {
             id: "choose-model-other",
             title: "Choose Model, on another provider",
-            summary: "On OpenRouter (any OpenAI-compatible API): its models are its own business, so there's nothing to pick from.",
-            world: { provider: "openai", settings: { openaiBaseUrl: "https://openrouter.ai/api/v1" }, secrets: { "euterpe.apiKey:https://openrouter.ai": "sk-or-bench" } },
+            summary: "On OpenRouter (any OpenAI-compatible API): the models it lists; then a list that fails.",
+            world: { provider: "openai", settings: { openaiBaseUrl: "https://openrouter.ai/api/v1" }, secrets: { "euterpe.apiKey:https://openrouter.ai": "sk-or-bench" }, network: { models: {} } },
             async run(t) {
                 t.run("euterpe.chooseModel");
                 const qp = await t.quickPick({ title: "Euterpe's Model" });
-                await t.screen("chooser", "Nothing to pick from", "Only the way to name one.");
+                await t.screen("chooser", "OpenRouter's models", "As it lists them (undated: by name).");
                 qp.pick(/Another Model/);
-                await t.input({ title: "Euterpe's Model" });
+                const box = await t.input({ title: "Euterpe's Model" });
                 await t.screen("another", "The model, as the provider names it", "");
+                box.cancel();
+                t.world.spec.network.models["openrouter.ai"] = { status: 503, body: { error: { message: "Service temporarily unavailable" } } };
+                t.run("euterpe.chooseModel");
+                await t.notification({ text: /didn't list its models/ });
+                await t.quickPick({ title: "Euterpe's Model" });
+                await t.screen("failed", "A list that fails", "Said so, and a model can still be named.");
             },
         },
     ],

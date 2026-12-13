@@ -10,7 +10,7 @@ import { ClaudeMind, MCP_SERVER_NAME, mindSettings } from "./claudeMind";
 import { avatarScale, chosenContextSize, updateSetting } from "./config";
 import { COPILOT_NAME, describeCopilotFailure } from "./copilot";
 import { Handling, validWhereabouts } from "./handling";
-import { chooseMascot, CLAWD, defaultMascot, findMascot, Mascot } from "./mascots";
+import { chooseMascot, CLAWD, DEFAULT_MASCOT, findMascot, Mascot } from "./mascots";
 import { mascotTools } from "./mascotTools";
 import { McpServer, McpTool } from "./mcpServer";
 import { Mind, TurnView } from "./mind";
@@ -190,8 +190,8 @@ export class WritingSession implements vscode.Disposable {
             (!doc || doc.isUntitled ? home : path.dirname(doc.fileName));
 
         const overlayDir = process.env.EUTERPE_OVERLAY_DIR || this.locate("overlay");
-        // Off Claude, a pack that doesn't hold up leaves the default pack on stage, never Clawd.
-        const fallback = provider === "claude" ? null : findMascot(defaultMascot(provider), bundledMascots, "", provider);
+        // A pack that can't be drawn leaves the default mascot on stage, whatever the mind.
+        const fallback = findMascot(DEFAULT_MASCOT, bundledMascots, "", provider);
         const look: Look = {
             pageDir: path.join(overlayDir, "renderer"), theme: provider,
             mascot: { id: mascot.id, pack: mascot.pack }, fallback: fallback ? { id: fallback.id, pack: fallback.pack } : null,
@@ -277,7 +277,7 @@ export class WritingSession implements vscode.Disposable {
             mind = new ClaudeMind({
                 ...perception,
                 claudePath: runtime.claudePath,
-                model: cfg.get<string>("model")?.trim() || defaultModel("claude", false),
+                model: cfg.get<string>("model")?.trim() || defaultModel("claude"),
                 effort,
                 configDir,
                 systemPromptFile: this.writePrivate("system-prompt.md", prompt),

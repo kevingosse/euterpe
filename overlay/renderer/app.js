@@ -25,8 +25,8 @@
     // A mind that isn't on Claude wears its own colour rather than Claude's clay: Codex's periwinkle, Copilot's purple, or Antigravity's azure.
     if (["openai", "copilot", "antigravity"].includes(params.get("theme"))) document.documentElement.classList.add(`theme-${params.get("theme")}`);
 
-    // The body Euterpe wears: Clawd, or a mascot pack the writer picked (clawd/pack.js). A pack
-    // that doesn't hold up leaves the fallback on stage: Clawd, unless the mind isn't on Claude.
+    // The body Euterpe wears: Clawd (only a mind on Claude asks for him), or a mascot pack
+    // (clawd/pack.js). A pack that can't be drawn leaves the default mascot on stage, whatever the mind.
     const FALLBACK = (E.fallbackMascot && E.fallbackMascot()) || null;
     function compile(m) {
         try {
@@ -37,11 +37,10 @@
         }
     }
     function wear(m) {
-        const body = m && m.pack ? compile(m) : null;
-        if (body || (m && !m.pack && !FALLBACK)) { C.useMascot(body); return; }
-        C.useMascot(FALLBACK && FALLBACK.pack ? compile(FALLBACK) : null);
+        if (!m || !m.pack) { C.useMascot(null); return; }
+        C.useMascot(compile(m) || (FALLBACK && FALLBACK.pack ? compile(FALLBACK) : null));
     }
-    wear(E.initialMascot() || FALLBACK);
+    wear(E.initialMascot());
 
     const director = new C.Director();
     const stage = new C.Stage(document.getElementById("stage"), { scale: avatarScale, director });

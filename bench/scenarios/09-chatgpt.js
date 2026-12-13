@@ -16,7 +16,7 @@ const plan = ({ signedIn = true, ...extra } = {}) => () => ({
     ...(signedIn ? { secrets: { [LOGIN]: login() } } : {}),
     ...extra,
 });
-const BLUE_HELLO = { ...HELLO, say: "Hey you. Inky here, on your ChatGPT plan today. A benchmark post that admits the benchmark lied? I'm hooked." };
+const BLUE_HELLO = { ...HELLO, say: "Hey you. Piper here, on your ChatGPT plan today. A benchmark post that admits the benchmark lied? I'm hooked." };
 
 /** The writer goes through OpenAI's sign-in page (the bench's stand-in), answering it so. */
 async function signInPage(t, answer = "allow") {
@@ -52,7 +52,7 @@ module.exports = {
                 turn.reply(BLUE_HELLO);
                 await answered;
                 await t.panel.bubble();
-                await t.screen("session", "A session on the plan", "In Codex's periwinkle rather than Claude's clay, and in Inky rather than Clawd (who stays with Claude).");
+                await t.screen("session", "A session on the plan", "In Codex's periwinkle rather than Claude's clay.");
             },
         },
         {
@@ -216,7 +216,7 @@ module.exports = {
             world: plan(),
             async run(t) {
                 await startSession(t, { hello: BLUE_HELLO });
-                await t.screen("session", "On the plan", "Inky, in periwinkle.");
+                await t.screen("session", "On the plan", "Piper, in periwinkle.");
                 t.world.spec.network = { ...(t.world.spec.network || {}), hold: ["/models"] };
                 t.run("euterpe.chooseModel");
                 await t.wait(800);

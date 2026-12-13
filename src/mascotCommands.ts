@@ -4,7 +4,7 @@ import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
 import { updateSetting } from "./config";
-import { chooseMascot, CLAWD, DEFAULT_MASCOT, listMascots, loadMascotFile, Mascot, mascotId } from "./mascots";
+import { chooseMascot, CLAWD, CLAWD_ID, listMascots, loadMascotFile, Mascot, mascotId } from "./mascots";
 import { Provider, providerFor } from "./providers";
 import { memoryDir, WritingSession } from "./session";
 import { renderMascotSheet } from "./sheet";
@@ -86,7 +86,7 @@ export async function chooseMascotCommand(host: MascotHost): Promise<void> {
 export async function wearMascot(host: MascotHost, m: Mascot): Promise<void> {
     await updateSetting("mascot", m.id);
     const s = host.session();
-    if (s && (m.id !== DEFAULT_MASCOT || s.provider === "claude")) { s.changeMascot(m); }
+    if (s && (m.id !== CLAWD_ID || s.provider === "claude")) { s.changeMascot(m); }
 }
 
 /** The guide to making a mascot (docs/mascots.md), rendered. */
@@ -141,7 +141,7 @@ export async function importMascot(host: MascotHost): Promise<void> {
     if (accept !== "Import") { return; }
     const { mine } = dirs(host);
     const id = mascotId(path.basename(uri.fsPath).replace(/\.json$/i, "") || m.name);
-    const target = path.join(mine, `${id === DEFAULT_MASCOT ? `my-${id}` : id}.json`);
+    const target = path.join(mine, `${id === CLAWD_ID ? `my-${id}` : id}.json`);
     if (fs.existsSync(target) && path.resolve(target) !== path.resolve(uri.fsPath)) {
         const replace = await vscode.window.showWarningMessage(`You already have a mascot in ${path.basename(target)}. Replace it?`, "Replace");
         if (!replace) { return; }

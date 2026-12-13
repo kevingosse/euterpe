@@ -4,7 +4,7 @@
 
 import type { RuntimeStatus } from "./avatarRuntime";
 import { isMascotId, Mascot } from "./mascots";
-import { defaultModel, modelName, modelsFor, sameModel } from "./models";
+import { modelName, modelsFor, sameModel } from "./models";
 import { isPersonaId, Persona } from "./personas";
 import { Endpoint, PROVIDERS, Provider } from "./providers";
 import { isContextSize } from "./reading";
@@ -227,21 +227,20 @@ export function modelProblem(provider: Provider, chosen: string, api: ApiView, l
         // (signed in, and the plan answered: a list that failed says so itself)
         return api.account && listed && !listed.length && !api.modelsProblem ? "Your ChatGPT plan offers Euterpe no models." : undefined;
     }
-    return model || defaultModel("openai", api.endpoint.openai) ? undefined : `Name the model Euterpe should think with: ${api.endpoint.name} has no default.`;
+    return model ? undefined : `Name the model Euterpe should think with: ${api.endpoint.name} has no default.`;
 }
 
 /**
- * The models to choose from: Euterpe's picks (Claude's; OpenAI's on OpenAI's own API), or the
- * ones a ChatGPT plan or GitHub Copilot offers (`listed`), and the current one if it's none of them.
- * Another provider's models are its own business: there, only the one named.
+ * The models to choose from: Euterpe's picks on Claude, or the ones a ChatGPT plan, GitHub Copilot or
+ * Antigravity offers (`listed`), and the current one if it's none of them. On an API, only the one
+ * named: its list is for the field that names one.
  */
-export function modelViews(current: string, provider: Provider = "claude", openaiApi = true, listed?: readonly ModelView[]): ModelView[] {
+export function modelViews(current: string, provider: Provider = "claude", listed?: readonly ModelView[]): ModelView[] {
     const views: ModelView[] = provider === "claude"
         ? modelsFor("claude").map((m) => ({ id: m.id, name: m.name, detail: m.detail }))
-        : listed ? [...listed]
-        : provider === "openai" && openaiApi ? modelsFor("openai").map((m) => ({ id: m.id, name: m.name, detail: m.detail })) : [];
+        : listed ? [...listed] : [];
     if (current.trim() && !views.some((v) => sameModel(v.id, current))) {
-        views.push({ id: current.trim(), name: modelName(current, provider), detail: provider === "copilot" ? "GitHub Copilot doesn't offer it here" : provider === "antigravity" ? "Antigravity doesn't offer it here" : openaiApi ? "A model you named" : "The model you named" });
+        views.push({ id: current.trim(), name: modelName(current, provider), detail: provider === "copilot" ? "GitHub Copilot doesn't offer it here" : provider === "antigravity" ? "Antigravity doesn't offer it here" : provider === "claude" ? "A model you named" : "The model you named" });
     }
     return views;
 }

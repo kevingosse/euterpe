@@ -2,7 +2,6 @@ import * as assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
-import { OPENAI_MODELS } from "../models";
 import { endpointFor } from "../providers";
 import { CONTEXT_MAX, CONTEXT_MIN } from "../reading";
 import { ApiView, AVATAR_SCALES, checkSetting, EFFORTS, MACHINE_SETTINGS, modelProblem, modelViews, OUTSIDE_WINDOW, SETTINGS } from "../settingsModel";
@@ -97,13 +96,13 @@ test("the provider, the API's address and its model are checked too", () => {
     assert.equal(checkSetting("openaiModel", "gpt 5"), null);
 });
 
-test("the models offered off Claude: OpenAI's picks on its API, the one named elsewhere", () => {
-    const ids = (current: string, openaiApi: boolean) => modelViews(current, "openai", openaiApi).map((m) => m.id);
-    const picks = OPENAI_MODELS.map((m) => m.id);
-    assert.deepEqual(ids("", true), picks);
-    assert.deepEqual(ids("gpt-older", true), [...picks, "gpt-older"]);
-    assert.deepEqual(ids("", false), []);
-    assert.deepEqual(ids("qwen3-coder:30b", false), ["qwen3-coder:30b"]);
+test("the models offered on an API, OpenAI's or another: only the one named (its list is for the field that names one)", () => {
+    const ids = (current: string) => modelViews(current, "openai").map((m) => m.id);
+    assert.deepEqual(ids(""), []);
+    assert.deepEqual(ids("gpt-6.1-sol"), ["gpt-6.1-sol"]);
+    assert.deepEqual(ids("qwen3-coder:30b"), ["qwen3-coder:30b"]);
+    assert.equal(modelViews("gpt-6.1-sol", "openai")[0].detail, "The model you named");
+    assert.equal(modelViews("claude-opus-5").at(-1)?.detail, "A model you named", "on Claude, one among Euterpe's picks");
 });
 
 test("on GitHub Copilot: the models it offers, and the one named if it's none of them", () => {
@@ -111,9 +110,9 @@ test("on GitHub Copilot: the models it offers, and the one named if it's none of
     assert.deepEqual(checkSetting("copilotModel", "claude-sonnet-4.5"), { key: "copilotModel", value: "claude-sonnet-4.5" });
     assert.equal(checkSetting("copilotModel", "claude sonnet"), null);
     const offered = [{ id: "gpt-6.1-sol", name: "GPT-6.1 Sol", detail: "" }];
-    assert.deepEqual(modelViews("", "copilot", true, offered).map((m) => m.id), ["gpt-6.1-sol"], "never OpenAI's picks, whatever the API's address");
-    assert.deepEqual(modelViews("gone-model", "copilot", false, offered).map((m) => m.id), ["gpt-6.1-sol", "gone-model"]);
-    assert.deepEqual(modelViews("", "copilot", true).map((m) => m.id), []);
+    assert.deepEqual(modelViews("", "copilot", offered).map((m) => m.id), ["gpt-6.1-sol"]);
+    assert.deepEqual(modelViews("gone-model", "copilot", offered).map((m) => m.id), ["gpt-6.1-sol", "gone-model"]);
+    assert.deepEqual(modelViews("", "copilot").map((m) => m.id), []);
 });
 
 test("on Antigravity: its default, the models it offers, and the one named if it's none of them", () => {
@@ -122,8 +121,8 @@ test("on Antigravity: its default, the models it offers, and the one named if it
     assert.deepEqual(checkSetting("agyModel", ""), { key: "agyModel", value: "" });
     assert.deepEqual(checkSetting("agyPath", " ~/.local/bin/agy "), { key: "agyPath", value: "~/.local/bin/agy" });
     const offered = [{ id: "", name: "Antigravity's default", detail: "" }, { id: "gemini-4-neon", name: "Gemini 4 Neon", detail: "" }];
-    assert.deepEqual(modelViews("", "antigravity", false, offered).map((m) => m.id), ["", "gemini-4-neon"]);
-    assert.deepEqual(modelViews("gemini-9", "antigravity", false, offered).at(-1), { id: "gemini-9", name: "gemini-9", detail: "Antigravity doesn't offer it here" });
+    assert.deepEqual(modelViews("", "antigravity", offered).map((m) => m.id), ["", "gemini-4-neon"]);
+    assert.deepEqual(modelViews("gemini-9", "antigravity", offered).at(-1), { id: "gemini-9", name: "gemini-9", detail: "Antigravity doesn't offer it here" });
     const view: ApiView = { value: "", endpoint: endpointFor(""), key: "missing" };
     assert.match(modelProblem("antigravity", "gemini-9", view, offered) ?? "", /^Antigravity doesn't offer the model gemini-9 here/);
     assert.equal(modelProblem("antigravity", "", view, offered), undefined);
@@ -138,10 +137,11 @@ test("what keeps a session from starting on the model as set, for the window to 
     assert.equal(modelProblem("copilot", "", view(""), offered), undefined);
     assert.equal(modelProblem("copilot", "GPT-5-mini", view(""), offered), undefined);
     assert.equal(modelProblem("copilot", "claude-opus-9", view(""), []), undefined);
-    // An API without a default needs a model named; OpenAI's has one.
+    // An API has no default, OpenAI's included: it needs a model named.
     assert.match(modelProblem("openai", "", view("https://openrouter.ai/api/v1")) ?? "", /OpenRouter has no default/);
     assert.equal(modelProblem("openai", "meta-llama/llama-3.3-70b-instruct", view("https://openrouter.ai/api/v1")), undefined);
-    assert.equal(modelProblem("openai", "", view("https://api.openai.com/v1")), undefined);
+    assert.match(modelProblem("openai", "", view("https://api.openai.com/v1")) ?? "", /OpenAI API has no default/);
+    assert.equal(modelProblem("openai", "gpt-6.1-sol", view("https://api.openai.com/v1")), undefined);
     // A ChatGPT plan that answered with no models; not before a sign-in, nor when the list failed (it says so itself).
     assert.match(modelProblem("openai", "", view("", { account: { email: "w@example.com" } }), []) ?? "", /offers Euterpe no models/);
     assert.equal(modelProblem("openai", "", view("", { account: null }), undefined), undefined);

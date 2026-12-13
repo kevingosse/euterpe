@@ -19,7 +19,12 @@ const PLAN_MODELS = [
     { slug: "gpt-6.1-sentinel", display_name: "GPT-6.1 Sentinel", description: "For security research", visibility: "list", model_specialty: "security", supported_reasoning_levels: [{ effort: "high" }] },
 ];
 
-const API_MODELS = ["gpt-6.1-sol", "gpt-6-astra", "gpt-6-luna", "gpt-5.6-sol", "gpt-4.1-mini", "o5-mini", "text-embedding-4-large"];
+/** OpenAI's API's list: its chat models among the rest (embeddings, images, speech…), dated as OpenAI dates them. */
+const API_MODELS = [
+    ["gpt-4.1-mini", "2025-04-14"], ["gpt-5.6-sol", "2026-02-10"], ["gpt-6-astra", "2026-06-02"], ["gpt-6-luna", "2026-06-02"],
+    ["gpt-6-mini-tts", "2026-07-01"], ["gpt-6-transcribe", "2026-07-01"], ["gpt-6.1-sol", "2026-09-18"], ["gpt-image-2", "2026-05-20"],
+    ["o5-mini", "2025-12-04"], ["omni-moderation-latest", "2024-11-15"], ["text-embedding-4-large", "2026-03-01"],
+].map(([id, day]) => ({ id, created: Date.parse(day) / 1000 }));
 
 function b64url(x) { return Buffer.from(typeof x === "string" ? x : JSON.stringify(x)).toString("base64url"); }
 
@@ -246,10 +251,10 @@ function createNetwork(world, router, log) {
         const p = net.models?.[host];
         if (p && p.status) { return json(p.status, p.body || { error: { message: "Invalid API key provided.", code: "invalid_api_key" } }); }
         if (url.origin === "https://api.openai.com" && world.spec.openaiKeyRefused) { return json(401, { error: { message: "Incorrect API key provided: sk-…1234.", type: "invalid_request_error", code: "invalid_api_key" } }); }
-        const ids = Array.isArray(p) ? p : url.origin === "https://api.openai.com" ? API_MODELS
-            : host === "openrouter.ai" ? ["anthropic/claude-sonnet-5.5", "deepseek/deepseek-v4", "google/gemini-3.5-pro", "meta-llama/llama-3.3-70b-instruct", "mistralai/mistral-large-3", "qwen/qwen3-coder"]
-                : ["llama3.3:70b", "qwen3-coder:30b", "gemma3:27b"];
-        return json(200, { object: "list", data: ids.map((id) => ({ id, object: "model", owned_by: "bench" })) });
+        const listed = url.origin === "https://api.openai.com" && !Array.isArray(p) ? API_MODELS
+            : (Array.isArray(p) ? p : host === "openrouter.ai" ? ["anthropic/claude-sonnet-5.5", "deepseek/deepseek-v4", "google/gemini-3.5-pro", "meta-llama/llama-3.3-70b-instruct", "mistralai/mistral-large-3", "qwen/qwen3-coder"]
+                : ["llama3.3:70b", "qwen3-coder:30b", "gemma3:27b"]).map((id) => ({ id }));
+        return json(200, { object: "list", data: listed.map((m) => ({ id: m.id, object: "model", ...(m.created ? { created: m.created } : {}), owned_by: "bench" })) });
     }
 
     // ---------- the fetch the extension gets ----------

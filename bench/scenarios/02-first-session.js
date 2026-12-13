@@ -77,7 +77,7 @@ module.exports = {
                 // (started from the settings window, in front of the draft: the draft is the one read)
                 if (!/file: draft\.md[\s\S]*<document>/.test(turn.text || "")) { throw new t.ScenarioError("the session should start on the draft the writer was on"); }
                 const answered = t.session.response();
-                turn.reply({ ...HELLO, say: "Hey you. Inky here, thinking on your GitHub Copilot plan. A benchmark post that admits the benchmark lied? I'm hooked." });
+                turn.reply({ ...HELLO, say: "Hey you. Piper here, thinking on your GitHub Copilot plan. A benchmark post that admits the benchmark lied? I'm hooked." });
                 await answered;
                 await t.panel.bubble();
                 await t.screen("hello", "Hello, on Copilot", "The session, on the mind the writer just chose, on the draft they were on before Euterpe's settings came up.");

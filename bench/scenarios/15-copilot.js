@@ -6,7 +6,7 @@ const { HELLO, wake, startSession, settingsInstead, chat } = require("./lib");
 /** On Copilot, signed in to it; `access`: VS Code's answer to Euterpe (undefined: it hasn't asked yet). */
 const copilot = (extra = {}) => ({ provider: "copilot", ...extra });
 const allowed = (extra = {}) => copilot({ copilot: { access: true }, ...extra });
-const COPILOT_HELLO = { ...HELLO, say: "Hey you. Inky here, on your GitHub Copilot plan today. A benchmark post that admits the benchmark lied? I'm hooked." };
+const COPILOT_HELLO = { ...HELLO, say: "Hey you. Piper here, on your GitHub Copilot plan today. A benchmark post that admits the benchmark lied? I'm hooked." };
 const CONSENT = /wants to access the language models/;
 
 /** Open the settings window (at a section), and wait for it to draw. */
@@ -110,7 +110,7 @@ module.exports = {
                 turn.reply(COPILOT_HELLO);
                 await answered;
                 await t.panel.bubble();
-                await t.screen("session", "A session on Copilot", "In GitHub's purple, in Inky.");
+                await t.screen("session", "A session on Copilot", "In GitHub's purple, in Piper.");
                 await chat(t, "Is the opening too long?", {
                     tools: [{ name: "propose_edit", args: { edits: [{ old_text: "Actually, it existed, but not where I thought, and not for the reason I thought.", new_text: "It existed, just not where I thought, or for the reason I thought." }] } }],
                     expression: "proud", say: "One sentence could go faster. In the diff.", notes: 0, action: null,

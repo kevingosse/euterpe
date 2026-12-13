@@ -25,14 +25,14 @@ function argValue(name) {
     return arg ? arg.split("=").slice(1).join("=") : null;
 }
 
-// A mascot pack file: { id, pack } for the page, or null (Clawd) if there's none or it can't be read.
+// A mascot pack file: { id, pack } for the page, or null if there's none or it can't be read.
 function readMascot(file) {
     if (!file) return null;
     try {
         if (fs.statSync(file).size > 128 * 1024) throw new Error("bigger than 128 KB");
         return { id: path.basename(file).replace(/\.json$/i, ""), pack: JSON.parse(fs.readFileSync(file, "utf8")) };
     } catch (err) {
-        console.error(`mascot ${file}: ${err.message}; wearing Clawd`);
+        console.error(`mascot ${file}: ${err.message}`);
         return null;
     }
 }
@@ -42,10 +42,9 @@ const token = process.env.EUTERPE_OVERLAY_TOKEN || "";
 // DIPs per pixel of the art (euterpe.avatarScale): another one comes through the page (rescale).
 let scale = Math.max(1, Math.min(6, Math.round(Number(argValue("euterpe-scale")) || 4)));
 // The body to wear, if not Clawd: a mascot pack (renderer/clawd/pack.js checks and draws it). The
-// fallback is what a pack that doesn't hold up leaves on stage (none: Clawd; a mind that isn't on
-// Claude never wears Clawd).
-const initialMascot = readMascot(argValue("euterpe-mascot"));
+// fallback, the default mascot, stands in for a pack that can't be read or drawn, whatever the mind.
 const fallbackMascot = readMascot(argValue("euterpe-fallback-mascot"));
+const initialMascot = argValue("euterpe-mascot") ? readMascot(argValue("euterpe-mascot")) || fallbackMascot : null;
 // The chat's colours: Claude's clay, "openai" (periwinkle), "copilot" (purple) or "antigravity" (azure).
 const theme = ["openai", "copilot", "antigravity"].includes(argValue("euterpe-theme")) ? argValue("euterpe-theme") : "";
 const screenshotPath = argValue("screenshot");

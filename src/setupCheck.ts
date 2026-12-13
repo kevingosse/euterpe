@@ -13,8 +13,8 @@ import { buildMindEnv } from "./claudeMind";
 import { COPILOT_SIGNED_OUT, copilotDefault, CopilotModel } from "./copilot";
 import type { RuntimeStatus } from "./avatarRuntime";
 import { findElectron } from "./electronRuntime";
-import { defaultModel, modelName, sameModel } from "./models";
-import { apiClient } from "./openaiMind";
+import { modelName, sameModel } from "./models";
+import { apiModels } from "./openaiMind";
 import { choosePersona } from "./personas";
 import { Endpoint, endpointFor, providerFor } from "./providers";
 import { memoryDir, resolveConfigDir } from "./session";
@@ -165,15 +165,10 @@ async function checkApi(cfg: vscode.WorkspaceConfiguration, ctx: SetupContext, a
         add(false, `Euterpe has no API key for ${endpoint.name} yet: run Euterpe: Set API Key, or set it in Euterpe's settings.`);
         return;
     }
-    const model = (cfg.get<string>("openaiModel") ?? "").trim() || defaultModel("openai", endpoint.openai);
+    const model = (cfg.get<string>("openaiModel") ?? "").trim();
     if (!model) { add(false, `No model chosen for ${endpoint.name}: name one in Euterpe's settings (euterpe.openaiModel).`); }
     try {
-        const client = apiClient(endpoint.baseURL, key ?? "", { maxRetries: 1, timeout: 20_000 });
-        const ids: string[] = [];
-        for await (const m of client.models.list()) {
-            if (typeof m?.id === "string") { ids.push(m.id); }
-            if (ids.length >= 5000) { break; }
-        }
+        const ids = (await apiModels(endpoint.baseURL, key ?? "")).map((m) => m.id);
         add(true, `${endpoint.name} answers${key ? ", and takes your key" : ""} (${ids.length} models listed)`);
         if (model) {
             const listed = ids.some((id) => sameModel(id, model));

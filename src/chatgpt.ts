@@ -13,7 +13,6 @@ import * as fs from "fs";
 import * as http from "http";
 import { AddressInfo } from "net";
 import * as path from "path";
-import { OPENAI_DEFAULT_MODEL, sameModel } from "./models";
 
 /** OpenAI's sign-in. */
 export const ISSUER = "https://auth.openai.com";
@@ -520,11 +519,11 @@ export interface PlanModel {
 
 /**
  * The model Euterpe thinks with on a plan when the writer chose none. Not the plan's first, which is
- * its frontier model (the one a plan allows least of), as Euterpe looks at every pause: its default on
- * OpenAI's API if the plan has it, else the plan's newest Sol (OpenAI's workhorse), else its first.
+ * its frontier model (the one a plan allows least of), as Euterpe looks at every pause: the plan's
+ * newest Sol (OpenAI's workhorse), else its first.
  */
 export function planDefault(models: readonly { id: string }[]): string | undefined {
-    return (models.find((m) => sameModel(m.id, OPENAI_DEFAULT_MODEL)) ?? models.find((m) => /(^|[-.])sol$/i.test(m.id)) ?? models[0])?.id;
+    return (models.find((m) => /(^|[-.])sol$/i.test(m.id)) ?? models[0])?.id;
 }
 
 /**

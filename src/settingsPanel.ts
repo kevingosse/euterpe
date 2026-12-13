@@ -15,14 +15,13 @@ import type { RuntimeStatus } from "./avatarRuntime";
 import { CLAUDE_SETUP_URL, ClaudeNotFound, resolveClaude } from "./claudeCli";
 import { chosenContextSize, UnknownSettingError, updateSetting } from "./config";
 import { COPILOT_SIGNED_OUT, copilotDefault, copilotDetail } from "./copilot";
-import { chooseMascot, defaultMascot, listMascots } from "./mascots";
+import { chooseMascot, DEFAULT_MASCOT, listMascots } from "./mascots";
 import {
     importMascot, makeWithEuterpe, MascotHost, mascotDirs, openMascotGuide, openMascotsFolder, previewMascot, wearMascot,
 } from "./mascotCommands";
 import { buildMindEnv } from "./claudeMind";
 import { ModelHost, useModel } from "./modelCommands";
 import { defaultModel, modelSetting, settingProvider } from "./models";
-import { apiClient } from "./openaiMind";
 import { editPersona, importPersona, newPersona, openPersonasFolder, PersonaHost, personaDirs, usePersona } from "./personaCommands";
 import { choosePersona, listPersonas } from "./personas";
 import { Endpoint, endpointFor, Provider, providerFor } from "./providers";
@@ -56,6 +55,8 @@ export interface SettingsHost extends MascotHost, PersonaHost, ModelHost {
     signOut(): Promise<void>;
     /** The models the writer's ChatGPT plan offers. */
     planModels(): Promise<PlanModel[]>;
+    /** The models the API lists that Euterpe can talk with (throws what stands in the way: no key, no answer). */
+    apiModels(): Promise<string[]>;
     /** The Antigravity CLI as a session would find it, and the models it offers. */
     antigravity(): Promise<AgyStatus>;
 }
@@ -316,20 +317,10 @@ export class SettingsPanel implements vscode.Disposable {
             reply = { problem: "The API's address isn't a web address." };
         } else {
             try {
-                const key = await this.host.apiKey(e);
-                if (!key && !e.local) {
-                    reply = { problem: `Set your API key for ${e.name} first.` };
-                } else {
-                    const client = apiClient(e.baseURL, key ?? "", { maxRetries: 1, timeout: 20_000 });
-                    const ids: string[] = [];
-                    for await (const m of client.models.list()) {
-                        if (typeof m?.id === "string") { ids.push(m.id); }
-                        if (ids.length >= 2000) { break; }
-                    }
-                    reply = ids.length ? { ids: ids.sort((a, b) => a.localeCompare(b)) } : { problem: `${e.name} lists no models.` };
-                }
+                const ids = await this.host.apiModels();
+                reply = ids.length ? { ids } : { problem: `${e.name} lists no models.` };
             } catch (err) {
-                reply = { problem: `${e.name} didn't list its models: ${(err as Error).message.slice(0, 200)}` };
+                reply = { problem: (err as Error).message };
             }
         }
         void this.panel.webview.postMessage({ type: "models", ...reply });
@@ -442,9 +433,9 @@ export class SettingsPanel implements vscode.Disposable {
             ...(active?.startedWith ? { live: active.startedWith } : {}),
             mascots: listMascots(md.bundled, md.mine, provider).map(mascotView),
             mascot: live?.wearing.id ?? chooseMascot(String(values.mascot ?? ""), md.bundled, md.mine, provider).mascot.id,
-            defaultMascot: defaultMascot(provider),
-            models: modelViews(liveModel ?? String(values[modelKey] ?? ""), provider, api.endpoint?.openai ?? false, listed),
-            modelDefault: provider === "copilot" ? copilotDefault(listed ?? []) ?? "" : provider === "antigravity" ? "" : listed ? planDefault(listed) ?? "" : defaultModel(provider, api.endpoint?.openai ?? false),
+            defaultMascot: DEFAULT_MASCOT,
+            models: modelViews(liveModel ?? String(values[modelKey] ?? ""), provider, listed),
+            modelDefault: provider === "copilot" ? copilotDefault(listed ?? []) ?? "" : provider === "antigravity" ? "" : listed ? planDefault(listed) ?? "" : defaultModel(provider),
             modelProblem: modelProblem(provider, String(values[modelKey] ?? ""), api, listed),
             liveModel,
             paths: this.paths(values),

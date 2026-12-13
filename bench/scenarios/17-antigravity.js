@@ -5,7 +5,7 @@ const { HELLO, startSession, settingsInstead, chat } = require("./lib");
 
 /** On Antigravity, its CLI installed and signed in (unless `agy` says otherwise). */
 const agy = (extra = {}) => ({ provider: "antigravity", ...extra });
-const AGY_HELLO = { ...HELLO, say: "Hey you. Inky here, thinking with Gemini today. A benchmark post that admits the benchmark lied? I'm hooked." };
+const AGY_HELLO = { ...HELLO, say: "Hey you. Piper here, thinking with Gemini today. A benchmark post that admits the benchmark lied? I'm hooked." };
 
 /** Open the settings window (at a section), and wait for it to draw. */
 async function open(t, section) {
@@ -97,7 +97,7 @@ module.exports = {
             world: agy(),
             async run(t) {
                 await startSession(t, { hello: AGY_HELLO });
-                await t.screen("session", "A session on Antigravity", "In Antigravity's blue, in Inky.");
+                await t.screen("session", "A session on Antigravity", "In Antigravity's blue, in Piper.");
                 await chat(t, "Is the opening too long?", {
                     tools: [{ name: "propose_edit", args: { edits: [{ old_text: "Actually, it existed, but not where I thought, and not for the reason I thought.", new_text: "It existed, just not where I thought, or for the reason I thought." }] } }],
                     expression: "proud", say: "One sentence could go faster. In the diff.", notes: 0, action: null,

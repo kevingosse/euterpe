@@ -30,7 +30,7 @@ module.exports = {
             summary: "Euterpe: Preview Mascot, for each bundled mascot: the model sheet a writer sees before choosing one (drawn by the overlay's own engine).",
             world: {},
             async run(t) {
-                for (const [i, name] of ["Clawd", "Boo", "Clippy", "Inky", "Mochi"].entries()) {
+                for (const [i, name] of ["Piper", "Clawd", "Boo", "Clippy", "Inky", "Mochi"].entries()) {
                     t.run("euterpe.previewMascot");
                     const qp = await t.quickPick({ text: /Preview which/ });
                     if (i === 0) { await t.screen("which", "Preview which mascot?", "Preview Mascot asks which one first."); }
@@ -181,7 +181,7 @@ module.exports = {
                 const qp = await t.quickPick({ title: "Euterpe's Mascot" });
                 qp.pick("Boo");
                 await t.wait(3500);
-                await t.screen("boo", "Boo, now", "Clawd walks off, Boo floats in. (Euterpe's mind hears about its new body at its next look.)");
+                await t.screen("boo", "Boo, now", "Piper floats off, Boo floats in. (Euterpe's mind hears about its new body at its next look.)");
             },
         },
     ],

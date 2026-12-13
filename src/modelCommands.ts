@@ -14,6 +14,8 @@ export interface ModelHost {
     session(): WritingSession | null;
     /** The models the writer's ChatGPT plan offers (throws without a sign-in). */
     planModels(): Promise<PlanModel[]>;
+    /** The models the API lists that Euterpe can talk with (throws what stands in the way: no key, no answer). */
+    apiModels(): Promise<string[]>;
     /** The models the writer's GitHub Copilot plan offers in VS Code (none without Copilot). */
     copilotModels(): Promise<CopilotModel[]>;
     /** VS Code's own way to sign in to GitHub Copilot. */
@@ -29,7 +31,7 @@ function providerNow(host: ModelHost): Provider {
     return host.session()?.provider ?? providerFor(vscode.workspace.getConfiguration("euterpe").get("provider"));
 }
 
-/** The OpenAI-compatible API in the settings: OpenAI's own (Euterpe's picks), the ChatGPT plan (its own models), or another. */
+/** The OpenAI-compatible API in the settings: the ChatGPT plan, OpenAI's API, or another. */
 function endpointNow(): Endpoint | null {
     try { return endpointFor(vscode.workspace.getConfiguration("euterpe").get<string>("openaiBaseUrl")); } catch { return null; }
 }
@@ -41,7 +43,7 @@ export async function chooseModelCommand(host: ModelHost): Promise<void> {
     const claude = provider === "claude", copilot = provider === "copilot", agy = provider === "antigravity";
     const endpoint = provider === "openai" ? endpointNow() : null;
     const openai = !!endpoint?.openai, plan = !!endpoint?.chatgpt;
-    let picks: readonly ModelChoice[] = claude || openai ? modelsFor(provider) : [];
+    let picks: readonly ModelChoice[] = modelsFor(provider);
     if (copilot) {
         try {
             const offered = await host.copilotModels();
@@ -70,10 +72,18 @@ export async function chooseModelCommand(host: ModelHost): Promise<void> {
             void vscode.window.showErrorMessage((err as Error).message);
             return;
         }
+    } else if (endpoint) {
+        try {
+            const ids = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: `Listing ${endpoint.name}'s models` }, () => host.apiModels());
+            picks = ids.map((id) => ({ id, name: id, detail: "" }));
+        } catch (err) {
+            // (a model can still be named)
+            void vscode.window.showWarningMessage((err as Error).message);
+        }
     }
     const live = host.session();
     const current = (live?.provider === provider ? live.model : undefined) ?? (cfg.get<string>(modelSetting(provider)) ?? "").trim();
-    const shown = current || (copilot ? copilotDefault(picks) ?? "" : plan ? planDefault(picks) ?? "" : defaultModel(provider, openai));
+    const shown = current || (copilot ? copilotDefault(picks) ?? "" : plan ? planDefault(picks) ?? "" : defaultModel(provider));
     const items: Item[] = picks.map((m) => ({ label: m.name, detail: m.detail, model: m.id }));
     if (shown && !items.some((i) => sameModel(i.model!, shown))) {
         items.push({ label: shown, model: shown });
@@ -105,7 +115,7 @@ export async function chooseModelCommand(host: ModelHost): Promise<void> {
         ? (await vscode.window.showInputBox({
             title: "Euterpe's Model",
             prompt: claude ? "A model name Claude Code knows, as for claude --model" : `A model name ${who} knows, as its API names it`,
-            placeHolder: claude ? "claude-opus-5" : openai || plan ? "gpt-5.6-sol" : "the model's id",
+            placeHolder: claude ? "claude-opus-5" : "the model's id",
             value: picks.some((m) => sameModel(m.id, shown)) ? "" : shown,
             validateInput: (v) => (/\s/.test(v.trim()) ? "A model name is one word, with no spaces." : null),
         }))?.trim()

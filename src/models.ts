@@ -24,22 +24,26 @@ export const MODELS: readonly ModelChoice[] = [
 export const CLAUDE_DEFAULT_MODEL = "sonnet";
 
 /**
- * Euterpe's picks on OpenAI's API (euterpe.openaiModel); any other model the API knows works too.
- * Another provider's models are its own: the writer names one. As OpenAI puts it (October 2026):
- * Astra for the best writing, 6.1 Sol to balance it with cost, Luna for many cheap requests.
- * Reading along is many requests, mostly cache reads, which are cheapest on 6.1 Sol: it's the
- * default.
+ * The picks for a provider: Claude's. Every other provider's are the ones it offers, listed then (a
+ * ChatGPT plan's, an API's, GitHub Copilot's, Antigravity's): new models come out too often for a
+ * list kept here.
  */
-export const OPENAI_MODELS: readonly ModelChoice[] = [
-    { id: "gpt-6-astra", name: "GPT-6 Astra", detail: "OpenAI's most thoughtful reader and writer, at five times the price" },
-    { id: "gpt-6.1-sol", name: "GPT-6.1 Sol", detail: "Nearly as thoughtful, quicker, and much cheaper. Euterpe's default" },
-    { id: "gpt-6-luna", name: "GPT-6 Luna", detail: "The quickest and cheapest: light company" },
-];
-export const OPENAI_DEFAULT_MODEL = "gpt-6.1-sol";
-
-/** The picks for a provider (OpenAI's are for its own API). GitHub Copilot's and Antigravity's are the ones they offer, listed then. */
 export function modelsFor(provider: Provider): readonly ModelChoice[] {
-    return provider === "claude" ? MODELS : provider === "openai" ? OPENAI_MODELS : [];
+    return provider === "claude" ? MODELS : [];
+}
+
+/**
+ * Not a model to talk with, as its name says: one made for embeddings, images or video, speech or
+ * transcription, moderation, or live audio. (OpenAI's API lists them among its chat models.)
+ */
+const NOT_FOR_TALK = /(^|[-_./:])(embed\w*|image|imagen|dall-e|sora|veo|tts|speech|whisper|transcribe|moderation|realtime|audio)(?=$|[-_./:\d])/i;
+
+/** The models an API lists that Euterpe can talk with: newest first where the API dates them (`created`), else by name. */
+export function chatModels(listed: readonly { id: string; created?: number }[]): string[] {
+    return listed
+        .filter((m) => !NOT_FOR_TALK.test(m.id))
+        .sort((a, b) => (b.created ?? 0) - (a.created ?? 0) || a.id.localeCompare(b.id))
+        .map((m) => m.id);
 }
 
 export type ModelSetting = "model" | "openaiModel" | "copilotModel" | "agyModel";
@@ -55,13 +59,13 @@ export function settingProvider(key: ModelSetting): Provider {
 }
 
 /**
- * The model a session starts on when the setting is empty: Euterpe's default on Claude, or on
- * OpenAI's API. Another provider's: none, the writer names one. (On GitHub Copilot, Euterpe picks
- * among the models it offers: copilotDefault. On Antigravity, "" is the model the writer chose in
- * Antigravity.)
+ * The model a session starts on when the setting is empty: Euterpe's default on Claude. On an API,
+ * OpenAI's or another, none: the writer names one. (On a ChatGPT plan or GitHub Copilot, Euterpe
+ * picks among the models it offers: planDefault, copilotDefault. On Antigravity, "" is the model the
+ * writer chose in Antigravity.)
  */
-export function defaultModel(provider: Provider, openaiApi: boolean): string {
-    return provider === "claude" ? CLAUDE_DEFAULT_MODEL : provider === "openai" && openaiApi ? OPENAI_DEFAULT_MODEL : "";
+export function defaultModel(provider: Provider): string {
+    return provider === "claude" ? CLAUDE_DEFAULT_MODEL : "";
 }
 
 /** What Antigravity's "" is, to the writer. */

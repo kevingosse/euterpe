@@ -285,7 +285,6 @@
     const onCopilot = () => state.provider === "copilot";
     const onAgy = () => state.provider === "antigravity";
     const modelKey = () => (claude() ? "model" : onCopilot() ? "copilotModel" : onAgy() ? "agyModel" : "openaiModel");
-    const onOpenAI = () => state.provider === "openai" && !!(state.api.endpoint && state.api.endpoint.openai);
     const onPlan = () => state.provider === "openai" && !!(state.api.endpoint && state.api.endpoint.chatgpt);
     /** The model the next turn runs on: the live one, else the setting (empty: the provider's default, if it has one). */
     function currentModel() {
@@ -295,7 +294,7 @@
 
     function mindSection() {
         const current = currentModel();
-        const own = state.provider === "openai" && !onOpenAI() && !onPlan();   // another provider's models: named, or picked from its list
+        const own = state.provider === "openai" && !onPlan();   // an API's models: named, or picked from its list
         const models = state.models.map((m) => {
             const on = sameModel(m.id, current);
             return h`<div class="card choice${on ? " is-current" : ""}">
@@ -307,7 +306,7 @@
         });
         const effort = state.values.effort;
         const e = EFFORTS.find(([v]) => v === effort) || EFFORTS[0];
-        const another = claude() ? "Another model Claude Code knows" : onPlan() ? "Another model your plan offers" : onOpenAI() ? "Another model OpenAI's API knows" : "The model, as your provider names it";
+        const another = claude() ? "Another model Claude Code knows" : onPlan() ? "Another model your plan offers" : "The model, as your provider names it";
         const ids = own && listed && listed.ids ? listed.ids : null;
         const signedOut = onPlan() && !state.api.account;
         const copilotProblem = onCopilot() && state.copilot && state.copilot.problem;
@@ -321,7 +320,7 @@
                 ${agyProblem ? h`<p class="muted small">Antigravity's models appear here once its CLI lists them.</p>` : ""}
                 ${onCopilot() || onAgy() ? "" : signedOut ? h`<p class="muted small">Sign in with ChatGPT to see the models your plan offers.</p>` : h`<form class="other-model" data-form="model">
                     <label for="other-model">${another}</label>
-                    <input id="other-model" type="text" spellcheck="false" autocomplete="off" placeholder="${claude() ? "model name" : onOpenAI() || onPlan() ? "gpt-5.6-sol" : "model id"}" data-focus="other-model"${ids ? raw(' list="api-models"') : ""}>
+                    <input id="other-model" type="text" spellcheck="false" autocomplete="off" placeholder="${claude() ? "model name" : "model id"}" data-focus="other-model"${ids ? raw(' list="api-models"') : ""}>
                     <button class="btn" type="submit">Use It</button>
                     ${own ? h`<button class="link" type="button" data-run="listModels">${ids ? `${ids.length} models listed: type to search` : "List its models"}</button>` : ""}
                 </form>`}
@@ -643,10 +642,10 @@
         const input = e.target.querySelector("input");
         const model = input.value.trim();
         if (!model) return;
-        if (/\s/.test(model)) { input.setCustomValidity(`A model name is one word, like ${claude() ? "claude-sonnet-5-5" : onOpenAI() ? "gpt-5.6-sol" : "llama3.3"}.`); input.reportValidity(); return; }
+        if (/\s/.test(model)) { input.setCustomValidity("A model name is one word, with no spaces."); input.reportValidity(); return; }
         input.value = "";
         state.liveModel = undefined;
-        if (!state.models.some((m) => sameModel(m.id, model))) state.models.push({ id: model, name: model, detail: claude() || onOpenAI() ? "A model you named" : "The model you named" });
+        if (!state.models.some((m) => sameModel(m.id, model))) state.models.push({ id: model, name: model, detail: claude() ? "A model you named" : "The model you named" });
         set(modelKey(), model);
     });
     app.addEventListener("input", (e) => {
@@ -912,9 +911,9 @@
 
     const byId = (id) => state && state.mascots.find((m) => m.id === id);
 
-    /** What stands in for a body that doesn't hold up: Clawd, or off Claude the default pack (Clawd stays with Claude). */
+    /** What stands in for a body that doesn't hold up: the default mascot, whatever the mind. */
     function fallbackBody() {
-        const m = state.provider === "claude" ? null : byId(state.defaultMascot);
+        const m = byId(state.defaultMascot);
         const b = m && bodyOf(m);
         return b && !b.problem ? b.body : C.CLAWD;
     }

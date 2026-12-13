@@ -1,8 +1,8 @@
 # Mascots
 
-Euterpe's body on your screen is a mascot. Clawd, the terracotta box, is the default and is drawn in code. Clawd is Claude Code's mascot, so it only comes with a mind on Claude: with OpenAI and others (`euterpe.provider`), the default is Inky. Every other mascot is a **pack**: one small JSON file with pixel rows and a few numbers. This guide describes the format for anyone who draws one: you, an agent you ask, or Euterpe itself during a session.
+Euterpe's body on your screen is a mascot. Every mascot but Clawd is a **pack**: one small JSON file with pixel rows and a few numbers. Piper, the default, is one. Clawd, the terracotta box, is drawn in code; it's Claude Code's mascot, so it only comes with a mind on Claude (`euterpe.provider`). This guide describes the format for anyone who draws one: you, an agent you ask, or Euterpe itself during a session.
 
-Four packs come with the extension, and they're complete examples: [`boo.json`](../mascots/boo.json) (a ghost that floats), [`mochi.json`](../mascots/mochi.json) (a cat with legs and a tail), [`inky.json`](../mascots/inky.json) (an ink drop) and [`clippy.json`](../mascots/clippy.json) (a paperclip with eyebrows, and no arms, legs or mouth). They sit in the `mascots` folder next to this guide's folder.
+Five packs come with the extension, and they're complete examples: [`piper.json`](../mascots/piper.json) (a muse who floats, with colours and eyes of its own), [`boo.json`](../mascots/boo.json) (a ghost that floats), [`mochi.json`](../mascots/mochi.json) (a cat with legs and a tail), [`inky.json`](../mascots/inky.json) (an ink drop) and [`clippy.json`](../mascots/clippy.json) (a paperclip with eyebrows, and no arms, legs or mouth). They sit in the `mascots` folder next to this guide's folder.
 
 ## Wearing and sharing
 

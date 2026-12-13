@@ -15,7 +15,7 @@ module.exports = {
         {
             id: "api-first-session",
             title: "The first session on an API",
-            summary: "OpenAI's API, no key yet: Euterpe's settings open where the key goes; then the session.",
+            summary: "OpenAI's API, no key yet: Euterpe's settings open where the key goes, then at the model; then the session.",
             world: api(OPENAI),
             async run(t) {
                 await settingsInstead(t, { selector: '[data-run="setApiKey"]' });
@@ -28,14 +28,22 @@ module.exports = {
                 await box.type("sk-proj-bench1234");
                 box.accept();
                 await t.webview.do("wait", ".key-set");
+                await settingsInstead(t);
+                await t.screen("no-model", "Which model?", "An API has no default, OpenAI's included: Euterpe's settings open at the model, which asks for one.");
+                await t.webview.do("click", '[data-run="listModels"]');
+                await t.webview.do("wait", "#api-models");
+                await t.webview.do("type", "#other-model", "gpt-6.1-sol", false);
+                await t.screen("listed", "Its models, listed", "Newest first, without the ones made for something else: type in the field to search them.");
+                await t.webview.do("submit", "form.other-model");
+                await t.wait(800);
                 const first = t.mind.turn({ kind: "session_start" });
                 await wake(t);
                 const turn = await first;
                 const answered = t.session.response();
-                turn.reply({ ...HELLO, say: "Hey you. Inky, on OpenAI's API today. A benchmark post that admits the benchmark lied? I'm hooked." });
+                turn.reply({ ...HELLO, say: "Hey you. Piper, on OpenAI's API today. A benchmark post that admits the benchmark lied? I'm hooked." });
                 await answered;
                 await t.panel.bubble();
-                await t.screen("session", "A session on OpenAI's API", "In Codex's periwinkle, in Inky.");
+                await t.screen("session", "A session on OpenAI's API", "In Codex's periwinkle, in Piper.");
             },
         },
         {
@@ -63,16 +71,6 @@ module.exports = {
                 await t.set("openaiBaseUrl", "ftp://models.example.com/v1");
                 await settingsInstead(t);
                 await t.screen("not-http", "Not http or https", "");
-            },
-        },
-        {
-            id: "api-no-model",
-            title: "Another provider, no model named",
-            summary: "OpenRouter, with no model named: another provider has no default.",
-            world: api("https://openrouter.ai/api/v1", { secrets: KEY("https://openrouter.ai", "sk-or-bench") }),
-            async run(t) {
-                await settingsInstead(t);
-                await t.screen("settings", "Which model?", "Euterpe's settings open at the model, which asks for one.");
             },
         },
         {

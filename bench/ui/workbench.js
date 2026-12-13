@@ -341,6 +341,13 @@ function textEditor(tab) {
         const s = W.selections.get(tab.uri);
         if (s && document.activeElement !== ta) { ta.selectionStart = Math.min(s.anchor, s.active); ta.selectionEnd = Math.max(s.anchor, s.active); }
     });
+    // a narrower or wider editor (a side bar coming in) wraps the text anew: the line numbers follow
+    let width = 0;
+    new ResizeObserver(() => {
+        if (ta.clientWidth === width) { return; }
+        width = ta.clientWidth;
+        requestAnimationFrame(() => sizeEditor(ta));
+    }).observe(ta);
     // what changes the text from the host keeps `last` in step
     const observer = new MutationObserver(() => { last = ta.value; });
     observer.observe(ta, { attributes: true });
