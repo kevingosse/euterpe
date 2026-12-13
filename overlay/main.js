@@ -7,7 +7,7 @@ const { app, BrowserWindow, Menu, clipboard, ipcMain, powerMonitor, screen, shel
 const fs = require("fs");
 const path = require("path");
 const hostWindow = require("./host-window.js");
-const { BODY, STAGE, anchorOf, aroundFeet, arrivalFeet, bodyOf, clampInto, cornerAnchor, isAnchor, layoutIn, limits, placeAt } = require("./tether.js");
+const { BODY, STAGE, anchorOf, aroundFeet, arrivalFeet, bodyOf, clampInto, cornerAnchor, feetOf, isAnchor, layoutIn, limits, placeAt } = require("./tether.js");
 
 // The extension also runs this app to draw a model sheet (a mascot's preview): no window then.
 if (process.argv.some((a) => a.startsWith("--euterpe-sheet="))) {
@@ -39,7 +39,8 @@ function readMascot(file) {
 
 const port = argValue("euterpe-port");
 const token = process.env.EUTERPE_OVERLAY_TOKEN || "";
-const scale = Math.max(1, Math.min(6, Math.round(Number(argValue("euterpe-scale")) || 4)));
+// DIPs per pixel of the art (euterpe.avatarScale): another one comes through the page (rescale).
+let scale = Math.max(1, Math.min(6, Math.round(Number(argValue("euterpe-scale")) || 4)));
 // The body to wear, if not Clawd: a mascot pack (renderer/clawd/pack.js checks and draws it). The
 // fallback is what a pack that doesn't hold up leaves on stage (none: Clawd; a mind that isn't on
 // Claude never wears Clawd).
@@ -81,11 +82,16 @@ app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
 // The writer can give the chat more room by dragging any of its edges or corners: the side held
 // follows the pointer and the opposite one stays put. Clawd stands at the window's bottom-right
 // corner, so the bottom and right edges carry Clawd along. The default size is also the smallest.
-const DEFAULT_W = Math.max(400, 80 * scale + 40);
-let DEFAULT_H = 64 * scale + 350;
+let DEFAULT_W, DEFAULT_H;
+function defaults() {
+    DEFAULT_W = Math.max(400, 80 * scale + 40);
+    DEFAULT_H = 64 * scale + 350;
+    // (room for Clawd, a bubble and a (short) chat panel)
+    if (app.isReady()) DEFAULT_H = Math.max(64 * scale + 200, Math.min(DEFAULT_H, screen.getPrimaryDisplay().workArea.height));
+}
+defaults();
 function fitHeight() {
-    const minH = 64 * scale + 200;   // room for Clawd, a bubble and a (short) chat panel
-    DEFAULT_H = Math.max(minH, Math.min(64 * scale + 350, screen.getPrimaryDisplay().workArea.height));
+    defaults();
     size = { width: DEFAULT_W, height: DEFAULT_H };
 }
 let size = { width: DEFAULT_W, height: DEFAULT_H };
@@ -853,6 +859,30 @@ ipcMain.on("default-size", () => {
     resizeTo(DEFAULT_W, DEFAULT_H);
     remember();
 });
+
+// Another size (euterpe.avatarScale; the page has taken it on): Clawd's feet stay where they are,
+// his body in VS Code's window, or on its screen. The chat keeps the size the writer gave it, a
+// default one the new default.
+function rescale(s) {
+    s = Math.round(Number(s));
+    if (!alive() || !(s >= 1 && s <= 6) || s === scale) return;
+    endResize();
+    const n = natural(), feet = feetOf(n, scale), wasDefault = size.width === DEFAULT_W && size.height === DEFAULT_H;
+    scale = s;
+    defaults();
+    const sz = wasDefault ? { width: DEFAULT_W, height: DEFAULT_H } : { width: Math.max(DEFAULT_W, size.width), height: Math.max(DEFAULT_H, size.height) };
+    const room = tethered() ? host.rect : screen.getDisplayNearestPoint({ x: Math.round(feet.x), y: Math.round(feet.y) }).workArea;
+    const next = clampInto(aroundFeet(feet, sz, scale), room, scale);
+    // (in the writer's hand: still under the pointer as it was)
+    if (drag) Object.assign(drag, { ox: drag.ox - (next.x - n.x), oy: drag.oy - (next.y - n.y), x: next.x, y: next.y });
+    if (tethered()) {
+        size = sz;
+        placeNat(next);
+        sendResized();
+    } else place(next);
+    remember();
+}
+ipcMain.on("rescale", (_ev, s) => rescale(s));
 
 // The bottom-right corner of VS Code's window, or of the screen Clawd is on.
 function backToCorner() {

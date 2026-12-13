@@ -21,12 +21,10 @@ const SPOT = "euterpe.panelSpot";
 type Spot = { fx: number; fy: number };
 type Worn = { id: string; pack: object | null };
 
-/** What the page wears when it's made: the page, its scale, its colours, its body. */
+/** What the page wears when it's made: the page, its colours, its body. (Its size is the writer's at any time: HomeHooks.scale.) */
 export interface Look {
     /** overlay/renderer: the page and its files. */
     pageDir: string;
-    /** Avatar pixel scale (1..6): his size where the panel has room for it. */
-    scale: number;
     theme: Provider;
     mascot: Worn | null;
     fallback: Worn | null;
@@ -36,6 +34,8 @@ export interface Look {
 export interface HomeHooks {
     /** What the page wears between sessions: what's set now. */
     look(): Look;
+    /** Avatar pixel scale (1..6, euterpe.avatarScale): his size where the panel has room for it, during a session too. */
+    scale(): number;
     wake(): void;
     /** The button of what stands in the way. */
     fix(): void;
@@ -50,7 +50,7 @@ export interface HomeHooks {
     log(msg: string): void;
 }
 
-const lookKey = (l: Look) => JSON.stringify([l.pageDir, l.scale, l.theme, l.mascot?.id ?? null, l.fallback?.id ?? null]);
+const lookKey = (l: Look) => JSON.stringify([l.pageDir, l.theme, l.mascot?.id ?? null, l.fallback?.id ?? null]);
 
 /**
  * VS Code's side: the view, for as long as VS Code keeps it, its page, and the session's
@@ -63,6 +63,8 @@ export class PanelHost implements vscode.WebviewViewProvider {
     private bridge: PanelBridge | null = null;
     /** The look the page was made with. */
     private worn = "";
+    /** The size the page has: the one it was made with, or was told since. */
+    private scale = 0;
     private home: HomeState = { state: "asleep", problem: null };
     /** Where the page is on the screen, as it last said. */
     rect: PanelRect | null = null;
@@ -96,11 +98,18 @@ export class PanelHost implements vscode.WebviewViewProvider {
         void this.state.update(SPOT, { fx: clamp(fx), fy: clamp(fy) });
     }
 
-    /** Between sessions, the page wears what's set now (the writer changed the mascot, the mind…). */
+    /** The page wears what's set now: the size at once, and between sessions the rest (the writer changed the mascot, the mind…). */
     refreshLook(): void {
-        if (this.bridge || !this.view) { return; }
-        const look = this.hooks.look();
-        if (lookKey(look) !== this.worn) { this.render(look); }
+        if (!this.view) { return; }
+        const look = this.bridge ? null : this.hooks.look();
+        if (look && lookKey(look) !== this.worn) { this.render(look); }
+        else { this.rescale(); }
+    }
+
+    /** The size set now, in the page as it is (a page still loading gets it once it's up). */
+    private rescale(): void {
+        const scale = this.hooks.scale();
+        if (scale !== this.scale && this.post({ type: "scale", scale })) { this.scale = scale; }
     }
 
     /** What the panel says of the session to come, or of what stands in the way of this one. */
@@ -162,10 +171,11 @@ export class PanelHost implements vscode.WebviewViewProvider {
         if (!view) { return; }
         this.ready = false;
         this.worn = lookKey(look);
+        this.scale = this.hooks.scale();
         const dir = vscode.Uri.file(look.pageDir);
         view.webview.options = { enableScripts: true, localResourceRoots: [dir] };
         const page = fs.readFileSync(path.join(look.pageDir, "index.html"), "utf8");
-        const params = new URLSearchParams({ scale: String(look.scale) });
+        const params = new URLSearchParams({ scale: String(this.scale) });
         if (look.theme !== "claude") { params.set("theme", look.theme); }
         const worn = (m: Worn | null) => (m?.pack ? { id: m.id, pack: m.pack } : null);
         view.webview.html = panelHtml(page, (f) => view.webview.asWebviewUri(vscode.Uri.joinPath(dir, ...f.split("/"))).toString(), view.webview.cspSource, {
@@ -178,6 +188,7 @@ export class PanelHost implements vscode.WebviewViewProvider {
             case "ready":
                 this.ready = true;
                 this.post({ type: "home", home: this.home });
+                this.rescale();
                 this.bridge?.opened();
                 return;
             case "spot": this.saveSpot(msg.fx, msg.fy); return;

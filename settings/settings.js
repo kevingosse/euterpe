@@ -256,7 +256,7 @@
                     <h3>${m ? m.name : ""}</h3>
                     ${m && m.description ? h`<p>${m.description}</p>` : ""}
                     <div class="field">
-                        <div class="field-label">Size on screen ${ws("avatarScale")} ${later("avatarScale")}</div>
+                        <div class="field-label">Size on screen ${ws("avatarScale")}</div>
                         <div class="segmented" role="group" aria-label="Size on screen">
                             ${SIZES.map(([v, name]) => h`<button data-set="avatarScale" data-value="${v}" data-type="number" aria-pressed="${String(v === scale)}" data-focus="size:${v}" aria-label="${name} (${v})" title="${name}">${v}</button>`)}
                         </div>

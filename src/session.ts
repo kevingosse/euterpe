@@ -7,7 +7,7 @@ import type { AgyModel } from "./agyCli";
 import { agentDefinition, AgyMind, agyMcpConfig } from "./agyMind";
 import { MANAGE_USAGE_URL, SIGN_IN_EXPIRED } from "./chatgpt";
 import { ClaudeMind, MCP_SERVER_NAME, mindSettings } from "./claudeMind";
-import { chosenContextSize, updateSetting } from "./config";
+import { avatarScale, chosenContextSize, updateSetting } from "./config";
 import { COPILOT_NAME, describeCopilotFailure } from "./copilot";
 import { Handling, validWhereabouts } from "./handling";
 import { chooseMascot, CLAWD, defaultMascot, findMascot, Mascot } from "./mascots";
@@ -167,7 +167,6 @@ export class WritingSession implements vscode.Disposable {
         if (this.runtime.firstMeeting) { log("Euterpe meets this writer for the first time"); }
         this.startedWith = {
             persona: persona.id,
-            avatarScale: cfg.get<number>("avatarScale") ?? 4,
             effort: cfg.get<string>("effort") ?? "",
             contextSize: context,
             followActiveEditor: cfg.get<boolean>("followActiveEditor") ?? true,
@@ -191,25 +190,26 @@ export class WritingSession implements vscode.Disposable {
             (!doc || doc.isUntitled ? home : path.dirname(doc.fileName));
 
         const overlayDir = process.env.EUTERPE_OVERLAY_DIR || this.locate("overlay");
-        const scale = Math.min(6, Math.max(1, Math.round(cfg.get<number>("avatarScale") ?? 4)));
         // Off Claude, a pack that doesn't hold up leaves the default pack on stage, never Clawd.
         const fallback = provider === "claude" ? null : findMascot(defaultMascot(provider), bundledMascots, "", provider);
         const look: Look = {
-            pageDir: path.join(overlayDir, "renderer"), scale, theme: provider,
+            pageDir: path.join(overlayDir, "renderer"), theme: provider,
             mascot: { id: mascot.id, pack: mascot.pack }, fallback: fallback ? { id: fallback.id, pack: fallback.pack } : null,
         };
         const panel = new PanelBridge(this.runtime.panel, look, { scene: this.scene, mode: "here", reveal: true, log });
         this.panel = panel;
         panel.on("message", (msg: FromPanelSession) => this.heard(msg, "panel"));
         this.opening = () => new OverlayBridge({
-            overlayDir, electronPath: this.runtime.electronPath, scale, mascotFile: this.mascot.file, fallbackMascotFile: fallback?.file ?? null,
+            overlayDir, electronPath: this.runtime.electronPath, scale: avatarScale(), mascotFile: this.mascot.file, fallbackMascotFile: fallback?.file ?? null,
             theme: provider, host: hostState(), log, scene: this.scene, resume: true, standby: true,
         });
-        // Her window stays in VS Code's (the one with the focus), or anywhere: it hears when either changes.
+        // Her window stays in VS Code's (the one with the focus), or anywhere: it hears when either
+        // changes, and takes another size at once (the panel's page hears of it from PanelHost).
         this.watchers.push(
             vscode.window.onDidChangeWindowState(() => this.window?.host(hostState())),
             vscode.workspace.onDidChangeConfiguration((e) => {
                 if (e.affectsConfiguration("euterpe.stayInWindow")) { this.window?.host(hostState()); }
+                if (e.affectsConfiguration("euterpe.avatarScale")) { this.window?.rescale(avatarScale()); }
             }),
         );
 
@@ -854,7 +854,6 @@ export class WritingSession implements vscode.Disposable {
 /** The settings a session takes on when it starts, as it started with them. */
 export interface StartedWith {
     persona: string;
-    avatarScale: number;
     effort: string;
     contextSize: number;
     followActiveEditor: boolean;

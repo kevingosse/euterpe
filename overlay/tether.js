@@ -76,6 +76,11 @@ function aroundFeet(f, size, scale) {
     return { x: Math.round(f.x + (STAGE.w - GROUND.x) * scale - size.width), y: Math.round(f.y + (STAGE.h - GROUND.y) * scale - size.height), ...size };
 }
 
+/** Where Clawd's feet are for natural bounds `b`. */
+function feetOf(b, scale) {
+    return { x: b.x + b.width - (STAGE.w - GROUND.x) * scale, y: b.y + b.height - (STAGE.h - GROUND.y) * scale };
+}
+
 /** The bottom-right corner, as on a screen (main.js's cornerBounds): the window 8 DIPs from the right side, on the bottom. */
 function cornerAnchor(scale) {
     return { h: "right", dx: 8 + BODY.right * scale, v: "bottom", dy: BODY.bottom * scale };
@@ -134,4 +139,4 @@ function isAnchor(a) {
         && Number.isFinite(a.dx) && Number.isFinite(a.dy);
 }
 
-module.exports = { STAGE, BODY, bodyOf, limits, clampInto, anchorOf, placeAt, cornerAnchor, layoutIn, isAnchor, GROUND, arrivalFeet, aroundFeet };
+module.exports = { STAGE, BODY, bodyOf, limits, clampInto, anchorOf, placeAt, cornerAnchor, layoutIn, isAnchor, GROUND, arrivalFeet, aroundFeet, feetOf };

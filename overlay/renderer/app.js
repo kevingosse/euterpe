@@ -15,11 +15,13 @@
     // A window waiting, hidden, for the writer to carry Euterpe out of VS Code's panel (main.js,
     // take-over): Clawd shows when it takes over, already in the writer's hand.
     const STANDBY = !PANEL && params.get("standby") === "1";
-    const SCALE = Math.max(1, Math.min(6, Math.round(+params.get("scale") || 4)));
+    // Each pixel of the art is avatarScale × avatarScale pixels (euterpe.avatarScale; another comes in a "scale" message).
+    let avatarScale = Math.max(1, Math.min(6, Math.round(+params.get("scale") || 4)));
     const CHARS_PER_SEC = 62;
     const MDX = { openExternal: E.openExternal, copy: E.copy };
 
-    document.documentElement.style.setProperty("--px", `${Math.max(2, Math.round(SCALE * 0.75))}px`);
+    const frameWidth = () => document.documentElement.style.setProperty("--px", `${Math.max(2, Math.round(avatarScale * 0.75))}px`);
+    frameWidth();
     // A mind that isn't on Claude wears its own colour rather than Claude's clay: Codex's periwinkle, Copilot's purple, or Antigravity's azure.
     if (["openai", "copilot", "antigravity"].includes(params.get("theme"))) document.documentElement.classList.add(`theme-${params.get("theme")}`);
 
@@ -42,7 +44,7 @@
     wear(E.initialMascot() || FALLBACK);
 
     const director = new C.Director();
-    const stage = new C.Stage(document.getElementById("stage"), { scale: SCALE, director });
+    const stage = new C.Stage(document.getElementById("stage"), { scale: avatarScale, director });
     const now = () => stage.now();
     stage.start();
     // In the panel she's there already, asleep until a session wakes her (setMode).
@@ -91,7 +93,7 @@
     function panelScale(chat) {
         const dpr = window.devicePixelRatio || 1, b = bodyBox();
         const w = window.innerWidth - 2 * MARGIN, h = window.innerHeight - 2 * MARGIN - topInset();
-        let k = Math.min(Math.round(SCALE * dpr), Math.floor((w * dpr) / (b.left + b.right)), Math.floor((h * dpr) / (b.top + b.bottom)));
+        let k = Math.min(Math.round(avatarScale * dpr), Math.floor((w * dpr) / (b.left + b.right)), Math.floor((h * dpr) / (b.top + b.bottom)));
         if (chat) k = Math.min(Math.round(k / 2), Math.floor((h * 0.22 * dpr) / (b.top + b.bottom)));
         return Math.max(1, k) / dpr;
     }
@@ -158,7 +160,7 @@
             panel.style.bottom = "10px";
         } else {
             panel.style.top = "10px";
-            panel.style.bottom = `${Math.max(30 * SCALE, window.innerHeight - a.headTop + 30)}px`;
+            panel.style.bottom = `${Math.max(30 * avatarScale, window.innerHeight - a.headTop + 30)}px`;
         }
         // by the upper-left corner of Clawd's head (emotes pop up on the right), or its right if
         // he's at the window's left side
@@ -521,6 +523,9 @@
             case "mascot":
                 changeBody(msg);
                 break;
+            case "scale":
+                rescale(msg.scale);
+                break;
             case "history":
                 replay(msg);
                 break;
@@ -756,6 +761,18 @@
             director.enter(now() + 0.2);
         };
         swap();
+    }
+
+    // Another size, at once: in the panel, as big as there's room for; in a window, which grows or
+    // shrinks around him, his feet where they were (main.js).
+    function rescale(s) {
+        s = Math.round(+s);
+        if (!(s >= 1 && s <= 6) || s === avatarScale) return;
+        avatarScale = s;
+        frameWidth();
+        if (PANEL) { layout(); return; }
+        E.rescale(s);
+        stage.setScale(s);
     }
 
     function send(msg) {

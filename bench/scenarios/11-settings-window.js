@@ -79,7 +79,7 @@ module.exports = {
         {
             id: "settings-session",
             title: "The settings window during a session",
-            summary: "During a session, the writer picks another persona and another size, which wait for the next session; then another mind.",
+            summary: "During a session, the writer picks another persona, which waits for the next session, and another size, which Euterpe takes at once; then another mind.",
             world: {},
             async run(t) {
                 await startSession(t);
@@ -90,7 +90,7 @@ module.exports = {
                 await t.webview.do("scroll", "#mascot");
                 await t.webview.do("click", '[data-set="avatarScale"][data-value="3"]');
                 await t.wait(600);
-                await t.screen("size", "Another size: from the next session", "A mascot changes at once: no note.");
+                await t.screen("size", "Another size: at once", "Euterpe shrinks in the panel at once: no note.");
                 await t.webview.do("click", '[data-set="provider"][data-value="openai"]');
                 await t.webview.do("top");
                 await t.wait(800);

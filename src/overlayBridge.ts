@@ -81,6 +81,9 @@ export class OverlayBridge extends EventEmitter implements Presence {
     private spawns = 0;
     /** The window waits, hidden, to take Euterpe over (a new one opens hidden too). */
     private waiting: boolean;
+    /** The size the last window opened at, and the size its page has (it opened at it, or was told since). */
+    private spawnScale = 0;
+    private pageScale = 0;
     // Any local process can reach a localhost port; only the overlay we
     // spawned knows this.
     private readonly token = crypto.randomBytes(24).toString("hex");
@@ -142,6 +145,8 @@ export class OverlayBridge extends EventEmitter implements Presence {
             }
             // (what it heard when it opened may be old by now)
             if (this.opts.host) { socket.send(JSON.stringify({ type: "host", ...this.opts.host } satisfies ToOverlay)); }
+            if (freshPage(req.url)) { this.pageScale = this.spawnScale; }
+            this.tellScale();
             socket.on("message", (data) => {
                 try {
                     const msg = JSON.parse(data.toString()) as FromOverlay;
@@ -191,6 +196,18 @@ export class OverlayBridge extends EventEmitter implements Presence {
     /** The body a new window wears (the writer changed it during the session). */
     wear(mascot: { file: string | null }): void {
         this.opts.mascotFile = mascot.file;
+    }
+
+    /** Another size (euterpe.avatarScale): the window takes it on now, a new one opens at it. */
+    rescale(scale: number): void {
+        this.opts.scale = scale;
+        this.tellScale();
+    }
+
+    private tellScale(): void {
+        if (!this.ready || this.pageScale === this.opts.scale) { return; }
+        this.socket!.send(JSON.stringify({ type: "scale", scale: this.opts.scale } satisfies ToOverlay));
+        this.pageScale = this.opts.scale;
     }
 
     /** "Talk to Euterpe" asks in VS Code: a window doesn't take the keyboard from the editor. */
@@ -270,6 +287,7 @@ export class OverlayBridge extends EventEmitter implements Presence {
             EUTERPE_VSCODE_PID: String(this.opts.vscodePid ?? process.ppid),
         };
         delete env.ELECTRON_RUN_AS_NODE;
+        this.spawnScale = this.opts.scale;
         const proc = this.run(bin, [
             this.opts.overlayDir,
             `--euterpe-port=${port}`,

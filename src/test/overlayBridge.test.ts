@@ -14,6 +14,7 @@ const WINDOW = `
 const WebSocket = require(${JSON.stringify(require.resolve("ws"))});
 const arg = (n) => (process.argv.find((a) => a.startsWith("--" + n + "=")) || "").split("=").slice(1).join("=");
 console.log("mascot " + (arg("euterpe-mascot") || "none"));
+console.log("scale " + arg("euterpe-scale"));
 console.log("standby " + (process.argv.includes("--euterpe-standby") ? "yes" : "no"));
 console.log("stay " + arg("euterpe-stay") + (process.argv.includes("--euterpe-host-focused") ? " focused" : "") + " in " + process.env.EUTERPE_VSCODE_PID);
 if (process.env.FAKE_WINDOW_BROKEN === "1") { process.exit(3); }
@@ -227,4 +228,25 @@ test("a window waiting for Euterpe opens hidden, and once it's up does only the 
     h.bridge.send(crash);
     await h.until("a third window", () => h.count(/^overlay connected$/) === 3);
     assert.equal(h.count(/^standby yes$/), 2);
+});
+
+test("another size reaches the window at once, one that opened at the last size too; a new one opens at it", async (t) => {
+    const h = harness(t);
+    const heard = () => h.got().filter((m) => m.type === "scale");
+    await h.bridge.start();
+    h.bridge.rescale(3);   // (before the window is up)
+    await h.until("the window", () => h.count(/^overlay connected$/) === 1);
+    await h.until("the size", () => heard().length === 1);
+    assert.equal(h.count(/^scale 4$/), 1);
+    h.bridge.rescale(3);   // (the size it has)
+    h.bridge.rescale(2);
+    await h.until("the new size", () => heard().length === 2);
+    assert.deepEqual(heard(), [{ type: "scale", scale: 3 }, { type: "scale", scale: 2 }]);
+
+    h.bridge.send(crash);
+    await h.until("a new window", () => h.count(/^overlay connected$/) === 2);
+    assert.equal(h.count(/^scale 2$/), 1);
+    h.bridge.send({ type: "user-echo", text: "Hello?" });
+    await h.until("the next message", () => h.got().some((m) => m.type === "user-echo" && m.text === "Hello?"));
+    assert.equal(heard().length, 2);
 });

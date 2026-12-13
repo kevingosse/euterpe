@@ -41,6 +41,7 @@
         resizeStart: none,
         resizeEnd: none,
         defaultSize: none,
+        rescale: none,
         onResized: none,
         onGaze: none,
         onPointer: none,

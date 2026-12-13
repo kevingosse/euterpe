@@ -296,7 +296,7 @@
               "Large (5)",
               "Largest (6)"
             ],
-            "markdownDescription": "How big Euterpe is on screen: each pixel of its art becomes N × N pixels. Takes effect at the next session."
+            "markdownDescription": "How big Euterpe is on screen: each pixel of its art becomes N × N pixels."
           },
           "euterpe.stayInWindow": {
             "type": "boolean",

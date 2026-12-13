@@ -172,3 +172,18 @@ test("out of VS Code's panel, Clawd's feet go where they were on the screen, VS 
     const host = { x: 234, y: 190, width: 1452, height: 906 };
     assert.deepEqual(T.placeAt(T.anchorOf(n, host, scale), size, host, scale), n);
 });
+
+test("another size keeps his feet where they were, his body in VS Code's window", () => {
+    const n = T.clampInto({ x: 500, y: 100, ...size }, vscode, scale);
+    const feet = T.feetOf(n, scale);
+    assert.deepEqual(T.aroundFeet(feet, size, scale), n);
+    // bigger, with a bigger default window: the feet stay
+    const big = { width: 520, height: 734 };
+    const grown = T.clampInto(T.aroundFeet(feet, big, 6), vscode, 6);
+    assert.deepEqual(T.feetOf(grown, 6), feet);
+    // in the bottom-right corner at the smallest size, the biggest would stick out: he's moved in, no further
+    const corner = T.placeAt(T.cornerAnchor(1), size, vscode, 1);
+    const moved = T.clampInto(T.aroundFeet(T.feetOf(corner, 1), big, 6), vscode, 6);
+    assert.equal(T.bodyOf(moved, 6).right, vscode.x + vscode.width);
+    assert.equal(T.feetOf(moved, 6).y, T.feetOf(corner, 1).y);
+});

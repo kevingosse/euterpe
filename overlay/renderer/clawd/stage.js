@@ -46,6 +46,8 @@ window.Clawd = window.Clawd || {};
             this.ctx.imageSmoothingEnabled = false;
             this.cssPx = this.px / dpr;                          // CSS px per art pixel
             this.lastDrawing = -1;
+            // (a canvas given a new size is blank: drawn again now, not at the next drawing)
+            if (this.running) this.draw(this.now());
             this.onScale?.();
         }
 

@@ -7,7 +7,7 @@ import {
 } from "./chatgpt";
 import { agyEnv, agyFamilies, agyOffers, AgyStatus, findAgy } from "./agyCli";
 import { ClaudeInstall, ClaudeNotFound, resolveClaude } from "./claudeCli";
-import { chosenContextSize, updateSetting } from "./config";
+import { avatarScale, chosenContextSize, updateSetting } from "./config";
 import { COPILOT_VENDOR, copilotApi, copilotDefault, CopilotModel, copilotModelsOf, copilotPricesOf, LongContext } from "./copilot";
 import { AvatarRuntime } from "./avatarRuntime";
 import { bundledElectron, findElectron, sweepStorage, unpackElectron } from "./electronRuntime";
@@ -157,6 +157,7 @@ export function activate(context: vscode.ExtensionContext): EuterpeApi {
     // while the view is out of sight.
     panelHost = new PanelHost(state, {
         look: homeLook,
+        scale: avatarScale,
         wake: () => void startSession(),
         fix: () => homeFix?.(),
         settings: () => SettingsPanel.show(host),
@@ -350,7 +351,6 @@ function homeLook(): Look {
     const overlayDir = process.env.EUTERPE_OVERLAY_DIR || path.join(root, "overlay");
     return {
         pageDir: path.join(overlayDir, "renderer"),
-        scale: Math.min(6, Math.max(1, Math.round(cfg.get<number>("avatarScale") ?? 4))),
         theme: provider,
         mascot: { id: mascot.id, pack: mascot.pack },
         fallback: fallback ? { id: fallback.id, pack: fallback.pack } : null,

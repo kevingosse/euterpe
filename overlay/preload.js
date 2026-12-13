@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld("euterpe", {
     resizeStart: (edge) => ipcRenderer.send("resize-start", edge),
     resizeEnd: () => ipcRenderer.send("resize-end"),
     defaultSize: () => ipcRenderer.send("default-size"),
+    rescale: (scale) => ipcRenderer.send("rescale", scale),
     onResized: (cb) => ipcRenderer.on("resized", (_e, resized) => cb(resized)),
     onGaze: (cb) => ipcRenderer.on("gaze", (_e, dir) => cb(dir)),
     onPointer: (cb) => ipcRenderer.on("pointer", (_e, at) => cb(at)),
