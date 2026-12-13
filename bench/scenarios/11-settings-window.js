@@ -41,7 +41,7 @@ module.exports = {
                 }
                 await t.webview.do("click", '[data-set="effort"][data-value="low"]');
                 await t.webview.do("scroll", "#reading");
-                await t.screen("reading", "Reading along", "How closely Euterpe reads, and whether it follows you to other documents.");
+                await t.screen("reading", "Reading along", "The context size (a slider that snaps to the default, 250K), and whether Euterpe follows you to other documents.");
                 await t.webview.do("open-setup");
                 await t.webview.do("scroll", "#setup");
                 await t.wait(1500);
@@ -51,14 +51,14 @@ module.exports = {
         {
             id: "settings-personas",
             title: "Each persona, read in full",
-            summary: "Read it, on each bundled persona: what it says to Euterpe.",
+            summary: "The expander on each bundled persona: what it says to Euterpe.",
             world: {},
             async run(t) {
                 await open(t);
                 for (const id of ["cheeky", "coach", "drill-sergeant", "editor", "fan", "warm"]) {
                     await t.webview.do("click", `[data-read="${id}"]`);
                     await t.webview.do("scroll", `[data-read="${id}"]`, "center");
-                    await t.screen(`read-${id}`, `The ${id} persona, read`, "A persona's words, as they'll go into Euterpe's instructions (headings shown as bold lines). Hide folds it again; Copy to edit… starts a persona of your own from it.");
+                    await t.screen(`read-${id}`, `The ${id} persona, read`, "A persona's words, as they'll go into Euterpe's instructions (headings shown as bold lines). The chevron folds it again.");
                     await t.webview.do("click", `[data-read="${id}"]`);
                 }
             },
@@ -71,7 +71,7 @@ module.exports = {
             async run(t) {
                 await open(t);
                 await t.webview.do("scroll", ".grid-personas", "start");
-                await t.screen("persona", "A persona of your own", "Marked \"yours\", with Edit rather than Copy to edit, and a line for when it has no description.");
+                await t.screen("persona", "A persona of your own", "Marked \"yours\", with Edit (a bundled one has none), and a line for when it has no description.");
                 await t.webview.do("scroll", ".grid-mascots", "start");
                 await t.screen("mascot", "A mascot that doesn't hold up", "A mascot file of the writer's that the engine can't draw: shown, with why, and can't be picked.");
             },
@@ -110,13 +110,13 @@ module.exports = {
         {
             id: "settings-workspace",
             title: "Settings a workspace sets",
-            summary: "The folder's own settings (.vscode/settings.json) set the persona and the attention: a change there goes to the workspace.",
-            world: { workspaceSettings: { persona: "editor", attention: "relaxed" } },
+            summary: "The folder's own settings (.vscode/settings.json) set the persona and the context size: a change there goes to the workspace.",
+            world: { workspaceSettings: { persona: "editor", contextSize: 500000 } },
             async run(t) {
                 await open(t);
                 await t.screen("persona", "Set by this workspace", "A chip says so; its tooltip says where a change goes.");
                 await t.webview.do("scroll", "#reading");
-                await t.screen("attention", "Set by this workspace (attention)", "");
+                await t.screen("context", "Set by this workspace (context size)", "The slider, at 500K: past the default (it snaps to it), a note says how much more it can cost.");
             },
         },
         {

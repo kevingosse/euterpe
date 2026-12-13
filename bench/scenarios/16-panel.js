@@ -98,6 +98,24 @@ module.exports = {
             },
         },
         {
+            id: "panel-squeeze",
+            title: "Carried out before its window is up",
+            summary: "Euterpe's window can take a moment to come up (here, six seconds from when it starts): carried past the panel's edge meanwhile, Euterpe squeezes through it toward the pointer, then pops out in its window.",
+            world: { env: { BENCH_WINDOW_DELAY: "6000" } },
+            async run(t) {
+                await startSession(t);
+                await t.panel.do("drag", -180, -260, "hold");
+                await t.wait(200);
+                await t.screen("pressing", "Against the edge", "The pointer is past the panel's edge: Euterpe heaves toward it, teeth gritted.", { settle: 0 });
+                await t.wait(1000);
+                await t.screen("squeezing", "Halfway through", "Deeper at each heave, up to about half its body, with a drop of sweat. It follows the pointer up and down the edge.", { settle: 0 });
+                await away(t);
+                await t.wait(800);
+                await t.screen("through", "Through", "Its window has come up: Euterpe pops out under the pointer, stretched thin, and springs back into shape.");
+                await t.panel.do("drop");
+            },
+        },
+        {
             id: "panel-away",
             title: "Let out, and called back",
             summary: "Let out, a chat while Euterpe is in its window, and Call back.",
@@ -138,7 +156,7 @@ module.exports = {
         {
             id: "panel-carry-asleep",
             title: "Carried out while asleep",
-            summary: "Dragged out of the panel between sessions, Euterpe wakes in a window of its own.",
+            summary: "Picked up in the panel between sessions, Euterpe wakes (its window starts coming at once); dragged out, it's in a window of its own.",
             world: {},
             async run(t) {
                 const first = t.mind.turn({ kind: "session_start" });

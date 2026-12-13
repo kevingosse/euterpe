@@ -5,10 +5,9 @@ import * as vscode from "vscode";
 import { agentTools } from "./agentTools";
 import type { AgyModel } from "./agyCli";
 import { agentDefinition, AgyMind, agyMcpConfig } from "./agyMind";
-import { Attention, attentionFor } from "./attention";
 import { MANAGE_USAGE_URL, SIGN_IN_EXPIRED } from "./chatgpt";
 import { ClaudeMind, MCP_SERVER_NAME, mindSettings } from "./claudeMind";
-import { updateSetting } from "./config";
+import { chosenContextSize, updateSetting } from "./config";
 import { COPILOT_NAME, describeCopilotFailure } from "./copilot";
 import { Handling, validWhereabouts } from "./handling";
 import { chooseMascot, CLAWD, defaultMascot, findMascot, Mascot } from "./mascots";
@@ -28,13 +27,10 @@ import { assemblePrompt, platformName } from "./prompt";
 import { Decision, EditProposals } from "./proposals";
 import { ArrivalAt, HostState, MindResponse, ToOverlay } from "./protocol";
 import { Endpoint, Provider, providerName } from "./providers";
+import { CADENCE, contextFor, contextWithin } from "./reading";
 import { displayName, isWatchable, Sensors } from "./sensors";
 
 const GOODBYE_TIMEOUT_MS = 25_000;
-/** The longest conversation a mind on an API keeps before summarizing it (see OpenAIMind's compactWindow). */
-const API_COMPACT_WINDOW = 240_000;
-/** On GitHub Copilot, the share of the model's window a conversation fills before it's summarized (the size is an estimate). */
-const COPILOT_WINDOW_SHARE = 0.7;
 const NOTES_REQUEST = "[The writer clicked your notes badge — they'd like the notes you're holding.]";
 /** A window that waits, hidden, for Euterpe to be carried out of the panel goes after this long unused. */
 const SPARE_WINDOW_MS = 60_000;
@@ -165,7 +161,7 @@ export class WritingSession implements vscode.Disposable {
         const configDir = runtime.provider === "claude" ? resolveConfigDir(cfg.get<string>("claudeConfigDir") || "") : "";
         const home = memoryDir();
         fs.mkdirSync(home, { recursive: true });
-        const attention = attentionFor(cfg.get<string>("attention"));
+        const context = contextFor(chosenContextSize(), runtime.provider === "copilot" ? runtime.defaultContext : undefined);
         const persona = this.choosePersona(cfg, home);
         log(`persona: ${persona.name} (${persona.bundled ? "bundled" : persona.file})`);
         if (this.runtime.firstMeeting) { log("Euterpe meets this writer for the first time"); }
@@ -173,7 +169,7 @@ export class WritingSession implements vscode.Disposable {
             persona: persona.id,
             avatarScale: cfg.get<number>("avatarScale") ?? 4,
             effort: cfg.get<string>("effort") ?? "",
-            attention: cfg.get<string>("attention") ?? "",
+            contextSize: context,
             followActiveEditor: cfg.get<boolean>("followActiveEditor") ?? true,
             debugMind: cfg.get<boolean>("debugMind") ?? false,
         };
@@ -184,7 +180,7 @@ export class WritingSession implements vscode.Disposable {
         log(`mascot: ${mascot.name}${mascot.file ? ` (${mascot.file})` : ""}`);
         // The API's own web search is OpenAI's (its API's, or the plan's); elsewhere the mind fetches pages.
         const webSearch = runtime.provider === "claude" || runtime.provider === "antigravity" || (runtime.provider === "openai" && (runtime.endpoint.openai || runtime.endpoint.chatgpt));
-        const prompt = this.assemblePrompt(home, persona, attention, mascot, provider, webSearch);
+        const prompt = this.assemblePrompt(home, persona, mascot, provider, webSearch);
         // mkdtemp makes it 0700 on macOS and Linux, where the temp dir can be shared.
         this.tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "euterpe-"));
 
@@ -233,7 +229,7 @@ export class WritingSession implements vscode.Disposable {
                 log(`the writer ran ${run.kind === "debug" ? `${run.command} (debugger)` : run.command}: ${run.exit === undefined ? "stopped on an exception" : `exit ${run.exit ?? "unknown"}`}`);
                 this.runs.add(run);
             },
-        }, { attention, follow: cfg.get<boolean>("followActiveEditor") ?? true });
+        }, { cadence: CADENCE, follow: cfg.get<boolean>("followActiveEditor") ?? true });
         this.sensors = sensors;
 
         // Edits the writer asked for: proposed by the mind through its tool server,
@@ -289,7 +285,8 @@ export class WritingSession implements vscode.Disposable {
                 memoryDir: home,
                 workspaceDir,
                 mcpConfigFile: path.join(this.tmpDir, "tools.json"),
-                compactWindow: attention.compactWindow,
+                // (Claude Code keeps it within the model's window)
+                compactWindow: context,
                 debug,
                 onTraffic: this.console ? (dir, line) => this.console?.traffic(dir, line) : undefined,
             });
@@ -305,12 +302,11 @@ export class WritingSession implements vscode.Disposable {
                 models: runtime.models,
                 memoryDir: home,
                 sessionDir: this.tmpDir,
-                compactWindow: attention.compactWindow,
+                compactWindow: context,
                 debug,
                 onEvent: this.console ? (e) => this.console?.event(e) : undefined,
             });
         } else if (runtime.provider === "copilot") {
-            const window = runtime.context > 0 ? Math.floor(runtime.context * COPILOT_WINDOW_SHARE) : API_COMPACT_WINDOW;
             mind = new OpenAIMind({
                 ...perception,
                 baseURL: "",
@@ -324,7 +320,7 @@ export class WritingSession implements vscode.Disposable {
                 tools: [...agentTools({ home, tmpDir: this.tmpDir }), ...ownTools],
                 webSearch: false,
                 openaiExtras: false,
-                compactWindow: Math.min(attention.compactWindow, API_COMPACT_WINDOW, window),
+                compactWindow: contextWithin(context, runtime.context),
                 client: runtime.api,
                 describeFailure: describeCopilotFailure,
                 debug,
@@ -347,8 +343,8 @@ export class WritingSession implements vscode.Disposable {
                 tools: [...agentTools({ home, tmpDir: this.tmpDir }), ...ownTools],
                 webSearch: responses,
                 openaiExtras: responses,
-                // OpenAI bills a request past 272K input tokens at double rates: summarize well before.
-                compactWindow: Math.min(attention.compactWindow, API_COMPACT_WINDOW),
+                // (OpenAI bills a request past 272K input tokens at double rates: a reason for the default)
+                compactWindow: contextWithin(context, runtime.context ?? 0),
                 debug,
                 onEvent: this.console ? (e) => this.console?.event(e) : undefined,
             });
@@ -617,7 +613,8 @@ export class WritingSession implements vscode.Disposable {
                 if (this.handling.carried(msg.shaken === true, validWhereabouts(msg.to), Date.now())) { this.sensors?.wake("picked_up"); }
                 return;
             // carried out of the panel, and back
-            case "carry": this.spare(); return;
+            case "carry": this.carrying = null; this.spare(); return;
+            case "warm": if (from === "panel" && !this.away) { this.spare(); } return;
             case "out": this.carryOut(msg.at); return;
             case "in": this.carryIn(); return;
             case "drop": this.letGo(msg.at); return;
@@ -632,12 +629,12 @@ export class WritingSession implements vscode.Disposable {
     }
 
     /**
-     * Picked up in the panel: a window gets ready, hidden, should they carry her out of it (a window
-     * takes a moment to come up). It goes again once she's been back in the panel a while.
+     * The pointer on her in the panel, or picked up there: a window gets ready, hidden, should they
+     * carry her out of it (a window takes a moment to come up). It goes again once she's been back in
+     * the panel a while.
      */
     private spare(): OverlayBridge | null {
         if (this.ending || this.finished || !this.opening) { return null; }
-        this.carrying = null;
         if (!this.window) {
             const w = this.opening();
             this.window = w;
@@ -771,12 +768,12 @@ export class WritingSession implements vscode.Disposable {
         }
     }
 
-    private assemblePrompt(home: string, persona: Persona, attention: Attention, mascot: Mascot, provider: Provider, webSearch: boolean): string {
+    private assemblePrompt(home: string, persona: Persona, mascot: Mascot, provider: Provider, webSearch: boolean): string {
         const mindDir = this.locate("mind");
         const template = fs.readFileSync(path.join(mindDir, "system-prompt.md"), "utf8");
         return assemblePrompt(template, {
             firstMeeting: this.runtime.firstMeeting ? fs.readFileSync(path.join(mindDir, "first-meeting.md"), "utf8") : "",
-            persona: persona.body, memoryDir: home, platform: platformName(), editor: vscode.env.appName, cadence: attention.cadence,
+            persona: persona.body, memoryDir: home, platform: platformName(), editor: vscode.env.appName, cadence: CADENCE.text,
             body: mascot.body, mascotGuide: path.join(this.extensionRoot, "docs", "mascots.md"),
             web: webSearch ? "search and fetch the web" : "fetch web pages (there's no search tool, but a search engine's results page is a web page too)",
             fileTools: provider === "claude" ? "Write or Edit" : "write_file or edit_file",
@@ -859,7 +856,7 @@ export interface StartedWith {
     persona: string;
     avatarScale: number;
     effort: string;
-    attention: string;
+    contextSize: number;
     followActiveEditor: boolean;
     debugMind: boolean;
 }
@@ -878,14 +875,14 @@ export interface SessionRuntime {
 /**
  * What the mind runs on: Claude Code (claudeCli.ts), or an OpenAI-compatible API with the writer's
  * key, or their ChatGPT plan with their sign-in (`chatgpt`, chatgpt.ts), or the models their GitHub
- * Copilot plan offers in VS Code (`api`, copilot.ts; `context`: the model's window, in tokens), or
- * the Antigravity CLI (agyCli.ts) and the models it offers.
+ * Copilot plan offers in VS Code (`api`, copilot.ts), or the Antigravity CLI (agyCli.ts) and the
+ * models it offers. `context`: the model's window, in tokens, where it's known (0: unknown).
  */
 export type MindRuntime =
     | { provider: "claude"; claudePath: string }
     | { provider: "antigravity"; agyPath: string; models: AgyModel[] }
-    | { provider: "openai"; endpoint: Endpoint; apiKey: string; model: string; chatgpt?: PlanAuth }
-    | { provider: "copilot"; model: string; context: number; api: ModelApi };
+    | { provider: "openai"; endpoint: Endpoint; apiKey: string; model: string; chatgpt?: PlanAuth; context?: number }
+    | { provider: "copilot"; model: string; context: number; api: ModelApi; /** The size when none is set (reading.ts defaultContext). */ defaultContext?: number };
 
 /** VS Code's focus, and whether Euterpe stays in its window (euterpe.stayInWindow). */
 function hostState(): HostState {

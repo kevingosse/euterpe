@@ -237,8 +237,10 @@ export type FromPanel =
     /** During a session, the strip at the panel's top: let her out into a window where she stands, or call her back from it. */
     | { type: "letOut" }
     | { type: "callBack" }
-    /** The writer picked her up in the panel: a window gets ready, should they carry her out. */
+    /** The writer picked her up in the panel (asleep, that wakes her): a window gets ready, should they carry her out. */
     | { type: "carry" }
+    /** The pointer is on her in the panel: a window gets ready, should they pick her up and carry her out. */
+    | { type: "warm" }
     /** Carried out of the panel (the pointer's past its edge: at), back in, or let go out there (at: where). */
     | { type: "out"; at: ArrivalAt }
     | { type: "in" }

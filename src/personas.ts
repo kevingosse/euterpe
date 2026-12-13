@@ -111,26 +111,41 @@ function readPersona(file: string, id: string, bundled: boolean): Persona | null
     }
 }
 
+/** Words in lines of at most `width` characters. */
+function wrap(text: string, width: number): string[] {
+    const lines: string[] = [];
+    for (const word of text.split(/\s+/).filter(Boolean)) {
+        const last = lines.length - 1;
+        if (last >= 0 && lines[last].length + 1 + word.length <= width) { lines[last] += ` ${word}`; } else { lines.push(word); }
+    }
+    return lines;
+}
+
 function titleCase(id: string): string {
     return id.split(/[-_]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
 }
 
-/** The file a new persona starts from: the current one's text, under a new name. */
-export function newPersonaText(name: string, from: Persona): string {
+/** What a blank persona says to start with: the line every persona opens with, and the start of the next. */
+export const BLANK_PERSONA = "Your name is Euterpe — like the muse. Muses inspire; they don't write for you. You like that about yourself.\n\nYou are ";
+
+/** The file a new persona starts from: blank, or another one's text (`from`), under a new name. */
+export function newPersonaText(name: string, from: Persona | null): string {
     return [
         "---",
         `name: ${name}`,
         "description: ",
         "---",
         "<!--",
-        "  Who Euterpe is, written to Euterpe. This is only the personality: tone, humour, how blunt or",
-        "  gentle, what to celebrate, what to leave alone. The job itself (reading along, when to speak,",
-        "  your memory, edits only when asked) is in Euterpe's instructions already. This started as a",
-        `  copy of ${from.name}. Changes apply at the next session. Notes in comments like this one`,
-        "  aren't part of the persona.",
+        ...wrap([
+            "Who Euterpe is, written to Euterpe. This is only the personality: tone, humour, how blunt or",
+            "gentle, what to celebrate, what to leave alone. The job itself (reading along, when to speak,",
+            "your memory, edits only when asked) is in Euterpe's instructions already.",
+            from ? `This started as a copy of ${from.name}.` : "",
+            "Changes apply at the next session. Notes in comments like this one aren't part of the persona.",
+        ].filter(Boolean).join(" "), 94).map((l) => `  ${l}`),
         "-->",
         "",
-        from.body,
+        from ? from.body : BLANK_PERSONA,
         "",
     ].join("\n");
 }

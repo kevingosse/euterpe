@@ -35,7 +35,7 @@ module.exports = {
         {
             id: "copilot-settings",
             title: "The settings window, on GitHub Copilot",
-            summary: "The writer switches the mind to GitHub Copilot, not signed in to it yet; then signs in (Set Up Copilot…).",
+            summary: "The writer switches the mind to GitHub Copilot, not signed in to it yet; then signs in (Set Up Copilot…), and picks models: the context size goes as far as each one's, and says where it costs more.",
             world: { copilot: null },
             async run(t) {
                 await open(t);
@@ -53,7 +53,23 @@ module.exports = {
                 await t.webview.do("top");
                 await t.screen("signed-in", "Signed in", "As soon as VS Code has Copilot's models, with the GitHub account when VS Code has just one. The account is VS Code's: the link leads to its accounts.");
                 await t.webview.do("scroll", "#mind");
-                await t.screen("models", "Copilot's models", "By Copilot's names; Euterpe's pick is Auto, where Copilot chooses the model. Effort, as on the other minds, with what happens when a model doesn't take it.");
+                await t.screen("models", "Copilot's models", "By Copilot's names, with the most each one reads (its context); Euterpe's pick is Auto, where Copilot chooses the model. Effort, as on the other minds, with what happens when a model doesn't take it.");
+                const reading = async (id) => {
+                    await t.webview.do("click", `[data-set="copilotModel"][data-value="${id}"]`);
+                    await t.wait(800);
+                    await t.webview.do("scroll", "#reading");
+                };
+                await reading("claude-sonnet-4.5");
+                await t.screen("context", "Context size, on Claude Sonnet 4.5", "The slider goes as far as the model's context allows, less the room the summary needs (its end says how far), with the 250K mark over the point it snaps to.");
+                await reading("grok-4.7");
+                await t.screen("context-price", "Context size, on a model that costs more past a size", "Copilot charges twice as much on Grok 4.7 past 200K (VS Code's own list of Copilot's models says where): the slider still goes all the way, with a band where the price is higher and a line that says so. None set, the size is the model's default, 160K: clear of 200K by the room the summary needs. It snaps there, and its mark says it.");
+                await reading("claude-haiku-5.5");
+                await t.screen("context-price-low", "Context size, on a model that costs more past a little", "Claude Haiku 5.5 costs five times as much past 100K, the slider's least: the band runs all along, and the default is the least.");
+                await reading("claude-haiku-4.5");
+                await t.screen("context-small", "Context size, on a model that reads little", "Claude Haiku 4.5 reads 128K at most: no slider, only the 95K Euterpe keeps of it.");
+                await t.set("contextSize", 500000);
+                await reading("gpt-6.1-sol");
+                await t.screen("context-price-past", "Past where the price goes up", "The writer took the size to 500K: on GPT-6.1 Sol (twice as much past 272K, so a default of 230K) the line turns to a warning, and the cost under it counts the higher price.");
             },
         },
         {

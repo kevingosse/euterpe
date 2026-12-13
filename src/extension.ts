@@ -7,23 +7,25 @@ import {
 } from "./chatgpt";
 import { agyEnv, agyFamilies, agyOffers, AgyStatus, findAgy } from "./agyCli";
 import { ClaudeInstall, ClaudeNotFound, resolveClaude } from "./claudeCli";
-import { updateSetting } from "./config";
-import { COPILOT_VENDOR, copilotApi, copilotDefault, CopilotModel, copilotModelsOf } from "./copilot";
+import { chosenContextSize, updateSetting } from "./config";
+import { COPILOT_VENDOR, copilotApi, copilotDefault, CopilotModel, copilotModelsOf, copilotPricesOf, LongContext } from "./copilot";
 import { AvatarRuntime } from "./avatarRuntime";
 import { bundledElectron, findElectron, sweepStorage, unpackElectron } from "./electronRuntime";
-import { chooseMascotCommand, installMascot, previewMascot } from "./mascotCommands";
+import { chooseMascotCommand, importMascot, previewMascot } from "./mascotCommands";
 import { chooseMascot, defaultMascot, findMascot } from "./mascots";
 import { chooseModelCommand } from "./modelCommands";
 import { defaultModel, rememberCopilotModels, rememberModels, sameModel } from "./models";
 import { Look, PANEL_VIEW, PanelHost } from "./panel";
-import { choosePersonaCommand, installPersona, newPersona } from "./personaCommands";
+import { choosePersonaCommand, importPersona, newPersona } from "./personaCommands";
 import { breaksTheIce, haveMet, markMet } from "./prompt";
 import { EditProposals } from "./proposals";
 import { CHATGPT_SECRET, Endpoint, endpointFor, Provider, providerFor, secretName } from "./providers";
+import { contextFor, contextLabel, defaultContext } from "./reading";
 import { isWatchable } from "./sensors";
 import { SettingsHost, SettingsPanel } from "./settingsPanel";
 import { checkSetup } from "./setupCheck";
 import { memoryDir, MindRuntime, resolveConfigDir, SessionEvent, WritingSession } from "./session";
+import { readModelCache } from "./vscodeModels";
 
 let session: WritingSession | null = null;
 let starting = false;
@@ -86,7 +88,7 @@ async function endedSignIn(): Promise<EndedLogin | undefined> {
 }
 /** The panel's word on what stands in the way is looked at again after this long, when it comes into sight. */
 const HOME_CHECK_MS = 60_000;
-/** Euterpe's home has been shown once (it comes into sight the first time). */
+/** Euterpe's home has been shown once (it comes into sight at the first start, met or not). */
 const PANEL_SHOWN = "euterpe.panelShown";
 /** What the choosers and the settings window work with. */
 const host: SettingsHost = {
@@ -158,8 +160,14 @@ export function activate(context: vscode.ExtensionContext): EuterpeApi {
         wake: () => void startSession(),
         fix: () => homeFix?.(),
         settings: () => SettingsPanel.show(host),
-        // (carried out asleep: she wakes in a window there; not where waking takes a dialog)
-        out: () => { if (!session && !starting && vscode.workspace.isTrusted && !vscode.env.remoteName) { void startSession(); } },
+        // (picked up asleep: she wakes, and a window comes for her should she be carried out; not
+        // where waking takes a dialog)
+        pickedUp: () => {
+            if (starting) { return true; }
+            if (session || !vscode.workspace.isTrusted || vscode.env.remoteName) { return false; }
+            void startSession();
+            return true;
+        },
         shown: () => { if (Date.now() - homeCheckedAt > HOME_CHECK_MS) { void checkHome(); } },
         log,
     });
@@ -188,10 +196,10 @@ export function activate(context: vscode.ExtensionContext): EuterpeApi {
         })),
         vscode.commands.registerCommand("euterpe.choosePersona", () => choosePersonaCommand(host)),
         vscode.commands.registerCommand("euterpe.newPersona", () => newPersona(host)),
-        vscode.commands.registerCommand("euterpe.installPersona", () => installPersona(host)),
+        vscode.commands.registerCommand("euterpe.importPersona", () => importPersona(host)),
         vscode.commands.registerCommand("euterpe.chooseMascot", () => chooseMascotCommand(host)),
         vscode.commands.registerCommand("euterpe.previewMascot", () => previewMascot(host)),
-        vscode.commands.registerCommand("euterpe.installMascot", () => installMascot(host)),
+        vscode.commands.registerCommand("euterpe.importMascot", () => importMascot(host)),
         vscode.commands.registerCommand("euterpe.chooseModel", () => chooseModelCommand(host)),
         vscode.commands.registerCommand("euterpe.setApiKey", () => setApiKeyCommand()),
         vscode.commands.registerCommand("euterpe.signIn", () => signInWithChatGpt()),
@@ -222,8 +230,10 @@ export function activate(context: vscode.ExtensionContext): EuterpeApi {
         }),
     );
     setStatus("idle");
-    // The first time: Euterpe's home comes into sight, her in it, asleep.
-    if (!state.get<boolean>(PANEL_SHOWN)) {
+    // Her home comes into sight, her in it, asleep: at the first start, and until the writer and
+    // Euterpe have met, in every window that opens (the side bar it's in has no icon of its own
+    // while it's closed, and a window's layout is its own: a new folder's may have it closed).
+    if (!state.get<boolean>(PANEL_SHOWN) || !haveMet(memoryDir())) {
         void state.update(PANEL_SHOWN, true);
         void panelHost.reveal();
     }
@@ -525,7 +535,7 @@ async function obtainPlanMind(endpoint: Endpoint, chosen: string): Promise<MindR
         return null;
     }
     const chatgpt = new ChatGptAuth(login, loginStore);
-    let model = chosen;
+    let model = chosen, context: number | undefined;
     try {
         const models = await planModels(await chatgpt.headers());
         if (!model) {
@@ -534,6 +544,7 @@ async function obtainPlanMind(endpoint: Endpoint, chosen: string): Promise<MindR
         } else if (models.length && !models.some((m) => sameModel(m.id, model))) {
             log(`${model} isn't among your plan's models (${models.map((m) => m.id).join(", ")}): trying it anyway`);
         }
+        context = models.find((m) => sameModel(m.id, model))?.context;
     } catch (err) {
         // It ended just now (OpenAI wouldn't renew it).
         if (err instanceof SignInNeeded) { showSettings(err.message, "provider"); return null; }
@@ -543,7 +554,7 @@ async function obtainPlanMind(endpoint: Endpoint, chosen: string): Promise<MindR
         if (!model) { void vscode.window.showErrorMessage((err as Error).message); return null; }
     }
     log(`mind: ${model} on your ChatGPT plan`);
-    return { provider: "openai", endpoint, apiKey: "", model, chatgpt };
+    return { provider: "openai", endpoint, apiKey: "", model, chatgpt, context };
 }
 
 /**
@@ -665,11 +676,18 @@ async function obtainCopilotMind(): Promise<MindRuntime | null> {
         return null;
     }
     log(`mind: ${model.id} on GitHub Copilot${chosen ? "" : " (Euterpe's pick)"}, of ${models.map((m) => m.id).join(", ")}`);
+    if (model.longContext) {
+        log(`mind: on ${model.id}, Copilot charges ${model.longContext.times}× as much past ${contextLabel(model.longContext.from)}`);
+    } else if (!copilotPrices) {
+        log("mind: VS Code's model list unread: where Copilot's models cost more is unknown");
+    }
+    const fallback = defaultContext(model.longContext?.from);
     const api = copilotApi({
         vs: vscode,
+        context: contextFor(chosenContextSize(), fallback),
         model: async (id) => (await vscode.lm.selectChatModels({ vendor: COPILOT_VENDOR, id }))[0],
     });
-    return { provider: "copilot", model: model.id, context: model.maxInputTokens, api };
+    return { provider: "copilot", model: model.id, context: model.maxInputTokens, api, defaultContext: fallback };
 }
 
 /**
@@ -715,12 +733,17 @@ async function agyModels() {
     return found.models;
 }
 
+/** Where Copilot's models cost more, from VS Code's own list of them, as last read (null: unread). */
+let copilotPrices: Map<string, LongContext> | null = null;
+
 /** The models the writer's GitHub Copilot plan offers in VS Code (none without Copilot, or signed out of it). */
 async function listCopilotModels(): Promise<CopilotModel[]> {
     if (typeof vscode.lm?.selectChatModels !== "function") {
         throw new Error("This VS Code can't lend Euterpe GitHub Copilot's models: update VS Code.");
     }
-    const models = copilotModelsOf(await vscode.lm.selectChatModels({ vendor: COPILOT_VENDOR }));
+    const cache = readModelCache(storage);
+    copilotPrices = cache === undefined ? null : copilotPricesOf(cache);
+    const models = copilotModelsOf(await vscode.lm.selectChatModels({ vendor: COPILOT_VENDOR }), copilotPrices ?? undefined);
     rememberCopilotModels(models);
     return models;
 }

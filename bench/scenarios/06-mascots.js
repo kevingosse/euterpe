@@ -11,7 +11,7 @@ const sheetOf = async (t, name) => {
 module.exports = {
     id: "mascots",
     title: "6. Mascots",
-    intro: "Choosing Euterpe's body, previewing one, installing one someone shared, and having Euterpe draw one.",
+    intro: "Choosing Euterpe's body, previewing one, importing one someone shared, and having Euterpe draw one.",
     scenarios: [
         {
             id: "choose-mascot",
@@ -47,28 +47,28 @@ module.exports = {
         },
         {
             id: "install-mascot",
-            title: "Install a Mascot",
+            title: "Import a Mascot",
             summary: "A mascot someone shared: checked, previewed, then kept with the writer's own.",
-            world: { files: { "~/Downloads/night-owl.json": NIGHT_OWL, "~/.euterpe/mascots/night-owl.json": NIGHT_OWL }, dialogFiles: { "Install a Mascot": ["~/Downloads/night-owl.json"] } },
+            world: { files: { "~/Downloads/night-owl.json": NIGHT_OWL, "~/.euterpe/mascots/night-owl.json": NIGHT_OWL }, dialogFiles: { "Import a Mascot": ["~/Downloads/night-owl.json"] } },
             async run(t) {
-                t.run("euterpe.installMascot");
-                const d = await t.dialog({ title: "Install a Mascot" });
+                t.run("euterpe.importMascot");
+                const d = await t.dialog({ title: "Import a Mascot" });
                 await t.screen("dialog", "Pick the mascot's file", "The system's Open dialog (the bench's stand-in): its title, and a filter for mascot files.");
                 d.choose("~/Downloads/night-owl.json");
-                const ask = await t.modal({ text: /Install the mascot/, timeout: 45_000 });
-                await t.screen("ask", "Install it?", "Its model sheet opened beside it, and the description Euterpe will hear of its new body, word for word (it becomes part of the mind's instructions).");
-                ask.click("Install");
+                const ask = await t.modal({ text: /Import the mascot/, timeout: 45_000 });
+                await t.screen("ask", "Import it?", "Its model sheet opened beside it, and the description Euterpe will hear of its new body, word for word (it becomes part of the mind's instructions).");
+                ask.click("Import");
                 const replace = await t.notification({ text: /already have/ });
                 await t.screen("replace", "Replace the one you have?", "The writer already has a mascot of that name.");
                 replace.click("Replace");
-                await t.notification({ text: /Installed/ });
-                await t.screen("installed", "Installed", "Wear it now, or later from the chooser.");
+                await t.notification({ text: /Imported/ });
+                await t.screen("installed", "Imported", "Wear it now, or later from the chooser.");
             },
         },
         {
             id: "install-mascot-bad",
             title: "Mascot files that aren't mascots",
-            summary: "What Euterpe says about a file it can't install: not JSON, no name, no front view, too big, not even an object; and one that looks like a mascot but doesn't hold up.",
+            summary: "What Euterpe says about a file it can't import: not JSON, no name, no front view, too big, not even an object; and one that looks like a mascot but doesn't hold up.",
             world: {
                 files: {
                     "~/Downloads/not-json.json": "{ \"name\": \"Oops\", ",
@@ -78,12 +78,12 @@ module.exports = {
                     "~/Downloads/list.json": [1, 2, 3],
                     "~/Downloads/smudge.json": BROKEN,
                 },
-                dialogFiles: { "Install a Mascot": ["~/Downloads/not-json.json", "~/Downloads/no-name.json", "~/Downloads/no-front.json", "~/Downloads/huge.json", "~/Downloads/list.json", "~/Downloads/smudge.json"] },
+                dialogFiles: { "Import a Mascot": ["~/Downloads/not-json.json", "~/Downloads/no-name.json", "~/Downloads/no-front.json", "~/Downloads/huge.json", "~/Downloads/list.json", "~/Downloads/smudge.json"] },
             },
             async run(t) {
                 const tryOne = async (file, key, title, notes, expect) => {
-                    t.run("euterpe.installMascot");
-                    const d = await t.dialog({ title: "Install a Mascot" });
+                    t.run("euterpe.importMascot");
+                    const d = await t.dialog({ title: "Import a Mascot" });
                     d.choose(file);
                     await t.notification({ text: expect, timeout: 45_000 });
                     await t.screen(key, title, notes);
@@ -93,8 +93,8 @@ module.exports = {
                 await tryOne("~/Downloads/no-front.json", "no-front", "No front view", "", /no front view/);
                 await tryOne("~/Downloads/huge.json", "too-big", "Too big", "", /at most 128 KB/);
                 await tryOne("~/Downloads/list.json", "not-object", "Not an object", "", /isn't a mascot/);
-                t.run("euterpe.installMascot");
-                const d = await t.dialog({ title: "Install a Mascot" });
+                t.run("euterpe.importMascot");
+                const d = await t.dialog({ title: "Import a Mascot" });
                 d.choose("~/Downloads/smudge.json");
                 const n = await t.notification({ text: /doesn't hold up/, timeout: 45_000 });
                 await t.screen("broken", "A mascot that doesn't hold up", "It passes the first look, but the engine that draws it finds problems: the first one here, all of them in the log.");
@@ -131,13 +131,13 @@ module.exports = {
         },
         {
             id: "make-mascot-no-session",
-            title: "Make One with Euterpe, without a session",
-            summary: "Make One with Euterpe… needs Euterpe there.",
+            title: "Design a Mascot with Euterpe, without a session",
+            summary: "Design a Mascot with Euterpe… needs Euterpe there.",
             world: {},
             async run(t) {
                 t.run("euterpe.chooseMascot");
                 const qp = await t.quickPick({ title: "Euterpe's Mascot" });
-                qp.pick(/Make One with Euterpe/);
+                qp.pick(/Design a Mascot with Euterpe/);
                 await t.notification({ text: /draws mascots during a writing session/ });
                 await t.screen("info", "Start a session first", "");
             },
@@ -145,17 +145,17 @@ module.exports = {
         {
             id: "mascot-offer",
             title: "Euterpe draws a mascot",
-            summary: "During a session, Make One with Euterpe… asks Euterpe; it draws one with its file tools (the bench's stand-in skips to the end) and offers it.",
+            summary: "During a session, Design a Mascot with Euterpe… asks Euterpe; it draws one with its file tools (the bench's stand-in skips to the end) and offers it.",
             world: { files: { "~/.euterpe/mascots/sprout.json": SPROUT } },
             async run(t) {
                 await startSession(t);
                 const turn = t.mind.turn({ kind: "chat" });
                 t.run("euterpe.chooseMascot");
                 const qp = await t.quickPick({ title: "Euterpe's Mascot" });
-                qp.pick(/Make One with Euterpe/);
+                qp.pick(/Design a Mascot with Euterpe/);
                 const tt = await turn;
                 await t.panel.do("openChat");
-                await t.screen("asked", "The writer's request, in the chat", "Make One with Euterpe sends this, as the writer.");
+                await t.screen("asked", "The writer's request, in the chat", "Design a Mascot with Euterpe sends this, as the writer.");
                 const offered = t.notification({ text: /made you a mascot/, timeout: 45_000 });
                 tt.reply({ tools: [{ name: "offer_mascot", args: { file: "mascots/sprout.json" } }], expression: "excited", action: "jump", say: "Meet Sprout: a drop of green ink with legs. Want to try it on?", notes: 0 });
                 const offer = await offered;

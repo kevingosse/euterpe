@@ -1,5 +1,5 @@
 // Model sheets, drawn offscreen by the overlay's own renderer (overlay/render-sheet.js): a mascot's
-// preview for the writer (Preview Mascot, Install Mascot) and for the mind (preview_mascot). The
+// preview for the writer (Preview Mascot, Import Mascot) and for the mind (preview_mascot). The
 // renderer checks the pack as it draws it, so a preview is also the full check.
 
 import { spawn } from "child_process";

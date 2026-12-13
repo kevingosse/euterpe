@@ -153,6 +153,9 @@ class BrowserWindow extends EventEmitter {
                 sync[channel] = event.returnValue === undefined ? null : event.returnValue;
             }
         }
+        // (a world can make windows slow to come up, as a cold Electron is: env BENCH_WINDOW_DELAY, in ms)
+        const slow = Number(process.env.BENCH_WINDOW_DELAY) || 0;
+        if (slow > 0) { await new Promise((r) => setTimeout(r, slow)); }
         await call("load", { win: this.id, file: path.resolve(file), query: options.query || {}, sync: JSON.stringify(sync) }, 30_000);
         this.webContents.emit("did-finish-load");
         this.emit("ready-to-show");

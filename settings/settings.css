@@ -76,6 +76,22 @@ p { margin: 0; }
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
 .problem { color: var(--problem); }
+/* what a choice costs, past the default (the context size) */
+.cost-note { color: var(--warn); margin-top: 4px; }
+
+/* a slider: the track with its ends (and a mark) under it, the value beside it */
+.slider { display: flex; align-items: flex-start; gap: 12px; max-width: 440px; margin: 4px 0 2px; }
+.slider-track { flex: 1; min-width: 0; position: relative; }
+/* where the model costs more: a band under the track from there to the end */
+.slider-dear { position: absolute; top: 16px; height: 3px; left: calc(8px + (100% - 16px) * var(--at, 0)); right: 8px; border-radius: 2px; background: var(--warn); opacity: .8; pointer-events: none; }
+.slider-track input[type="range"] { position: relative; z-index: 1; display: block; width: 100%; margin: 0; height: 20px; accent-color: var(--accent); cursor: pointer; }
+.slider-marks { position: relative; height: 1.4em; margin-top: 2px; }
+.slider-marks span { position: absolute; top: 0; white-space: nowrap; }
+.slider-marks .end-min { left: 0; }
+.slider-marks .end-max { right: 0; }
+/* (the thumb's centre runs from 8px in to 8px short of the end) */
+.slider-marks .tick { left: calc(8px + (100% - 16px) * var(--at, 0)); transform: translateX(-50%); }
+.slider output { min-width: 4.5ch; line-height: 20px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* ---------- pixel frames ---------- */
 
@@ -463,6 +479,32 @@ input::placeholder { color: var(--vscode-input-placeholderForeground); }
     background: var(--vscode-badge-background);
 }
 
+/* A persona's words, unfolded under its card: the chevron at the card's foot, as Setup's. */
+.card.persona .card-actions { align-items: center; min-height: 20px; }
+.expander {
+    position: relative;
+    width: 28px;
+    height: 20px;
+    margin: -4px -8px -4px auto;
+    padding: 0;
+    background: none;
+    border: none;
+    cursor: pointer;
+}
+.expander::after {
+    content: "";
+    position: absolute;
+    top: 4px;
+    left: 10px;
+    width: 7px;
+    height: 7px;
+    border-right: 2px solid var(--muted);
+    border-bottom: 2px solid var(--muted);
+    transform: rotate(45deg);
+}
+.expander[aria-expanded="true"]::after { top: 8px; transform: rotate(-135deg); }
+.expander:hover::after { border-color: var(--fg); }
+.expander:focus-visible { outline: 1px solid var(--focus); outline-offset: -1px; }
 .card.persona.is-open { grid-column: 1 / -1; }
 .persona-text {
     max-height: 300px;

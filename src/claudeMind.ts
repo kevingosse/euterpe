@@ -1,5 +1,5 @@
 import { ChildProcess, spawn } from "child_process";
-import { ATTENTION } from "./attention";
+import { DEFAULT_CONTEXT } from "./reading";
 import { Mind, MindOptions, TurnFailure } from "./mind";
 
 export interface ClaudeMindOptions extends MindOptions {
@@ -15,7 +15,7 @@ export interface ClaudeMindOptions extends MindOptions {
     workspaceDir: string;
     /** --mcp-config file for the extension's own tools (propose_edit, offer_edit, the mascot tools); "" = none. */
     mcpConfigFile: string;
-    /** Claude Code's auto-compact window (Attention.compactWindow); default: the closest attention's. */
+    /** Claude Code's auto-compact window (euterpe.contextSize, reading.ts); default: Euterpe's. */
     compactWindow?: number;
     /** Mirror the raw stream-json traffic into the log. */
     debug: boolean;
@@ -134,10 +134,10 @@ const INHERITED_MARKERS = ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_
  * Code installation runs the mind — its login (a subscription or an API key),
  * settings and session history — and VS Code started from the Start menu doesn't
  * necessarily have the one a shell launcher sets, so it can be pinned here.
- * compactWindow: see Attention.compactWindow; the perceptions of an hour ago aren't
+ * compactWindow: euterpe.contextSize (reading.ts); the perceptions of an hour ago aren't
  * worth keeping verbatim at the price of re-reading them at every look.
  */
-export function buildMindEnv(base: NodeJS.ProcessEnv, configDir: string, compactWindow = ATTENTION.close.compactWindow): NodeJS.ProcessEnv {
+export function buildMindEnv(base: NodeJS.ProcessEnv, configDir: string, compactWindow = DEFAULT_CONTEXT): NodeJS.ProcessEnv {
     const inherited = { ...base };
     for (const k of INHERITED_MARKERS) { delete inherited[k]; }
     const env: NodeJS.ProcessEnv = {

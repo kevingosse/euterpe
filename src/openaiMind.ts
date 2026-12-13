@@ -48,7 +48,7 @@ export interface OpenAIMindOptions extends MindOptions {
     webSearch: boolean;
     /** Hold answers to the reply schema, and use OpenAI's cache key and stateless reasoning (OpenAI's own API). */
     openaiExtras: boolean;
-    /** Summarize the conversation once a turn reads more than this many tokens (Attention.compactWindow). */
+    /** Summarize the conversation once a turn reads more than this many tokens (euterpe.contextSize, reading.ts). */
     compactWindow: number;
     /** What the debug console shows. */
     onEvent?: (e: MindEvent) => void;
@@ -704,7 +704,7 @@ export function describeApiFailure(err: unknown, host: string, model: string, pl
         // The plan's own errors (and their preview spellings, subscription_sharing_v2_*).
         switch (String(err.code ?? (err.error as any)?.code ?? type ?? "").replace("subscription_sharing_v2_", "subscription_sharing_")) {
             case "subscription_sharing_usage_limit_exceeded":
-                return { failure: "other", limit: true, why: `You've reached a usage limit on your ChatGPT plan: your plan's own, or the one you set for Euterpe. Manage it in ChatGPT's settings (${MANAGE_USAGE_URL.replace("https://", "")}); Euterpe's Light attention spends less of it.` };
+                return { failure: "other", limit: true, why: `You've reached a usage limit on your ChatGPT plan: your plan's own, or the one you set for Euterpe. Manage it in ChatGPT's settings (${MANAGE_USAGE_URL.replace("https://", "")}); a smaller context in Euterpe's settings spends less of it.` };
             case "subscription_sharing_user_not_eligible":
                 return { failure: "sign-in", why: "Your ChatGPT account can't use its plan in other apps: that's for ChatGPT Plus and Pro. Euterpe can use an OpenAI API key instead (OpenAI API, in its settings)." };
             case "subscription_sharing_usage_unavailable":

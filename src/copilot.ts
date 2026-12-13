@@ -10,11 +10,22 @@
 // 1.147 lays it over the one the writer picked in Copilot's model picker, and Copilot reads its
 // `reasoningEffort`). A model that doesn't take the level asked for thinks at its own default: Copilot
 // drops it without a word, and VS Code doesn't tell an extension which levels a model takes.
+//
+// The context size goes the same way (`contextSize`, VS Code 1.150): Copilot holds a request to it,
+// and, unless told, to the size the writer picked in its model picker, or the model's default, which
+// can be far below its window (100K for Claude Haiku 5.5, of 872K). Euterpe asks for its own context
+// size and the room to summarize past it, within the model's window.
+//
+// Some models cost more past a size (Claude Haiku 5.5 five times as much past 100K, GPT-6.1 Sol twice
+// past 272K): Copilot offers them in two sizes, bills a request by its length, and doesn't tell
+// extensions where the price goes up. VS Code's own list does (vscodeModels.ts): the settings window
+// shows it on the context slider, which still goes as far as the model's window.
 
 import { APIUserAbortError } from "openai";
 import type * as vscode from "vscode";
 import { modelName } from "./models";
 import type { ApiFailure, ModelApi } from "./openaiMind";
+import { CONTEXT_MARGIN, contextLabel } from "./reading";
 
 /** Copilot's models, to VS Code (LanguageModelChat.vendor). */
 export const COPILOT_VENDOR = "copilot";
@@ -41,21 +52,53 @@ export interface CopilotModel {
     family: string;
     /** The most it reads at once, in tokens (0 when VS Code doesn't say). */
     maxInputTokens: number;
+    /** Where it costs more, when VS Code's list says. */
+    longContext?: LongContext;
+}
+
+/** A request that reads more than `from` tokens costs `times` as much (its input; its output as much or less). */
+export interface LongContext {
+    from: number;
+    times: number;
+}
+
+/**
+ * Where each Copilot model costs more, by id, from VS Code's list of its models (`cache`: its JSON,
+ * vscodeModels.ts): a model offered in two sizes, whose long-context price is higher.
+ */
+export function copilotPricesOf(cache: string | undefined): Map<string, LongContext> {
+    const out = new Map<string, LongContext>();
+    let list: unknown;
+    try { list = JSON.parse(cache ?? "[]"); } catch { return out; }
+    if (!Array.isArray(list)) { return out; }
+    const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
+    for (const entry of list) {
+        const m = entry?.metadata;
+        if (m?.vendor !== COPILOT_VENDOR || typeof m.id !== "string") { continue; }
+        const sizes: number[] = (m.configurationSchema?.properties?.contextSize?.enum ?? []).map(num).filter(Boolean);
+        const ratio = (long: unknown, base: unknown) => (num(long) && num(base) ? num(long) / num(base) : 0);
+        const times = Math.max(ratio(m.longContextInputCost, m.inputCost), ratio(m.longContextOutputCost, m.outputCost));
+        if (sizes.length < 2 || !(times > 1)) { continue; }
+        out.set(m.id, { from: Math.min(...sizes), times: Math.round(times * 10) / 10 });
+    }
+    return out;
 }
 
 /**
  * The models Copilot offers, once each, by name. Copilot also lends its own helpers under the name of
  * the model they run on (copilot-utility is GPT-5.3-Codex, for one): of a name, the model listed
- * under its own id is kept (its version starts with its id).
+ * under its own id is kept (its version starts with its id). `prices`: where each costs more
+ * (copilotPricesOf); Auto's are those of the model it's on (its version).
  */
-export function copilotModelsOf(chats: readonly Pick<vscode.LanguageModelChat, "id" | "name" | "family" | "version" | "maxInputTokens">[]): CopilotModel[] {
+export function copilotModelsOf(chats: readonly Pick<vscode.LanguageModelChat, "id" | "name" | "family" | "version" | "maxInputTokens">[], prices: ReadonlyMap<string, LongContext> = new Map()): CopilotModel[] {
     const own = (c: { id: string; version?: string } | undefined) => !!c?.id && (c.version ?? "").startsWith(c.id);
     const byName = new Map<string, CopilotModel>(), ids = new Set<string>();
     for (const c of [...chats.filter(own), ...chats.filter((c) => !own(c))]) {
         const name = c?.id ? c.name || c.id : "";
         if (!name || ids.has(c.id) || byName.has(name)) { continue; }
         ids.add(c.id);
-        byName.set(name, { id: c.id, name, family: c.family ?? "", maxInputTokens: Number.isFinite(c.maxInputTokens) ? c.maxInputTokens : 0 });
+        const longContext = prices.get(c.id) ?? prices.get(c.version ?? "");
+        byName.set(name, { id: c.id, name, family: c.family ?? "", maxInputTokens: Number.isFinite(c.maxInputTokens) ? c.maxInputTokens : 0, ...(longContext ? { longContext } : {}) });
     }
     return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 }
@@ -79,8 +122,12 @@ export function copilotDefault(models: readonly { id: string; family?: string }[
 }
 
 /** What the settings window and Choose Model say of a model Copilot offers (`pick`: Euterpe's). */
-export function copilotDetail(id: string, pick: string | undefined): string {
-    return [id === COPILOT_AUTO ? "Copilot chooses the model" : "", id === pick ? "Euterpe's pick" : ""].filter(Boolean).join(". ");
+export function copilotDetail(m: Pick<CopilotModel, "id" | "maxInputTokens">, pick: string | undefined): string {
+    return [
+        m.id === COPILOT_AUTO ? "Copilot chooses the model" : "",
+        m.maxInputTokens > 0 ? `${contextLabel(m.maxInputTokens)} context` : "",
+        m.id === pick ? "Euterpe's pick" : "",
+    ].filter(Boolean).join(". ");
 }
 
 const versionOf = (id: string) => (id.match(/\d+/g) ?? []).map(Number);
@@ -102,6 +149,8 @@ export class CopilotError extends Error {
 
 export interface CopilotApiOptions {
     vs: LmClasses;
+    /** How long Euterpe lets its conversation grow, in tokens (euterpe.contextSize): Copilot is asked for that and the margin. */
+    context: number;
     /** The model Copilot offers by this id, or undefined when it doesn't (any longer). */
     model(id: string): Promise<vscode.LanguageModelChat | undefined>;
 }
@@ -133,10 +182,12 @@ async function complete(o: CopilotApiOptions, body: any, signal?: AbortSignal): 
     const read = inputTokens(chat, history);
     try {
         const effort = typeof body?.reasoning_effort === "string" ? body.reasoning_effort : "";
-        const options: vscode.LanguageModelChatRequestOptions & { configuration?: { reasoningEffort: string } } = {
+        const window = Number.isFinite(chat.maxInputTokens) && chat.maxInputTokens > 0 ? chat.maxInputTokens : Infinity;
+        const contextSize = Math.min(window, o.context + CONTEXT_MARGIN);
+        const options: vscode.LanguageModelChatRequestOptions & { configuration?: { reasoningEffort?: string; contextSize?: number } } = {
             justification: JUSTIFICATION,
             ...(tools.length ? { tools } : {}),
-            ...(effort ? { configuration: { reasoningEffort: effort } } : {}),
+            configuration: { ...(effort ? { reasoningEffort: effort } : {}), ...(Number.isFinite(contextSize) ? { contextSize } : {}) },
         };
         const res = await chat.sendRequest(toMessages(vs, history), options, cts.token);
         let text = "";

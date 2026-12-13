@@ -226,7 +226,7 @@ function scanScript(rel, text) {
 const MIND_TOOLS = /^src\/(proposals|mascotTools|agentTools|mcpServer)\.ts$/;
 
 function fileKind(rel) {
-    if (/^src\/(agentTools|mascotTools|perception|prompt|lineDiff|edits|protocol|mcpServer|attention)\.ts$/.test(rel)) { return "mind"; }
+    if (/^src\/(agentTools|mascotTools|perception|prompt|lineDiff|edits|protocol|mcpServer|reading)\.ts$/.test(rel)) { return "mind"; }
     if (/^overlay\/(dev\/|render-sheet\.js)|^overlay\/renderer\/sheet\.js|^media\//.test(rel)) { return "dev"; }
     if (/^overlay\/renderer\/clawd\//.test(rel)) { return "engine"; }
     if (/^(settings\/|overlay\/renderer\/(app|markdown)\.js|overlay\/main\.js)/.test(rel)) { return "ui"; }

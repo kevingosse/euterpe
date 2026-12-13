@@ -9,8 +9,8 @@ Four packs come with the extension, and they're complete examples: [`boo.json`](
 - **Euterpe: Choose Mascot** lists every mascot (all but Clawd, off Claude). During a session the body changes at once: the old one walks off and the new one walks in.
 - Your own packs live in the `mascots` folder of Euterpe's home (`~/.euterpe/mascots/`, or wherever `euterpe.homeDir` points), one `<name>.json` each. A pack of yours with the same name as a bundled one replaces it.
 - **Euterpe: Preview Mascot** draws a pack's model sheet.
-- To share a mascot, send the `.json`. **Euterpe: Install Mascot…** checks a pack, shows its model sheet, and asks before copying it into your folder.
-- Or ask Euterpe during a session ("can you make me a mascot?", or pick *Make One with Euterpe…* in Choose Mascot). It draws the pack, looks at it, and offers it to you when you're both happy.
+- To share a mascot, send the `.json`. **Euterpe: Import Mascot…** checks a pack, shows its model sheet, and asks before copying it into your folder.
+- Or ask Euterpe during a session ("can you make me a mascot?", or pick *Design a Mascot with Euterpe…* in Choose Mascot). It draws the pack, looks at it, and offers it to you when you're both happy.
 
 A pack is data, never code, so it can't run anything. The only text Euterpe reads from a pack is its `body`, a one-line description of what it looks like. Install shows you that line, word for word, before you agree.
 

@@ -1,15 +1,15 @@
 import * as path from "path";
 import * as vscode from "vscode";
-import { Attention, ATTENTION } from "./attention";
+import { Cadence, CADENCE } from "./reading";
 import { IdleMarks } from "./idle";
 import { DocSnapshot, NoDocument, PerceptionReason, Position, REASON_PRIORITY, SensorState } from "./perception";
 import type { RunRecord } from "./runs";
 import { RunSensor } from "./runSensor";
 
-// These constants, and the cadence in attention.ts, are cost/latency throttles for how often the
+// These constants, and the cadence in reading.ts, are cost/latency throttles for how often the
 // mind is woken — they carry no behavioral policy. Deciding what a pause (or an idle half hour)
-// *means* is the mind's job. A turn takes the mind about two seconds, so at the closest attention
-// a typo reaches it a few seconds after the writer draws breath.
+// *means* is the mind's job. A turn takes the mind about two seconds, so a typo reaches it a few
+// seconds after the writer draws breath.
 const IDLE_MARKS_MS = [10 * 60_000, 30 * 60_000]; // one perception at each mark of silence
 const DOC_SWITCH_SETTLE_MS = 2_000;   // a glance at another file isn't a switch
 const TYPING_QUIET_MS = 3_000;        // avatar reflexes: "stopped typing" after this
@@ -24,8 +24,8 @@ interface EditRecord {
 }
 
 export interface SensorOptions {
-    /** How often the mind gets a look (euterpe.attention). */
-    attention: Attention;
+    /** How often the mind gets a look. */
+    cadence: Cadence;
     /** Follow the writer to whatever document they switch to (euterpe.followActiveEditor). */
     follow: boolean;
 }
@@ -84,7 +84,7 @@ export class Sensors implements vscode.Disposable {
     constructor(
         document: vscode.TextDocument | undefined,
         private readonly events: SensorEvents,
-        private readonly options: SensorOptions = { attention: ATTENTION.close, follow: true },
+        private readonly options: SensorOptions = { cadence: CADENCE, follow: true },
     ) {
         this.document = document;
         const editor = document && vscode.window.visibleTextEditors.find((e) => e.document === document);
@@ -263,7 +263,7 @@ export class Sensors implements vscode.Disposable {
         }, TYPING_QUIET_MS);
 
         clearTimeout(this.pauseTimer);
-        this.pauseTimer = setTimeout(() => this.onPause(), this.options.attention.pauseMs);
+        this.pauseTimer = setTimeout(() => this.onPause(), this.options.cadence.pauseMs);
         this.armIdle();
         this.maybeHeartbeat(now);
     }
@@ -304,7 +304,7 @@ export class Sensors implements vscode.Disposable {
 
     /** Typing without a pause for a while: keep the mind caught up anyway. */
     private maybeHeartbeat(now: number): void {
-        if (now - Math.max(this.burstStartedAt, this.lastPerceptionAt) < this.options.attention.heartbeatMs) { return; }
+        if (now - Math.max(this.burstStartedAt, this.lastPerceptionAt) < this.options.cadence.heartbeatMs) { return; }
         this.request("heartbeat");
     }
 
@@ -316,7 +316,7 @@ export class Sensors implements vscode.Disposable {
     /** Wake the mind now, or as soon as the minimum gap allows (keeping the most significant reason). */
     private request(reason: PerceptionReason): void {
         if (!this.running) { return; }
-        const wait = this.lastPerceptionAt + this.options.attention.minGapMs - Date.now();
+        const wait = this.lastPerceptionAt + this.options.cadence.minGapMs - Date.now();
         if (wait <= 0 && !this.gapTimer) {
             this.fire(reason);
             return;

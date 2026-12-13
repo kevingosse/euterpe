@@ -15,7 +15,7 @@
   },
   "homepage": "https://github.com/kevingosse/euterpe#readme",
   "engines": {
-    "vscode": "^1.90.0"
+    "vscode": "^1.106.0"
   },
   "icon": "media/icon.png",
   "preview": true,
@@ -127,8 +127,8 @@
         "category": "Euterpe"
       },
       {
-        "command": "euterpe.installPersona",
-        "title": "Install Persona…",
+        "command": "euterpe.importPersona",
+        "title": "Import Persona…",
         "category": "Euterpe"
       },
       {
@@ -142,8 +142,8 @@
         "category": "Euterpe"
       },
       {
-        "command": "euterpe.installMascot",
-        "title": "Install Mascot…",
+        "command": "euterpe.importMascot",
+        "title": "Import Mascot…",
         "category": "Euterpe"
       },
       {
@@ -397,26 +397,13 @@
         "title": "Reading Along",
         "order": 3,
         "properties": {
-          "euterpe.attention": {
-            "type": "string",
-            "default": "close",
+          "euterpe.contextSize": {
+            "type": "integer",
+            "default": 250000,
             "order": 1,
-            "enum": [
-              "close",
-              "relaxed",
-              "light"
-            ],
-            "enumItemLabels": [
-              "Close",
-              "Relaxed",
-              "Light"
-            ],
-            "enumDescriptions": [
-              "Reads right behind you: a look at every pause, and at least every 15 s while you type. A typo reaches the notes seconds after you make it.",
-              "A look when you stop for a few seconds, and at least every minute: roughly a third of the looks, and a shorter memory of the session.",
-              "A look at longer pauses, and every few minutes: the fewest, cheapest looks. Notes arrive a paragraph later."
-            ],
-            "markdownDescription": "How closely Euterpe reads along. Each look is a short turn on your Claude login (mostly served from the prompt cache), so fewer looks cost less of your usage. Takes effect at the next session."
+            "minimum": 100000,
+            "maximum": 1000000,
+            "markdownDescription": "Size of the context before compaction, in tokens (never more than the model's own context). Some GitHub Copilot models cost more past a size: left unset, it stays under it. A bigger context means that Euterpe might remember more things, but greatly increases the cost. Takes effect at the next session."
           },
           "euterpe.followActiveEditor": {
             "type": "boolean",

@@ -240,7 +240,7 @@
     }
     function stopTyping() {
         if (!typer) return;
-        clearInterval(typer.timer);
+        typer.clock?.stop();
         for (const s of typer.slots) { s.shown.data = s.full; s.ghost.remove(); }
         typer = null;
         typingEndsAt = Date.now();
@@ -271,11 +271,12 @@
             return { shown: node, ghost, full };
         });
         const total = slots.reduce((n, s) => n + s.full.length, 0);
+        // (as many characters as the time since it began allows: a late wake-up catches up)
         let shown = 0;
-        typer = { slots, timer: null };
+        const began = performance.now();
         typingEndsAt = Date.now() + (total / CHARS_PER_SEC) * 1000;
         const step = () => {
-            shown = Math.min(total, shown + Math.max(1, Math.round(CHARS_PER_SEC / 30)));
+            shown = Math.min(total, Math.max(shown + 1, Math.floor(((performance.now() - began) / 1000) * CHARS_PER_SEC)));
             let left = shown;
             for (const s of slots) {
                 const k = Math.max(0, Math.min(s.full.length, left));
@@ -285,7 +286,9 @@
             }
             if (shown >= total) stopTyping();
         };
-        typer.timer = setInterval(step, 1000 / 30);
+        const mine = typer = { slots, clock: null };
+        mine.clock = C.ticker(30, step);
+        if (typer !== mine) mine.clock.stop();   // (all written at its first step)
         scheduleHide();
     }
     // Hide once the bubble has finished typing plus its reading time, never mid-sentence.
@@ -674,6 +677,7 @@
             dragging = true;
             dropping = null;
             director.dragStart(now());
+            director.popOut(now());   // (through the panel's edge at last)
         }
         taking = true;
         E.takeOver(at, drag);
@@ -931,15 +935,21 @@
         send({ type: "carry" });
     }
     // Carried past the panel's edge (the page keeps the pointer: it hears of it anywhere on the
-    // screen), a window takes her there, and gives her back if the pointer comes back in. She waits
-    // at the edge till it does.
+    // screen), a window takes her there, and gives her back if the pointer comes back in. Till it
+    // does (it can take a moment to come up), she squeezes through the edge toward the pointer.
     let outside = false;
     function leftPanel(e) {
         if (mode === "away" && !outside) return;
-        const out = e.clientX < 0 || e.clientY < 0 || e.clientX >= window.innerWidth || e.clientY >= window.innerHeight;
+        const W = window.innerWidth, H = window.innerHeight;
+        const out = e.clientX < 0 || e.clientY < 0 || e.clientX >= W || e.clientY >= H;
         if (out === outside) return;
         outside = out;
         send(out ? { type: "out", at: outAt(e) } : { type: "in" });
+        if (!out) { director.squeeze(null, now()); return; }
+        // (how far her feet are from that edge, in art pixels: through it, they're about half out)
+        const x = e.clientX < 0 ? -1 : e.clientX >= W ? 1 : 0, y = x ? 0 : e.clientY < 0 ? -1 : 1, k = stage.cssPx;
+        const reach = x < 0 ? feet.x / k : x > 0 ? (W - feet.x) / k : y > 0 ? (H - feet.y) / k - C.mascot.top / 2 : 0;
+        director.squeeze({ x, y, reach }, now());
     }
     // (the pointer on the screen, and from it to her feet in the page)
     function outAt(e) {
@@ -958,9 +968,17 @@
         press = { x: e.screenX, y: e.screenY };
         document.body.setPointerCapture(e.pointerId);
     });
+    // The pointer on her in the panel, during a session: her window gets ready, should she be picked
+    // up and carried out (it takes a moment to come up; it waits a minute, hidden).
+    let warmedAt = -Infinity;
+    function warm(e) {
+        if (!PANEL || mode !== "here" || performance.now() - warmedAt < 10_000 || !stage.hit(e.clientX, e.clientY)) return;
+        warmedAt = performance.now();
+        send({ type: "warm" });
+    }
     document.addEventListener("pointermove", (e) => {
-        if (!press) return;
-        if (dragging) { if (carry) { leftPanel(e); carryMove(e); } return; }
+        if (!press) { warm(e); return; }
+        if (dragging) { if (carry) { carryMove(e); leftPanel(e); } return; }
         if (Math.hypot(e.screenX - press.x, e.screenY - press.y) > 4) {
             dragging = true;
             dropping = null;

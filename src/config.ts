@@ -18,9 +18,10 @@ export class UnknownSettingError extends Error {
  * Set euterpe.<key> where it takes effect: in this workspace's settings when they set it already
  * (they would win over the writer's own), else in the writer's own settings, where a default
  * value is removed rather than written. Paths and the API's address are machine settings, which
- * only the writer's own settings hold.
+ * only the writer's own settings hold. `keepDefault`: the default value is written too (the context
+ * size, whose default follows the model: none set and 250K set differ).
  */
-export async function updateSetting(key: string, value: unknown): Promise<void> {
+export async function updateSetting(key: string, value: unknown, keepDefault = false): Promise<void> {
     const cfg = vscode.workspace.getConfiguration("euterpe");
     const seen = cfg.inspect(key);
     // Every Euterpe setting has a default: none means VS Code hasn't registered it.
@@ -29,6 +30,12 @@ export async function updateSetting(key: string, value: unknown): Promise<void> 
         await cfg.update(key, value, vscode.ConfigurationTarget.Workspace);
         return;
     }
-    const isDefault = value === undefined || JSON.stringify(value) === JSON.stringify(seen?.defaultValue);
+    const isDefault = value === undefined || (!keepDefault && JSON.stringify(value) === JSON.stringify(seen?.defaultValue));
     await cfg.update(key, isDefault ? undefined : value, vscode.ConfigurationTarget.Global);
+}
+
+/** euterpe.contextSize as the writer or this workspace set it: undefined when neither did, and the model's default applies (reading.ts). */
+export function chosenContextSize(): unknown {
+    const seen = vscode.workspace.getConfiguration("euterpe").inspect("contextSize");
+    return seen?.workspaceFolderValue ?? seen?.workspaceValue ?? seen?.globalValue;
 }

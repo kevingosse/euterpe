@@ -2,9 +2,9 @@ import * as assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
-import { ATTENTION } from "../attention";
 import { OPENAI_MODELS } from "../models";
 import { endpointFor } from "../providers";
+import { CONTEXT_MAX, CONTEXT_MIN } from "../reading";
 import { ApiView, AVATAR_SCALES, checkSetting, EFFORTS, MACHINE_SETTINGS, modelProblem, modelViews, OUTSIDE_WINDOW, SETTINGS } from "../settingsModel";
 
 // The settings package.json contributes, by key (without "euterpe."), across its sections.
@@ -29,7 +29,8 @@ test("the paths and the API's address are exactly the machine settings, which a 
 test("the window's choices are package.json's", () => {
     assert.deepEqual([...EFFORTS], contributed.effort.enum);
     assert.deepEqual([...AVATAR_SCALES], contributed.avatarScale.enum);
-    assert.deepEqual(Object.keys(ATTENTION), contributed.attention.enum);
+    assert.equal(contributed.contextSize.minimum, CONTEXT_MIN);
+    assert.equal(contributed.contextSize.maximum, CONTEXT_MAX);
     // each default is one the window accepts
     for (const [key, schema] of Object.entries(contributed)) {
         assert.deepEqual(checkSetting(key, schema.default), { key, value: schema.default }, key);
@@ -47,7 +48,12 @@ test("choices are checked before they become settings", () => {
     assert.equal(checkSetting("effort", "extreme"), null);
     assert.equal(checkSetting("effort", "max"), null);
     assert.equal(checkSetting("effort", ""), null);
-    assert.equal(checkSetting("attention", "rapt"), null);
+    assert.deepEqual(checkSetting("contextSize", 500_000), { key: "contextSize", value: 500_000 });
+    assert.deepEqual(checkSetting("contextSize", 370_000), { key: "contextSize", value: 370_000 });
+    assert.equal(checkSetting("contextSize", 50_000), null);
+    assert.equal(checkSetting("contextSize", 2_000_000), null);
+    assert.equal(checkSetting("contextSize", "250000"), null);
+    assert.deepEqual(checkSetting("contextSize", "default"), { key: "contextSize", value: "default" }, "none set: the model's default");
     assert.equal(checkSetting("followActiveEditor", "true"), null);
     assert.deepEqual(checkSetting("debugMind", false), { key: "debugMind", value: false });
 });

@@ -1,11 +1,12 @@
 import * as assert from "node:assert/strict";
 import { test } from "node:test";
 import { APIUserAbortError } from "openai";
-import { copilotApi, CopilotError, copilotDefault, copilotDetail, copilotModelsOf, describeCopilotFailure, JUSTIFICATION, LmClasses, RESULTS_LINE, toMessages } from "../copilot";
+import { copilotApi, CopilotError, copilotDefault, copilotDetail, copilotModelsOf, copilotPricesOf, describeCopilotFailure, JUSTIFICATION, LmClasses, RESULTS_LINE, toMessages } from "../copilot";
 import { McpTool } from "../mcpServer";
 import { modelName, rememberCopilotModels } from "../models";
 import { OpenAIMind } from "../openaiMind";
 import { DocSnapshot, PerceptionWriter, SensorState } from "../perception";
+import { CONTEXT_MARGIN } from "../reading";
 
 // ---------- VS Code's Language Model API, as far as the adapter goes ----------
 
@@ -59,7 +60,7 @@ function fakeChat(id = "claude-sonnet-9") {
     return { chat, sent, then(a: Answer) { script.push(a); return this; } };
 }
 
-const api = (chat: unknown) => copilotApi({ vs, model: async (id) => ((chat as { id: string }).id === id ? chat as any : undefined) });
+const api = (chat: unknown, context = 250_000) => copilotApi({ vs, context, model: async (id) => ((chat as { id: string }).id === id ? chat as any : undefined) });
 
 // ---------- the models ----------
 
@@ -76,6 +77,42 @@ test("Copilot's helpers, lent under the name of the model they run on, aren't li
     assert.deepEqual(listed.map((m) => m.id), ["gpt-4o-mini", "gpt-5.3-codex", "gpt-5.6-luna", "mystery"]);
 });
 
+/** VS Code's list of its models (chat.cachedLanguageModels.v2), as VS Code 1.150 keeps it: a model's entry, trimmed. */
+const cached = (vendor: string, id: string, sizes: number[] | null, prices: Record<string, number>) => ({
+    identifier: `${vendor}/${id}`,
+    metadata: {
+        id, vendor, name: id, maxInputTokens: sizes ? sizes[1] : 900_000, ...prices,
+        configurationSchema: { properties: { reasoningEffort: { enum: ["low", "high"] }, ...(sizes ? { contextSize: { type: "number", enum: sizes, default: sizes[0] } } : {}) } },
+    },
+});
+
+test("Where Copilot's models cost more, from VS Code's list: a model offered in two sizes, with a dearer long context", () => {
+    const prices = copilotPricesOf(JSON.stringify([
+        cached("copilot", "claude-haiku-5.5", [100_000, 872_000], { inputCost: 10, outputCost: 50, longContextInputCost: 50, longContextOutputCost: 250 }),
+        cached("copilot", "gpt-6.1-sol", [272_000, 922_000], { inputCost: 200, outputCost: 1000, longContextInputCost: 400, longContextOutputCost: 1500 }),
+        cached("copilot", "claude-fable-5.1", [200_000, 936_000], { inputCost: 1000, outputCost: 5000 }),
+        cached("copilot", "gpt-5.3-codex", null, { inputCost: 175, outputCost: 1400, longContextInputCost: 350 }),
+        cached("agent-host-copilotcli", "grok-4.7", [200_000, 425_001], { inputCost: 200, longContextInputCost: 400 }),
+        { identifier: "broken" },
+    ]));
+    assert.deepEqual([...prices], [["claude-haiku-5.5", { from: 100_000, times: 5 }], ["gpt-6.1-sol", { from: 272_000, times: 2 }]],
+        "one price at any size (Fable), one size (Codex), and another vendor's list: none");
+    assert.equal(copilotPricesOf(undefined).size, 0);
+    assert.equal(copilotPricesOf("not json").size, 0);
+    assert.equal(copilotPricesOf('{"models":[]}').size, 0);
+
+    const listed = copilotModelsOf([
+        { id: "claude-haiku-5.5", name: "Claude Haiku 5.5", family: "claude-haiku-5.5", version: "claude-haiku-5.5", maxInputTokens: 871_793 },
+        { id: "claude-fable-5.1", name: "Claude Fable 5.1", family: "claude-fable-5.1", version: "claude-fable-5.1", maxInputTokens: 935_793 },
+        { id: "auto", name: "Auto", family: "gpt-6.1-sol", version: "gpt-6.1-sol", maxInputTokens: 921_793 },
+    ], prices);
+    assert.deepEqual(listed.map((m) => [m.id, m.longContext, m.maxInputTokens]), [
+        ["auto", { from: 272_000, times: 2 }, 921_793],
+        ["claude-fable-5.1", undefined, 935_793],
+        ["claude-haiku-5.5", { from: 100_000, times: 5 }, 871_793],
+    ], "Auto costs what the model it's on does; the window stays the model's");
+});
+
 test("Copilot's models, once each and by name; Euterpe's pick is Auto, else the newest Terra, else the newest Sol, else the first", () => {
     const listed = copilotModelsOf([
         { id: "gpt-6.1-sol", name: "GPT-6.1 Sol", family: "gpt-6.1-sol", version: "gpt-6.1-sol", maxInputTokens: 200_000 },
@@ -89,9 +126,10 @@ test("Copilot's models, once each and by name; Euterpe's pick is Auto, else the 
     assert.deepEqual(listed.map((m) => m.name), ["Auto", "Claude Sonnet 4.5", "Claude Sonnet 10", "GPT-6 Terra", "GPT-6.1 Sol", "GPT-6.1 Terra"]);
     assert.equal(listed[0].maxInputTokens, 0, "a window VS Code doesn't give is none");
     assert.equal(copilotDefault(listed), "auto");
-    assert.equal(copilotDetail("auto", "auto"), "Copilot chooses the model. Euterpe's pick");
-    assert.equal(copilotDetail("gpt-6.1-terra", "auto"), "");
-    assert.equal(copilotDetail("gpt-6.1-terra", "gpt-6.1-terra"), "Euterpe's pick");
+    assert.equal(copilotDetail({ id: "auto", maxInputTokens: 0 }, "auto"), "Copilot chooses the model. Euterpe's pick");
+    assert.equal(copilotDetail({ id: "gpt-6.1-terra", maxInputTokens: 0 }, "auto"), "");
+    assert.equal(copilotDetail({ id: "gpt-6.1-terra", maxInputTokens: 871_793 }, "auto"), "872K context");
+    assert.equal(copilotDetail({ id: "gpt-6.1-terra", maxInputTokens: 871_793 }, "gpt-6.1-terra"), "872K context. Euterpe's pick");
     assert.equal(copilotDefault(listed.filter((m) => m.id !== "auto")), "gpt-6.1-terra", "no Auto: the newest Terra");
     assert.equal(copilotDefault([{ id: "claude-sonnet-10" }, { id: "gpt-6-sol" }, { id: "gpt-6.1-sol" }, { id: "gpt-6-luna" }]), "gpt-6.1-sol");
     assert.equal(copilotDefault([{ id: "solar-1" }, { id: "terrain-2" }, { id: "gemini-9-pro" }]), "solar-1", "no Terra, no Sol: the first");
@@ -165,7 +203,7 @@ test("an answer comes back as Chat Completions gives it: words, calls, and what 
     const { options } = m.sent[0];
     assert.equal(options.justification, JUSTIFICATION);
     assert.deepEqual(options.tools, [{ name: "read_file", description: "Read a file.", inputSchema: tools[0].function.parameters }]);
-    assert.deepEqual(options.configuration, { reasoningEffort: "low" }, "the effort, as Copilot reads it");
+    assert.deepEqual(options.configuration, { reasoningEffort: "low", contextSize: 100_000 }, "the effort, and the context (the model's whole window: it's smaller than Euterpe's), as Copilot reads them");
     assert.equal(Object.keys(options).sort().join(), "configuration,justification,tools", "nothing VS Code doesn't take");
 
     // An answer now: the tools stay listed, and a call is let go. No effort: Copilot's own.
@@ -173,7 +211,17 @@ test("an answer comes back as Chat Completions gives it: words, calls, and what 
     const now = await api(m.chat).chat.completions.create({ model: m.chat.id, messages: [{ role: "user", content: "x" }], tools, tool_choice: "none" });
     assert.equal(now.choices[0].message.tool_calls, undefined);
     assert.equal(m.sent[1].options.tools.length, 1);
-    assert.equal(m.sent[1].options.configuration, undefined);
+    assert.deepEqual(m.sent[1].options.configuration, { contextSize: 100_000 });
+});
+
+test("Copilot is asked for Euterpe's context size and the room to summarize past it, within the model's window", async () => {
+    const m = fakeChat();
+    (m.chat as { maxInputTokens: number }).maxInputTokens = 871_793;
+    m.then([new TextPart("{}")]).then([new TextPart("{}")]);
+    await api(m.chat).chat.completions.create({ model: m.chat.id, messages: [{ role: "user", content: "x" }] });
+    assert.equal(m.sent[0].options.configuration.contextSize, 250_000 + CONTEXT_MARGIN);
+    await api(m.chat, 1_000_000).chat.completions.create({ model: m.chat.id, messages: [{ role: "user", content: "x" }] });
+    assert.equal(m.sent[1].options.configuration.contextSize, 871_793);
 });
 
 test("a model Copilot doesn't offer, and a request cancelled midway", async () => {

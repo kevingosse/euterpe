@@ -13,19 +13,20 @@ import { AGY_SETUP_URL, agyChoices, AgyStatus } from "./agyCli";
 import { ChatGptLogin, EndedLogin, MANAGE_USAGE_URL, planDefault, PlanModel, SIGN_IN_EXPIRED } from "./chatgpt";
 import type { RuntimeStatus } from "./avatarRuntime";
 import { CLAUDE_SETUP_URL, ClaudeNotFound, resolveClaude } from "./claudeCli";
-import { UnknownSettingError, updateSetting } from "./config";
+import { chosenContextSize, UnknownSettingError, updateSetting } from "./config";
 import { COPILOT_SIGNED_OUT, copilotDefault, copilotDetail } from "./copilot";
 import { chooseMascot, defaultMascot, listMascots } from "./mascots";
 import {
-    installMascot, makeWithEuterpe, MascotHost, mascotDirs, openMascotGuide, openMascotsFolder, previewMascot, wearMascot,
+    importMascot, makeWithEuterpe, MascotHost, mascotDirs, openMascotGuide, openMascotsFolder, previewMascot, wearMascot,
 } from "./mascotCommands";
 import { buildMindEnv } from "./claudeMind";
 import { ModelHost, useModel } from "./modelCommands";
 import { defaultModel, modelSetting, settingProvider } from "./models";
 import { apiClient } from "./openaiMind";
-import { editPersona, installPersona, newPersona, openPersonasFolder, PersonaHost, personaDirs, usePersona } from "./personaCommands";
+import { editPersona, importPersona, newPersona, openPersonasFolder, PersonaHost, personaDirs, usePersona } from "./personaCommands";
 import { choosePersona, listPersonas } from "./personas";
 import { Endpoint, endpointFor, Provider, providerFor } from "./providers";
+import { isContextSize } from "./reading";
 import { expandHome, memoryDir, resolveConfigDir } from "./session";
 import {
     ApiView, checkSetting, ClaudeFound, MACHINE_SETTINGS, mascotView, modelProblem, ModelView, modelViews, PATH_SETTINGS, PathSetting, PathView, personaView, SETTINGS,
@@ -240,6 +241,9 @@ export class SettingsPanel implements vscode.Disposable {
             await updateSetting(key, value);
             // Model names don't travel between providers: another one starts on its own default.
             if (which() !== before) { await updateSetting("openaiModel", undefined); }
+        } else if (key === "contextSize") {
+            // (a size is kept as set, the default's too; "default": none, and the model's default applies)
+            await updateSetting(key, value === "default" ? undefined : value, true);
         } else {
             await updateSetting(key, value);
         }
@@ -258,9 +262,9 @@ export class SettingsPanel implements vscode.Disposable {
         switch (action) {
             case "editPersona": { const p = persona(); if (p) { await editPersona(host, p); } break; }
             case "newPersona": await newPersona(host); break;
-            case "installPersona": await installPersona(host); break;
+            case "importPersona": await importPersona(host); break;
             case "personasFolder": await openPersonasFolder(host); break;
-            case "installMascot": await installMascot(host); break;
+            case "importMascot": await importMascot(host); break;
             case "makeMascot": await makeWithEuterpe(host); break;
             case "mascotGuide": await openMascotGuide(host); break;
             case "mascotsFolder": await openMascotsFolder(host); break;
@@ -405,12 +409,16 @@ export class SettingsPanel implements vscode.Disposable {
                 : { ok: false, missing: found.missing, text: found.message };
         } else if (provider === "openai" && api.endpoint?.chatgpt && api.account) {
             const plan = await this.planModels(api);
-            listed = plan?.map((m) => ({ id: m.id, name: m.name, detail: m.detail })) ?? [];
+            listed = plan?.map((m) => ({ id: m.id, name: m.name, detail: m.detail, ...(m.context ? { context: m.context } : {}) })) ?? [];
         } else if (provider === "copilot") {
             try {
                 const models = await host.copilotModels();
                 const pick = copilotDefault(models);
-                listed = models.map((m) => ({ id: m.id, name: m.name, detail: copilotDetail(m.id, pick) }));
+                listed = models.map((m) => ({
+                    id: m.id, name: m.name, detail: copilotDetail(m, pick),
+                    ...(m.maxInputTokens > 0 ? { context: m.maxInputTokens } : {}),
+                    ...(m.longContext ? { longContext: m.longContext } : {}),
+                }));
                 copilot = models.length ? { account: await githubAccount() } : { problem: COPILOT_SIGNED_OUT };
             } catch (err) {
                 listed = [];
@@ -427,6 +435,7 @@ export class SettingsPanel implements vscode.Disposable {
             ...(copilot ? { copilot } : {}),
             ...(antigravity ? { antigravity } : {}),
             values,
+            ...(isContextSize(chosenContextSize()) ? { contextChosen: chosenContextSize() as number } : {}),
             workspace,
             personas: personas.map(personaView),
             persona,

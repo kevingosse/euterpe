@@ -1,4 +1,4 @@
-// The persona commands: choose one, write a new one, install one someone shared.
+// The persona commands: choose one, write a new one, import one someone shared.
 
 import * as fs from "fs";
 import * as path from "path";
@@ -26,9 +26,8 @@ function currentPersona(host: PersonaHost): Persona {
     return choosePersona(cfg.get<string>("persona") ?? "", bundled, mine).persona;
 }
 
-type Item = vscode.QuickPickItem & { persona?: Persona; action?: "new" | "install" | "folder" };
+type Item = vscode.QuickPickItem & { persona?: Persona; action?: "new" | "import" | "folder" };
 const EDIT = { iconPath: new vscode.ThemeIcon("edit"), tooltip: "Edit" };
-const COPY = { iconPath: new vscode.ThemeIcon("copy"), tooltip: "Make a copy to edit" };
 
 /** "Euterpe: Choose Persona". */
 export async function choosePersonaCommand(host: PersonaHost): Promise<void> {
@@ -38,13 +37,13 @@ export async function choosePersonaCommand(host: PersonaHost): Promise<void> {
         label: p.name,
         description: [p.file === current.file ? "current" : "", p.bundled ? "" : "yours"].filter(Boolean).join(" · "),
         detail: p.description || undefined,
-        buttons: [p.bundled ? COPY : EDIT],
+        buttons: p.bundled ? [] : [EDIT],
         persona: p,
     }));
     items.push(
         { label: "", kind: vscode.QuickPickItemKind.Separator },
-        { label: "$(add) New Persona…", detail: "Starts as a copy of the current one, for you to rewrite", action: "new" },
-        { label: "$(desktop-download) Install a Persona…", detail: "A persona file someone shared with you", action: "install" },
+        { label: "$(add) New Persona…", detail: "Blank, or a copy of one of these", action: "new" },
+        { label: "$(desktop-download) Import a Persona…", detail: "A persona file someone shared with you", action: "import" },
         { label: "$(folder-opened) Open Your Personas Folder", action: "folder" },
     );
 
@@ -64,8 +63,8 @@ export async function choosePersonaCommand(host: PersonaHost): Promise<void> {
     if (!picked) { return; }
     if ("edit" in picked) { await editPersona(host, picked.edit); }
     else if (picked.persona) { await usePersona(host, picked.persona); }
-    else if (picked.action === "new") { await newPersona(host, current); }
-    else if (picked.action === "install") { await installPersona(host); }
+    else if (picked.action === "new") { await newPersona(host); }
+    else if (picked.action === "import") { await importPersona(host); }
     else if (picked.action === "folder") { await openPersonasFolder(host); }
 }
 
@@ -90,13 +89,17 @@ export async function usePersona(host: PersonaHost, p: Persona, quiet = false): 
     }
 }
 
-/** "Euterpe: New Persona": a copy of `from` (or the current persona) under a new name, opened for writing. */
+/**
+ * "Euterpe: New Persona": blank, or a copy of a persona (`from`, else the writer picks), under a new
+ * name, opened for writing.
+ */
 export async function newPersona(host: PersonaHost, from?: Persona): Promise<void> {
-    const base = from ?? currentPersona(host);
+    const base = from === undefined ? await pickBase(host) : from;
+    if (base === undefined) { return; }
     const name = (await vscode.window.showInputBox({
         title: "New Persona",
-        prompt: `A name for it. It starts as a copy of ${base.name}, for you to rewrite.`,
-        value: from?.bundled ? `My ${base.name}` : "",
+        prompt: base ? `A name for it. It starts as a copy of ${base.name}.` : "A name for it.",
+        value: base?.bundled ? `My ${base.name}` : "",
         validateInput: (v) => (v.trim() ? null : "A name, please"),
     }))?.trim();
     if (!name) { return; }
@@ -105,33 +108,57 @@ export async function newPersona(host: PersonaHost, from?: Persona): Promise<voi
     if (fs.existsSync(file) && !(await confirm(`You already have a persona in ${path.basename(file)}. Replace it?`, "Replace"))) { return; }
     fs.mkdirSync(mine, { recursive: true });
     fs.writeFileSync(file, newPersonaText(name, base), "utf8");
-    await vscode.window.showTextDocument(vscode.Uri.file(file));
+    const editor = await vscode.window.showTextDocument(vscode.Uri.file(file));
+    // (blank: the cursor where the writing starts)
+    if (!base) {
+        const end = editor.document.positionAt(editor.document.getText().trimEnd().length + 1);
+        editor.selection = new vscode.Selection(end, end);
+    }
     await usePersona(host, loadPersonaFile(file), true);
-    void vscode.window.showInformationMessage(`Euterpe is ${name} from the next session. Rewrite it as you like, and save.`);
+    void vscode.window.showInformationMessage(`Euterpe is ${name} from the next session. ${base ? "Rewrite it as you like" : "Write it"}, and save.`);
 }
 
-/** "Euterpe: Install Persona…": a persona file someone shared, read first, then copied into the writer's personas. */
-export async function installPersona(host: PersonaHost): Promise<void> {
-    const [uri] = await vscode.window.showOpenDialog({ title: "Install a Persona", filters: { Persona: ["md"] }, canSelectMany: false }) ?? [];
+/** What a new persona starts as: blank (null), or a copy of one; undefined if the writer went away. */
+async function pickBase(host: PersonaHost): Promise<Persona | null | undefined> {
+    const { bundled, mine } = dirs(host);
+    const current = currentPersona(host);
+    type Base = vscode.QuickPickItem & { base?: Persona | null };
+    const items: Base[] = [
+        { label: "$(new-file) Blank", detail: "Write it from scratch", base: null },
+        { label: "Copy of", kind: vscode.QuickPickItemKind.Separator },
+        ...listPersonas(bundled, mine).map((p) => ({
+            label: p.name,
+            description: [p.file === current.file ? "current" : "", p.bundled ? "" : "yours"].filter(Boolean).join(" · "),
+            detail: p.description || undefined,
+            base: p,
+        })),
+    ];
+    const picked = await vscode.window.showQuickPick(items, { title: "New Persona", placeHolder: "Start from", matchOnDetail: true });
+    return picked ? picked.base ?? null : undefined;
+}
+
+/** "Euterpe: Import Persona…": a persona file someone shared, read first, then copied into the writer's personas. */
+export async function importPersona(host: PersonaHost): Promise<void> {
+    const [uri] = await vscode.window.showOpenDialog({ title: "Import a Persona", filters: { Persona: ["md"] }, canSelectMany: false }) ?? [];
     if (!uri) { return; }
     let p: Persona;
     try {
         p = loadPersonaFile(uri.fsPath);
     } catch (err) {
-        void vscode.window.showErrorMessage(`Can't install that persona: ${(err as Error).message}`);
+        void vscode.window.showErrorMessage(`Can't import that persona: ${(err as Error).message}`);
         return;
     }
     await vscode.window.showTextDocument(uri, { preview: true });
     // A persona is instructions to an agent that runs commands and changes files without asking.
     if (!(await confirm(
-        `Install the persona "${p.name}"? It becomes part of the instructions of Euterpe's mind, which can run commands and change files without asking you. Read it first: it's open in the editor.`,
-        "Install", true))) { return; }
+        `Import the persona "${p.name}"? It becomes part of the instructions of Euterpe's mind, which can run commands and change files without asking you. Read it first: it's open in the editor.`,
+        "Import", true))) { return; }
     const { mine } = dirs(host);
     const target = path.join(mine, `${p.id}.md`);
     if (fs.existsSync(target) && !(await confirm(`You already have a persona in ${path.basename(target)}. Replace it?`, "Replace"))) { return; }
     fs.mkdirSync(mine, { recursive: true });
     fs.copyFileSync(uri.fsPath, target);
-    if (await confirm(`Installed "${p.name}". Use it now?`, "Use It")) {
+    if (await confirm(`Imported "${p.name}". Use it now?`, "Use It")) {
         await usePersona(host, loadPersonaFile(target));
     }
 }

@@ -68,11 +68,11 @@ Euterpe wakes, reads its memory and the document you're on (Markdown, plain text
 
 Clawd only comes with a mind on Claude: it's Claude Code's mascot. On other minds, Inky is the default.
 
-**Euterpe: Choose Mascot** changes it on the spot: one walks off, the other walks in. **Euterpe: Open Settings** shows them all moving, at the size they'll be on your screen. Mascots are small JSON files you can draw and share (**Install Mascot…**). Or ask Euterpe for a new body: it draws one with you, looks at it, and offers it. [The mascot guide](docs/mascots.md) describes the format.
+**Euterpe: Choose Mascot** changes it on the spot: one walks off, the other walks in. **Euterpe: Open Settings** shows them all moving, at the size they'll be on your screen. Mascots are small JSON files you can draw and share (**Import Mascot…**). Or ask Euterpe for a new body: it draws one with you, looks at it, and offers it. [The mascot guide](docs/mascots.md) describes the format.
 
 ## What it costs
 
-Euterpe takes a short look whenever you pause, mostly served from the prompt cache: at API prices, about $1–2 per hour of writing with Sonnet, the default. On a subscription, a ChatGPT, Copilot or Antigravity plan, the looks count toward your usage limits; a *relaxed* or *light* `euterpe.attention` looks less often.
+Euterpe takes a short look whenever you pause, mostly served from the prompt cache: at API prices, about $1–2 per hour of writing with Sonnet, the default. On a subscription, a ChatGPT, Copilot or Antigravity plan, the looks count toward your usage limits. Every look re-reads the conversation so far, so a bigger `euterpe.contextSize` costs more.
 
 ## Settings
 
@@ -87,7 +87,7 @@ Euterpe takes a short look whenever you pause, mostly served from the prompt cac
 | `euterpe.copilotModel` | *(Copilot's Auto: Copilot chooses)* | The model on `copilot`, by its id: one Copilot offers you (**Choose Model** lists them). |
 | `euterpe.agyModel` | *(the one Antigravity starts on)* | The model on `antigravity`: one `agy models` lists, like `gemini-4-neon`, run at `euterpe.effort` (**Choose Model** lists them). |
 | `euterpe.effort` | `low` | Reasoning effort (`low`, `medium`, `high` or `xhigh`). Lower = snappier chat replies and cheaper looks. On an API or Antigravity, a model that doesn't take the level runs at the nearest one it does; on GitHub Copilot, at its own default. |
-| `euterpe.attention` | `close` | How closely Euterpe reads along: `close`, `relaxed` or `light` — fewer looks, less of your usage. |
+| `euterpe.contextSize` | `250000` | Size of the context before compaction, in tokens, from `100000` to `1000000` (never more than the model's own context). Some GitHub Copilot models cost more past a size: left unset, it stays under it. A bigger context means that Euterpe might remember more things, but greatly increases the cost. |
 | `euterpe.persona` | `cheeky` | Who Euterpe is: `cheeky`, `warm`, `editor`, `coach`, `drill-sergeant`, `fan`, or one of yours in `~/.euterpe/personas/` (**Choose Persona**). |
 | `euterpe.mascot` | `clawd` | Euterpe's body: `clawd` (on Claude; Inky otherwise), `boo`, `mochi`, `inky`, `clippy`, or one of yours in `~/.euterpe/mascots/` (**Choose Mascot**). |
 | `euterpe.avatarScale` | `4` | On-screen size of Euterpe's pixels (1–6). 3 is a quieter presence. |

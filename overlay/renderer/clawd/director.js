@@ -30,6 +30,8 @@ window.Clawd = window.Clawd || {};
             this.nods = [];         // small nods (looked)
             this.drags = [];        // { t0, t1, samples: [[t, vx, vy]], maxV }
             this.drag = null;
+            this.strain = null;     // { t0, x, y, reach }: carried against the panel's edge, squeezing through it
+            this.pops = [];         // out of the panel, in a window of her own: the squeeze let go
             this.enterT = null;
             this.exitT = null;
             this.typingT = null;
@@ -131,8 +133,18 @@ window.Clawd = window.Clawd || {};
             if (!d) return null;
             d.t1 = t;
             this.drag = null;
+            this.strain = null;
             return d;
         }
+        // Carried past the edge of VS Code's panel, while her window comes up: she squeezes through
+        // the edge toward the pointer (x, y: the side it's on, -1, 0 or 1), heave after heave,
+        // deeper each time; reach is how far her ground point is from that edge, in art pixels.
+        // The page cuts off what's past the edge. Null: back in, or let go.
+        squeeze(dir, t) {
+            this.strain = dir ? { t0: t, x: Math.sign(dir.x || 0), y: Math.sign(dir.y || 0), reach: Math.max(0, dir.reach || 0) } : null;
+        }
+        // Through: in a window of her own, the squeeze lets go of her (a stretch that springs back).
+        popOut(t) { this.pops.push(t); if (this.pops.length > 4) this.pops.shift(); }
 
         // ---------- queries ----------
         effectiveKeys() {
@@ -328,6 +340,14 @@ window.Clawd = window.Clawd || {};
                 p.noShadow = true;
                 p.lookX = clamp(vx / 600, -1, 1) * 0.8;
                 p.lookY = 0.5;
+                if (this.strain && t >= this.strain.t0) p = this.squeezePose(t, p);
+            }
+            // just squeezed out: stretched thin, she springs back into shape
+            const tp = drag ? this.latest(this.pops, t, 0.8) : null;
+            if (tp != null) {
+                const age = t - tp;
+                p.sq += -0.24 * Math.exp(-6 * age) * Math.cos(17 * age);
+                if (age < 0.3) { p.eyes = "wide"; p.mouth = "O"; }
             }
             const drop = drag ? null : this.dropAt(t);
             if (drop) {
@@ -353,6 +373,33 @@ window.Clawd = window.Clawd || {};
             if (this.enterT != null && t < this.enterT + ENTER) p = this.enterPose(t - this.enterT, p);
             if (this.exitT != null && t >= this.exitT) p = this.exitPose(t - this.exitT, p);
             return p;
+        }
+
+        // Heaving herself through the panel's edge: each heave (a quick pull, a slower give) takes her
+        // a little deeper, up to about half her body; teeth gritted, eyes shut tight on the pull,
+        // the arm on that side reaching, the legs kicking, and after a moment, a drop of sweat.
+        squeezePose(t, p) {
+            const s = this.strain, lt = t - s.t0, k = ease(seg(lt, 0, 0.12));
+            const HEAVE = 0.55, f = frac(lt / HEAVE);
+            const tug = f < 0.22 ? ease(f / 0.22) : 1 - 0.7 * ease(seg(f, 0.22, 1));
+            const depth = Math.min(30, s.reach * (0.25 + 0.8 * (1 - Math.exp(-lt))) + 2 * tug) * k;
+            const side = s.x || 0, shake = tug > 0.6 ? (Math.floor(t * 12) % 2 ? 0.6 : -0.6) : 0;
+            const out = { ...p };
+            out.dx = (p.dx || 0) + side * depth + shake;
+            if (!side && s.y > 0) out.dy = (p.dy || 0) + depth;
+            out.lean = lerp(p.lean, side * (0.12 + 0.08 * tug), k);
+            out.sq = p.sq - 0.08 * tug * k;
+            const reach = 0.25 + 0.25 * tug, flail = 0.9 + 0.45 * Math.sin(t * TAU * 2.6);
+            out.aL = lerp(p.aL, side < 0 ? reach : side > 0 ? flail : 1.3 + 0.2 * tug, k);
+            out.aR = lerp(p.aR, side > 0 ? reach : side < 0 ? flail : 1.3 + 0.2 * tug, k);
+            out.swing = 1.8;
+            out.eyes = tug > 0.45 ? "squeeze" : "determined";
+            out.mouth = tug > 0.3 ? "teeth" : "wobble";
+            out.lookX = side * 0.9;
+            out.lookY = side ? 0 : s.y * 0.8;
+            out.lookSet = true;
+            if (lt > 0.45) { out.emote = "sweat"; out.emoteK = seg(lt, 0.45, 0.65); out.emoteAge = lt - 0.45; }
+            return out;
         }
 
         enterPose(lt, p) {

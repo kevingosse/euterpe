@@ -2,12 +2,12 @@
 // settings/settings.js draws it), and what it takes back. Every value from the window is checked
 // here before it becomes a setting. vscode-free, for the tests.
 
-import { ATTENTION } from "./attention";
 import type { RuntimeStatus } from "./avatarRuntime";
 import { isMascotId, Mascot } from "./mascots";
 import { defaultModel, modelName, modelsFor, sameModel } from "./models";
 import { isPersonaId, Persona } from "./personas";
 import { Endpoint, PROVIDERS, Provider } from "./providers";
+import { isContextSize } from "./reading";
 import type { StartedWith } from "./session";
 
 /** The efforts Euterpe offers, of those claude --effort and the APIs take, as package.json lists them. */
@@ -57,7 +57,8 @@ export const SETTINGS = {
     copilotModel: modelValue,
     agyModel: modelValue,
     effort: oneOf(EFFORTS as readonly string[]),
-    attention: oneOf(Object.keys(ATTENTION)),
+    // ("default": none set, so the size follows the model)
+    contextSize: (v: unknown) => (isContextSize(v) || v === "default" ? v : null),
     followActiveEditor: bool,
     debugMind: bool,
     homeDir: pathValue,
@@ -107,6 +108,10 @@ export interface ModelView {
     id: string;
     name: string;
     detail: string;
+    /** Its context window, in tokens, when its provider says. */
+    context?: number;
+    /** A look that reads more than `from` tokens costs `times` as much (a Copilot model, copilot.ts). */
+    longContext?: { from: number; times: number };
 }
 
 /** The OpenAI-compatible API a mind on "openai" uses, as the window shows it. */
@@ -174,6 +179,8 @@ export interface SettingsState {
     /** On Antigravity: its CLI as found, or what's wrong (not installed, not signed in). */
     antigravity?: AgyFound;
     values: Record<SettingKey, SettingValue>;
+    /** The context size the writer (or this workspace) set; none: the model's default (reading.ts defaultContext). */
+    contextChosen?: number;
     /** Settings this workspace's own settings set: the window changes them there. */
     workspace: SettingKey[];
     personas: PersonaView[];

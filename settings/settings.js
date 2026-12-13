@@ -29,11 +29,11 @@
         ["high", "High", "More deliberate replies: slower, and each look costs more."],
         ["xhigh", "Extra high", "The slowest, most deliberate replies."],
     ];
-    const ATTENTION = [
-        ["close", "Close", "Reads right behind you: a look at every pause, and at least every 15 s while you type. A typo reaches the notes seconds after you make it."],
-        ["relaxed", "Relaxed", "A look when you stop for a few seconds, and at least every minute: roughly a third of the looks, and a shorter memory of the session."],
-        ["light", "Light", "A look at longer pauses, and every few minutes: the fewest, cheapest looks. Notes arrive a paragraph later."],
-    ];
+    // (src/reading.ts: CONTEXT_MIN, CONTEXT_MAX, CONTEXT_STEP, DEFAULT_CONTEXT, CONTEXT_MARGIN, contextWithin, contextLabel)
+    const CONTEXT = { min: 100000, max: 1000000, step: 10000, default: 250000, margin: 33000 };
+    /** The slider snaps to the default this near it. */
+    const CONTEXT_SNAP = 30000;
+    const contextLabel = (t) => (t >= 1000000 ? `${+(t / 1000000).toFixed(1)}M` : `${Math.round(t / 1000)}K`);
     const PROVIDERS = [
         ["claude", "Claude", "Claude, through Claude Code, on your Claude login: a subscription or an API key."],
         ["openai", "OpenAI & others", "Your ChatGPT plan, OpenAI's API, or any OpenAI-compatible one (OpenRouter, a local Ollama or LM Studio…)."],
@@ -71,7 +71,8 @@
     let otherUrl = false;                    // the writer is typing an address of their own
     const send = (msg) => vscode.postMessage(msg);
     const set = (key, value) => {
-        state.values[key] = value;           // shown at once; the extension's state follows
+        if (key === "contextSize") state.contextChosen = value === "default" ? undefined : value;
+        else state.values[key] = value;      // shown at once; the extension's state follows
         if (key === "persona") state.persona = value;
         if (key === "mascot") state.mascot = value;
         if (key === "provider") state.provider = value;
@@ -105,6 +106,8 @@
                 <p><button class="link" data-run="settingsJson">Open settings.json</button></p>
             </footer>`);
         app.removeAttribute("aria-busy");
+        // (where a mark goes on its slider: the page's CSP takes no style attribute)
+        for (const m of app.querySelectorAll("[data-at]")) m.style.setProperty("--at", m.dataset.at);
         placePuppets();
         restore(focus);
         spy();
@@ -175,7 +178,7 @@
     function later(key) {
         const live = state.session === "active" && state.live;
         if (!live || !(key in live)) return "";   // (a setting the session takes on at once)
-        const now = key === "persona" ? state.persona : state.values[key];
+        const now = key === "persona" ? state.persona : key === "contextSize" ? contextNow() : state.values[key];
         return now === live[key] ? "" : h`<span class="chip chip-next" role="status">Takes effect at the next session</span>`;
     }
     const ws = (key) => (state.workspace.includes(key)
@@ -205,8 +208,9 @@
                     <span class="card-desc">${p.description || h`<em>No description.</em>`}</span>
                 </button>
                 <div class="card-actions">
-                    <button class="link" data-read="${p.id}" aria-expanded="${String(open)}" data-focus="read:${p.id}">${open ? "Hide" : "Read it"}</button>
-                    <button class="link" data-run="editPersona" data-arg="${p.id}">${p.bundled ? "Copy to edit…" : "Edit"}</button>
+                    ${p.bundled ? "" : h`<button class="link" data-run="editPersona" data-arg="${p.id}">Edit</button>`}
+                    <button class="expander" data-read="${p.id}" aria-expanded="${String(open)}" data-focus="read:${p.id}"
+                        aria-label="${open ? "Hide" : "Show"} what ${p.name} says" title="${open ? "Hide" : "Show"} what it says"></button>
                 </div>
                 ${open ? h`<div class="persona-text">${raw(personaHtml(p.text))}</div>` : ""}
             </div>`;
@@ -215,7 +219,7 @@
             h`<div class="grid grid-personas">${cards}</div>
             <div class="actions">
                 <button class="btn" data-run="newPersona">New Persona…</button>
-                <button class="btn" data-run="installPersona">Install a Persona…</button>
+                <button class="btn" data-run="importPersona">Import a Persona…</button>
                 <button class="link" data-run="personasFolder">Open your personas folder</button>
             </div>`,
             h`${ws("persona")}${later("persona")}`);
@@ -266,8 +270,8 @@
             </div>
             <div class="grid grid-mascots" role="group" aria-label="Mascots">${cards}</div>
             <div class="actions">
-                <button class="btn" data-run="makeMascot">Make One with Euterpe…</button>
-                <button class="btn" data-run="installMascot">Install a Mascot…</button>
+                <button class="btn" data-run="makeMascot">Design a Mascot with Euterpe…</button>
+                <button class="btn" data-run="importMascot">Import a Mascot…</button>
                 <button class="link" data-run="mascotGuide">Mascot guide</button>
                 <button class="link" data-run="mascotsFolder">Open your mascots folder</button>
             </div>`,
@@ -454,17 +458,70 @@
     const sameModel = (a, b) => String(a).trim().toLowerCase().replace(/\[1m\]$/, "") === String(b).trim().toLowerCase().replace(/\[1m\]$/, "");
 
     // ---------- reading along ----------
+    /** The most the slider goes to: the model's window, with room for the summary, when its provider says (a step under it). */
+    function contextTop() {
+        const model = state.models.find((m) => sameModel(m.id, currentModel()));
+        const window = model && model.context > 0 ? model.context : 0;
+        if (!window) return { top: CONTEXT.max };
+        const cap = Math.min(CONTEXT.max, Math.max(Math.floor(window / 2), window - CONTEXT.margin));
+        const top = cap < CONTEXT.min ? cap : CONTEXT.min + Math.floor((cap - CONTEXT.min) / CONTEXT.step) * CONTEXT.step;
+        return { top, model };
+    }
+    /** Where the model costs more (a Copilot model's long-context price, from VS Code's list), when the slider reaches it. */
+    function dearOf(model, top) {
+        const d = model && model.longContext;
+        return d && d.from < top ? d : null;
+    }
+    /**
+     * The size when none is set (src/reading.ts defaultContext): the default, or, on a model that costs
+     * more past a size, the most that keeps clear of it, with room for the summary.
+     */
+    function defaultContext(longContext) {
+        if (!longContext) return CONTEXT.default;
+        const under = Math.floor((longContext.from - CONTEXT.margin) / CONTEXT.step) * CONTEXT.step;
+        return Math.max(CONTEXT.min, Math.min(CONTEXT.default, under));
+    }
+    /** The size the next session takes: the writer's, else the model's default. */
+    function contextNow() {
+        const { model } = contextTop();
+        return state.contextChosen ?? defaultContext(model && model.longContext);
+    }
+    /** What reading `v` tokens costs, in tokens at the model's own price. */
+    const readCost = (v, dear) => v * (dear && v > dear.from ? dear.times : 1);
+    /** Over the default: how much more it can cost. */
+    function costNote(v, dear, dflt) {
+        return v > dflt ? `Up to ${+(readCost(v, dear) / readCost(dflt, dear)).toFixed(1)}× the cost of the default (${contextLabel(dflt)}).` : "";
+    }
     function readingSection() {
-        const attention = state.values.attention;
+        const { top, model } = contextTop();
+        const dflt = Math.min(top, defaultContext(model && model.longContext));
+        const value = Math.min(top, Math.max(CONTEXT.min, state.contextChosen ?? dflt));
+        const at = (dflt - CONTEXT.min) / (top - CONTEXT.min);
+        // (past where the model costs more: a band under the track, and a line that turns to a warning)
+        const dear = dearOf(model, top);
+        const dearAt = dear ? Math.max(0, (dear.from - CONTEXT.min) / (top - CONTEXT.min)) : 0;
+        const past = !!dear && value > dear.from;
+        const slider = top <= CONTEXT.min
+            ? h`<p class="small">${contextLabel(top)}, the most on ${model.name}.</p>`
+            : h`<div class="slider">
+                    <div class="slider-track">
+                        ${dear ? h`<div class="slider-dear" data-at="${dearAt.toFixed(4)}" aria-hidden="true"></div>` : ""}
+                        <input type="range" id="context-size" min="${CONTEXT.min}" max="${top}" step="${CONTEXT.step}" value="${value}" aria-valuetext="${contextLabel(value)}" data-focus="context-size" data-default="${dflt}"${dear ? raw(` data-from="${dear.from}" data-times="${dear.times}"`) : ""}>
+                        <div class="slider-marks small muted" aria-hidden="true">
+                            <span class="end-min">${contextLabel(CONTEXT.min)}</span>
+                            ${at > 0.1 && at < 0.85 ? h`<span class="tick" data-at="${at.toFixed(4)}">${contextLabel(dflt)}</span>` : ""}
+                            <span class="end-max">${contextLabel(top)}</span>
+                        </div>
+                    </div>
+                    <output id="context-value" for="context-size">${contextLabel(value)}</output>
+                </div>`;
         return section("reading", "Reading along", "How Euterpe reads along", "",
             h`<div class="field">
-                <div class="field-label">Attention ${ws("attention")} ${later("attention")}</div>
-                <div class="grid grid-choices">${ATTENTION.map(([v, name, desc]) => h`<div class="card choice${v === attention ? " is-current" : ""}">
-                    <button class="card-main" data-set="attention" data-value="${v}" aria-pressed="${String(v === attention)}" data-focus="attention:${v}">
-                        <span class="card-title">${name}</span>
-                        <span class="card-desc">${desc}</span>
-                    </button>
-                </div>`)}</div>
+                <div class="field-label"><label for="context-size">Context size</label> ${ws("contextSize")} ${later("contextSize")}</div>
+                ${slider}
+                ${dear ? h`<p class="small ${past ? "cost-note" : "muted"}" id="context-price">On ${model.name}, Copilot charges ${+dear.times.toFixed(1)}× as much when using a context window bigger than ${contextLabel(dear.from)}.</p>` : ""}
+                <p class="muted small">Size of the context before compaction. A bigger context means that Euterpe might remember more things, but greatly increases the cost.</p>
+                <p class="small cost-note" id="context-cost"${costNote(value, dear, dflt) ? "" : raw(" hidden")}>${costNote(value, dear, dflt)}</p>
             </div>
             <div class="field">
                 ${toggle("followActiveEditor", "Follow me to other documents", "After a couple of seconds on another file, Euterpe reads that one. Off: it stays with the document the session started on.")}
@@ -569,6 +626,12 @@
     app.addEventListener("change", (e) => {
         const t = e.target;
         if (t.dataset.toggle) set(t.dataset.toggle, t.checked);
+        else if (t.id === "context-size") {
+            // (back on the default: none set, so it keeps following the model)
+            const v = showContext(t);
+            if (v === +t.dataset.default) { if (state.contextChosen !== undefined) set("contextSize", "default"); }
+            else if (v !== state.contextChosen) set("contextSize", v);
+        }
         else if (t.dataset.path && t.value.trim() !== state.values[t.dataset.path]) set(t.dataset.path, t.value.trim());
         else if (t.dataset.url && t.value.trim() !== state.values[t.dataset.url]) {
             if (t.value.trim() && !/^https?:\/\/\S+$/i.test(t.value.trim())) { t.setCustomValidity("An http or https address, like https://openrouter.ai/api/v1."); t.reportValidity(); return; }
@@ -586,7 +649,25 @@
         if (!state.models.some((m) => sameModel(m.id, model))) state.models.push({ id: model, name: model, detail: claude() || onOpenAI() ? "A model you named" : "The model you named" });
         set(modelKey(), model);
     });
-    app.addEventListener("input", (e) => { if (e.target.id === "other-model" || e.target.id === "api-url") e.target.setCustomValidity(""); });
+    app.addEventListener("input", (e) => {
+        if (e.target.id === "other-model" || e.target.id === "api-url") e.target.setCustomValidity("");
+        if (e.target.id === "context-size") showContext(e.target);
+    });
+    // The context slider as it moves: it snaps to the model's default near it (the setting is set on release).
+    function showContext(input) {
+        let v = +input.value;
+        const dflt = +input.dataset.default;
+        if (Math.abs(v - dflt) <= CONTEXT_SNAP && dflt <= +input.max) { v = dflt; input.value = String(v); }
+        input.setAttribute("aria-valuetext", contextLabel(v));
+        document.getElementById("context-value").textContent = contextLabel(v);
+        const dear = input.dataset.from ? { from: +input.dataset.from, times: +input.dataset.times } : null;
+        const cost = document.getElementById("context-cost"), note = costNote(v, dear, dflt);
+        cost.textContent = note;
+        cost.hidden = !note;
+        const price = document.getElementById("context-price");
+        if (price) { price.classList.toggle("cost-note", v > dear.from); price.classList.toggle("muted", v <= dear.from); }
+        return v;
+    }
     // (a redraw with the section open fires this too: only a real change counts)
     app.addEventListener("toggle", (e) => {
         if (!e.target.classList || !e.target.classList.contains("setup") || e.target.open === ui.setupOpen) return;
@@ -838,35 +919,24 @@
         return b && !b.problem ? b.body : C.CLAWD;
     }
 
-    let timer = null, lastDrawing = -1;
-    function tick() {
-        timer = null;
-        if (document.hidden || !state) return;
-        const t = now(), n = Math.floor(t * FPS);
-        if (n !== lastDrawing) {
-            lastDrawing = n;
-            const tt = n / FPS;
-            runStage(tt);
-            try {
-                for (const [id, p] of gallery) {
-                    const m = byId(id);
-                    if (!p.visible || !m) continue;
-                    const b = bodyOf(m);
-                    if (!b.problem) p.draw(tt, b.body);
-                }
-                const sm = byId(stage.id);
-                if (stage.puppet && stage.puppet.visible && sm) {
-                    const b = bodyOf(sm);
-                    stage.puppet.draw(tt, b.problem ? fallbackBody() : b.body);
-                }
-            } catch (err) {
-                console.error("a frame failed", err);   // skip it, never freeze
-            }
+    // A drawing of every puppet on screen, 12 a second while the page is shown (C.ticker).
+    function drawPuppets(tt) {
+        if (!state) return;
+        runStage(tt);
+        for (const [id, p] of gallery) {
+            const m = byId(id);
+            if (!p.visible || !m) continue;
+            const b = bodyOf(m);
+            if (!b.problem) p.draw(tt, b.body);
         }
-        timer = setTimeout(tick, Math.max(4, ((n + 1) / FPS - now()) * 1000 + 1));
+        const sm = byId(stage.id);
+        if (stage.puppet && stage.puppet.visible && sm) {
+            const b = bodyOf(sm);
+            stage.puppet.draw(tt, b.problem ? fallbackBody() : b.body);
+        }
     }
-    const wake = () => { if (!timer && !document.hidden) tick(); };
-    document.addEventListener("visibilitychange", wake);
+    let clock = null;
+    const wake = () => { if (clock) clock.wake(); else clock = C.ticker(FPS, drawPuppets, { hidden: false }); };
 
     // Only the puppets on screen are drawn.
     let seenObserver = null;

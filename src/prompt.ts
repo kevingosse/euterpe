@@ -14,7 +14,7 @@ export interface PromptFill {
     platform: string;
     /** The editor's name (vscode.env.appName). */
     editor: string;
-    /** How often the mind looks (Attention.cadence). */
+    /** How often the mind looks (reading.ts, CADENCE). */
     cadence: string;
     /** The body it wears on screen, described (Mascot.body). */
     body: string;

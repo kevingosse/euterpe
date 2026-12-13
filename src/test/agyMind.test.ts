@@ -236,7 +236,7 @@ test("a model that takes no effort: agy runs again without one, and the turn goe
     h.mind.dispose(true);
 });
 
-test("a conversation past the attention's window is summarized before the next turn", async () => {
+test("a conversation past the context size is summarized before the next turn", async () => {
     const h = harness({ compactWindow: 120_000 });
     await started(h);
     h.edit(["Hello there.", "", "Second paragraph."]);

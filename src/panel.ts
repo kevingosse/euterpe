@@ -40,8 +40,11 @@ export interface HomeHooks {
     /** The button of what stands in the way. */
     fix(): void;
     settings(): void;
-    /** Carried out of the panel asleep: that wakes her, in a window there (the session hears the rest of it). */
-    out(at: ArrivalAt): void;
+    /**
+     * Picked up asleep: that wakes her (the session that starts hears the rest of it: carried out of
+     * the panel, she's in a window there). False when no session is on the way.
+     */
+    pickedUp(): boolean;
     /** The view came into sight. */
     shown(): void;
     log(msg: string): void;
@@ -63,7 +66,7 @@ export class PanelHost implements vscode.WebviewViewProvider {
     private home: HomeState = { state: "asleep", problem: null };
     /** Where the page is on the screen, as it last said. */
     rect: PanelRect | null = null;
-    /** Carried out of the panel asleep: what the session that wakes her hears once it's there. */
+    /** Picked up asleep: what the session that wakes her hears once it's there. */
     private carried: FromPanel[] = [];
 
     constructor(private readonly state: vscode.Memento, private readonly hooks: HomeHooks) {}
@@ -191,14 +194,15 @@ export class PanelHost implements vscode.WebviewViewProvider {
                 return;
         }
         if (this.bridge) { this.bridge.receive(msg); return; }
-        // Asleep, carried out of the panel: that wakes her, in a window there.
+        // Asleep, picked up: that wakes her, and her window starts coming up at once (it takes a
+        // moment), should they carry her out of the panel.
         switch (msg.type) {
+            case "carry":
+                if (this.carried.length || this.hooks.pickedUp()) { this.carried.push(msg); }
+                return;
             case "out": {
                 const at = validAt(msg.at);
-                if (!at) { return; }
-                const first = !this.carried.length;
-                this.carried.push({ type: "out", at });
-                if (first) { this.hooks.out(at); }
+                if (at && this.carried.length) { this.carried.push({ type: "out", at }); }
                 return;
             }
             case "in": case "drop":
@@ -344,4 +348,4 @@ function validRect(r: PanelRect | null | undefined): PanelRect | null {
 }
 
 /** A message the panel's bridge passes on to the session: what a window says, and the panel's own. */
-export type FromPanelSession = FromOverlay | Extract<FromPanel, { type: "carry" | "out" | "in" | "drop" | "letOut" | "callBack" | "rect" }>;
+export type FromPanelSession = FromOverlay | Extract<FromPanel, { type: "carry" | "warm" | "out" | "in" | "drop" | "letOut" | "callBack" | "rect" }>;

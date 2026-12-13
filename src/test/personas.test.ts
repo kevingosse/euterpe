@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { choosePersona, findPersona, isPersonaId, listPersonas, loadPersonaFile, MAX_PERSONA_BYTES, newPersonaText, parsePersona, personaId } from "../personas";
+import { BLANK_PERSONA, choosePersona, findPersona, isPersonaId, listPersonas, loadPersonaFile, MAX_PERSONA_BYTES, newPersonaText, parsePersona, personaId } from "../personas";
 
 const BUNDLED = path.join(__dirname, "..", "..", "mind", "personas");
 
@@ -75,4 +75,13 @@ test("a new persona starts as a copy of another, with notes that stay out of the
     const p = parsePersona(newPersonaText("Sunny", warm), "sunny", "sunny.md", false);
     assert.equal(p.name, "Sunny");
     assert.equal(p.body, warm.body);
+});
+
+test("a new persona can start blank: the line every persona opens with, and nothing of another's", () => {
+    const p = parsePersona(newPersonaText("Sunny", null), "sunny", "sunny.md", false);
+    assert.equal(p.name, "Sunny");
+    assert.equal(p.body, BLANK_PERSONA.trim());
+    for (const id of ["cheeky", "warm", "editor"]) {
+        assert.ok(findPersona(id, BUNDLED, "")!.body.startsWith(BLANK_PERSONA.split("\n")[0]), id);
+    }
 });

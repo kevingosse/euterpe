@@ -32,15 +32,41 @@ I was actually pretty confident in my setup. BenchmarkDotNet, a dedicated machin
  * (vscode.lm.selectChatModels): what a world has unless it says otherwise.
  */
 const COPILOT_MODELS = [
-    // Copilot's own way of choosing: VS Code lists it among the models.
-    { id: "auto", name: "Auto", family: "auto", version: "auto", maxInputTokens: 128000 },
-    { id: "claude-sonnet-4.5", name: "Claude Sonnet 4.5", family: "claude-sonnet-4.5", version: "claude-sonnet-4.5", maxInputTokens: 128000 },
-    { id: "claude-haiku-4.5", name: "Claude Haiku 4.5", family: "claude-haiku-4.5", version: "claude-haiku-4.5", maxInputTokens: 128000 },
-    { id: "gpt-6.1-terra", name: "GPT-6.1 Terra", family: "gpt-6.1-terra", version: "gpt-6.1-terra-2026-09-18", maxInputTokens: 128000 },
-    { id: "gpt-6.1-sol", name: "GPT-6.1 Sol", family: "gpt-6.1-sol", version: "gpt-6.1-sol-2026-09-18", maxInputTokens: 128000 },
-    { id: "gpt-5-mini", name: "GPT-5 mini", family: "gpt-5-mini", version: "gpt-5-mini", maxInputTokens: 128000 },
-    { id: "gemini-3-pro", name: "Gemini 3 Pro", family: "gemini-3-pro", version: "gemini-3-pro-preview", maxInputTokens: 128000 },
+    // Copilot's own way of choosing: VS Code lists it among the models, with no window. The others'
+    // windows as VS Code gave them in December 2026 (each model's largest context). `sizes` and
+    // `prices`: what VS Code's own list of them adds (cachedModels): the two sizes Copilot offers a
+    // model in, and the long-context price when it's dearer.
+    { id: "auto", name: "Auto", family: "auto", version: "auto", maxInputTokens: 0 },
+    { id: "claude-sonnet-4.5", name: "Claude Sonnet 4.5", family: "claude-sonnet-4.5", version: "claude-sonnet-4.5", maxInputTokens: 871793, sizes: [200000, 872000], prices: { inputCost: 200, outputCost: 1000 } },
+    { id: "claude-haiku-4.5", name: "Claude Haiku 4.5", family: "claude-haiku-4.5", version: "claude-haiku-4.5", maxInputTokens: 127790, prices: { inputCost: 100, outputCost: 500 } },
+    { id: "claude-haiku-5.5", name: "Claude Haiku 5.5", family: "claude-haiku-5.5", version: "claude-haiku-5.5", maxInputTokens: 871793, sizes: [100000, 872000], prices: { inputCost: 10, outputCost: 50, longContextInputCost: 50, longContextOutputCost: 250 } },
+    { id: "gpt-6.1-terra", name: "GPT-6.1 Terra", family: "gpt-6.1-terra", version: "gpt-6.1-terra-2026-09-18", maxInputTokens: 871793, sizes: [272000, 872000], prices: { inputCost: 100, outputCost: 500, longContextInputCost: 200, longContextOutputCost: 750 } },
+    { id: "gpt-6.1-sol", name: "GPT-6.1 Sol", family: "gpt-6.1-sol", version: "gpt-6.1-sol-2026-09-18", maxInputTokens: 921793, sizes: [272000, 922000], prices: { inputCost: 200, outputCost: 1000, longContextInputCost: 400, longContextOutputCost: 1500 } },
+    { id: "gpt-5-mini", name: "GPT-5 mini", family: "gpt-5-mini", version: "gpt-5-mini", maxInputTokens: 271790 },
+    { id: "grok-4.7", name: "Grok 4.7", family: "grok-4.7", version: "grok-4.7", maxInputTokens: 424794, sizes: [200000, 425001], prices: { inputCost: 200, outputCost: 600, longContextInputCost: 400, longContextOutputCost: 1200 } },
+    { id: "gemini-3-pro", name: "Gemini 3 Pro", family: "gemini-3-pro", version: "gemini-3-pro-preview", maxInputTokens: 982833, sizes: [200000, 983040], prices: { inputCost: 400, outputCost: 2000 } },
 ];
+
+/**
+ * VS Code's own list of the models it offers (chat.cachedLanguageModels.v2, in its state database
+ * beside the extensions' global storage), for `models`: what Euterpe reads where Copilot's cost more.
+ */
+function cachedModels(userData, models) {
+    const { DatabaseSync } = require("node:sqlite");
+    const dir = path.join(userData, "globalStorage");
+    fs.mkdirSync(dir, { recursive: true });
+    const list = models.map((m) => ({
+        identifier: `copilot/${m.id}`,
+        metadata: {
+            id: m.id, vendor: "copilot", name: m.name, family: m.family, version: m.version, maxInputTokens: m.maxInputTokens, isUserSelectable: true, ...(m.prices || {}),
+            ...(m.sizes ? { configurationSchema: { properties: { contextSize: { type: "number", title: "Context Size", enum: m.sizes, default: m.prices?.longContextInputCost ? m.sizes[0] : m.sizes[1] } } } } : {}),
+        },
+    }));
+    const db = new DatabaseSync(path.join(dir, "state.vscdb"));
+    db.exec("CREATE TABLE IF NOT EXISTS ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB)");
+    db.prepare("INSERT INTO ItemTable VALUES (?, ?)").run("chat.cachedLanguageModels.v2", JSON.stringify(list));
+    db.close();
+}
 
 /** The models the Antigravity CLI lists (`agy models`) on a writer signed in to it, unless a world says otherwise. */
 const AGY_MODELS = [
@@ -178,6 +204,7 @@ function buildWorld(dir, spec = {}) {
     // at Euterpe's first request). `error`: every request fails so ({ code: "Blocked", "NoPermissions",
     // "NotFound" or none, message, cause }). `setUp`: the models signing in (VS Code's Copilot setup) brings.
     const copilot = { models: spec.copilot === null ? [] : COPILOT_MODELS, access: undefined, error: null, setUp: COPILOT_MODELS, ...(spec.copilot || {}) };
+    cachedModels(userData, [...copilot.models, ...copilot.setUp.filter((m) => !copilot.models.includes(m))]);
 
     const world = {
         dir, home, appData, localAppData, temp, storage, userData, extRoot, euterpeHome, claudeDir, bin, workspaceDir: ws,

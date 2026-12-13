@@ -51,29 +51,23 @@ window.Clawd = window.Clawd || {};
 
         now() { return performance.now() / 1000; }
 
-        // A timer aligned to the drawing boundaries: 12 wake-ups a second rather than the
+        // Woken at the drawing boundaries (C.ticker): 12 wake-ups a second rather than the
         // display's 60-144 — Clawd sits beside the writer all day.
         start() {
             if (this.running) return;
             this.running = true;
-            const tick = () => {
-                if (!this.running) return;
-                const n = Math.floor(this.now() * FPS);
-                try {
-                    if (n !== this.lastDrawing) {
-                        this.lastDrawing = n;
-                        this.draw(n / FPS);
-                    }
-                } catch (err) {
-                    console.error("clawd frame failed", err);   // skip a frame, never freeze
-                } finally {
-                    const next = (n + 1) / FPS - this.now();
-                    setTimeout(tick, Math.max(4, next * 1000 + 1));
-                }
-            };
-            tick();
+            this.clock = C.ticker(FPS, (t) => {
+                const n = Math.round(t * FPS);
+                if (n === this.lastDrawing) return;
+                this.lastDrawing = n;
+                this.draw(t);
+            });
         }
-        stop() { this.running = false; }
+        stop() {
+            this.running = false;
+            this.clock?.stop();
+            this.clock = null;
+        }
 
         draw(t) {
             this.frame.clear();

@@ -7,12 +7,12 @@
 //
 // agy takes no control messages on stdin: a model switch, or a turn stuck for minutes, restarts it on
 // the same conversation (--conversation). It summarizes the conversation by itself near the model's
-// window; Euterpe asks it to (/compact) once the conversation outgrows the attention's window, as
+// window; Euterpe asks it to (/compact) once the conversation outgrows Euterpe's context size, as
 // Claude Code does with CLAUDE_CODE_AUTO_COMPACT_WINDOW. vscode-free, for the tests.
 
 import { ChildProcess, spawn } from "child_process";
 import { agyEnv, AgyModel, agyModelArgs, agyOffers, isAgySignInFailure } from "./agyCli";
-import { ATTENTION } from "./attention";
+import { CONTEXT_MARGIN, DEFAULT_CONTEXT } from "./reading";
 import { Mind, MindOptions, TurnFailure } from "./mind";
 import type { MindEvent } from "./mindConsole";
 
@@ -39,7 +39,7 @@ export interface AgyMindOptions extends MindOptions {
     memoryDir: string;
     /** The session's private folder: its `.agents/` holds the agent and the tools (written by the session). */
     sessionDir: string;
-    /** Past this many tokens, the conversation is summarized (Attention.compactWindow). */
+    /** Past this many tokens, less the margin, the conversation is summarized (euterpe.contextSize, reading.ts). */
     compactWindow?: number;
     /** Mirror the raw stream-json traffic into the log. */
     debug: boolean;
@@ -83,8 +83,6 @@ const STDERR_TAIL = 20;
 const STOP_GRACE_MS = 5_000;
 /** How long a summary may take before agy is taken for stuck. */
 const COMPACT_TIMEOUT_MS = 180_000;
-/** Claude Code summarizes about this much short of its window: so does Euterpe, here. */
-const COMPACT_MARGIN = 33_000;
 
 /** Tokens, as agy counts them in a step's or a result's usage. */
 interface Usage { input: number; cached: number; output: number }
@@ -129,7 +127,7 @@ export class AgyMind extends Mind {
     }
 
     private get compactAt(): number {
-        return Math.max(50_000, (this.opts.compactWindow ?? ATTENTION.close.compactWindow) - COMPACT_MARGIN);
+        return Math.max(50_000, (this.opts.compactWindow ?? DEFAULT_CONTEXT) - CONTEXT_MARGIN);
     }
 
     // ---------- process ----------

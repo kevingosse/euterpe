@@ -71,8 +71,8 @@ test("the config dir setting pins CLAUDE_CONFIG_DIR; empty inherits it", () => {
     assert.equal(pinned.ENABLE_PROMPT_CACHING_1H, "1");
     assert.equal(pinned.CLAUDE_CODE_DISABLE_AUTO_MEMORY, "1");
     assert.equal(pinned.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, "1");
-    assert.equal(pinned.CLAUDE_CODE_AUTO_COMPACT_WINDOW, "300000");
-    assert.equal(buildMindEnv({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: "1000000" }, "").CLAUDE_CODE_AUTO_COMPACT_WINDOW, "300000",
+    assert.equal(pinned.CLAUDE_CODE_AUTO_COMPACT_WINDOW, "250000");
+    assert.equal(buildMindEnv({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: "1000000" }, "").CLAUDE_CODE_AUTO_COMPACT_WINDOW, "250000",
         "the writer's own Claude Code window doesn't carry over");
     assert.equal(pinned.PATH, "p");
     assert.equal(buildMindEnv(base, "").CLAUDE_CONFIG_DIR, "C:\\Users\\k\\.claude");

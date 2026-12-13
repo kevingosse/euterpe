@@ -6,7 +6,7 @@ const { startSession, POET } = require("./lib");
 module.exports = {
     id: "personas",
     title: "7. Personas",
-    intro: "Choosing who Euterpe is, writing a persona of one's own, installing one someone shared.",
+    intro: "Choosing who Euterpe is, writing a persona of one's own, importing one someone shared.",
     scenarios: [
         {
             id: "choose-persona",
@@ -16,7 +16,7 @@ module.exports = {
             async run(t) {
                 t.run("euterpe.choosePersona");
                 await t.quickPick({ title: "Euterpe's Persona" });
-                await t.screen("chooser", "The persona chooser", "The bundled personas and the writer's own (\"yours\", here one with no description yet), each with a button: Copy to edit for a bundled one, Edit for the writer's own.");
+                await t.screen("chooser", "The persona chooser", "The bundled personas and the writer's own (\"yours\", here one with no description yet, with an Edit button), then New Persona, Import a Persona and the folder.");
             },
         },
         {
@@ -36,30 +36,33 @@ module.exports = {
         {
             id: "new-persona",
             title: "New Persona",
-            summary: "New Persona…: a copy of the current persona, under a new name, opened for writing.",
+            summary: "New Persona…: blank, under a new name, opened for writing.",
             world: {},
             async run(t) {
                 t.run("euterpe.newPersona");
+                const qp = await t.quickPick({ title: "New Persona" });
+                await t.screen("start", "Start from", "Blank, or a copy of one of the personas (the bundled ones and the writer's own).");
+                qp.pick(/Blank/);
                 const box = await t.input({ title: "New Persona" });
-                await t.screen("name", "A name for it", "The input box, empty since it copies the current persona.");
+                await t.screen("name", "A name for it", "The input box, empty for a blank persona.");
                 const v = await box.type("   ");
                 await t.screen("empty", "A name, please", `Its validation, for a name that's only spaces: "${v}".`);
                 await box.type("Night Editor");
                 box.accept();
-                await t.notification({ text: /Rewrite it as you like/ });
+                await t.notification({ text: /Write it, and save/ });
                 await t.wait(600);
-                await t.screen("file", "The new persona's file", "Opened for writing: its header (name, description), a note for its author in a comment, then the persona it copies. And a word on when it takes effect.");
+                await t.screen("file", "The new persona's file", "Opened for writing: its header (name, description), a note for its author in a comment, then the line every persona opens with and \"You are \", the cursor after it. And a word on when it takes effect.");
             },
         },
         {
             id: "copy-bundled-persona",
-            title: "Copy a bundled persona to edit it",
-            summary: "The Copy to edit button on a bundled persona: New Persona, from that one, with a name to start from.",
+            title: "A new persona, from a copy of another",
+            summary: "New Persona…, from a copy of a bundled persona, with a name to start from.",
             world: {},
             async run(t) {
-                t.run("euterpe.choosePersona");
-                const qp = await t.quickPick({ title: "Euterpe's Persona" });
-                qp.button("Coach");
+                t.run("euterpe.newPersona");
+                const qp = await t.quickPick({ title: "New Persona" });
+                qp.pick("Coach");
                 await t.input({ title: "New Persona" });
                 await t.screen("name", "My Coach", "From a bundled persona, the name starts as \"My …\".");
             },
@@ -71,6 +74,7 @@ module.exports = {
             world: { files: { "~/.euterpe/personas/night-editor.md": "---\nname: Night Editor\ndescription: The first draft of it.\n---\nYou edit at night.\n" } },
             async run(t) {
                 t.run("euterpe.newPersona");
+                (await t.quickPick({ title: "New Persona" })).pick(/Blank/);
                 const box = await t.input({ title: "New Persona" });
                 await box.type("Night Editor");
                 box.accept();
@@ -80,34 +84,34 @@ module.exports = {
         },
         {
             id: "install-persona",
-            title: "Install a Persona",
-            summary: "A persona someone shared: read first (it's instructions to an agent), then installed.",
-            world: { files: { "~/Downloads/the-poet.md": POET }, dialogFiles: { "Install a Persona": ["~/Downloads/the-poet.md"] } },
+            title: "Import a Persona",
+            summary: "A persona someone shared: read first (it's instructions to an agent), then imported.",
+            world: { files: { "~/Downloads/the-poet.md": POET }, dialogFiles: { "Import a Persona": ["~/Downloads/the-poet.md"] } },
             async run(t) {
-                t.run("euterpe.installPersona");
-                const d = await t.dialog({ title: "Install a Persona" });
+                t.run("euterpe.importPersona");
+                const d = await t.dialog({ title: "Import a Persona" });
                 await t.screen("dialog", "Pick the persona's file", "The system's Open dialog (the bench's stand-in), for Markdown files.");
                 d.choose("~/Downloads/the-poet.md");
-                const ask = await t.modal({ text: /Install the persona/ });
-                await t.screen("ask", "Install it?", "The file is open beside it, to read first: a persona becomes part of the instructions of an agent that runs commands and changes files without asking.");
-                ask.click("Install");
-                const use = await t.notification({ text: /Installed/ });
-                await t.screen("installed", "Installed", "Use it now, or later from the chooser.");
+                const ask = await t.modal({ text: /Import the persona/ });
+                await t.screen("ask", "Import it?", "The file is open beside it, to read first: a persona becomes part of the instructions of an agent that runs commands and changes files without asking.");
+                ask.click("Import");
+                const use = await t.notification({ text: /Imported/ });
+                await t.screen("installed", "Imported", "Use it now, or later from the chooser.");
                 use.click("Use It");
                 await t.wait(500);
             },
         },
         {
             id: "install-persona-bad",
-            title: "A persona too big to install",
+            title: "A persona too big to import",
             summary: "A persona file bigger than a persona should be.",
-            world: { files: { "~/Downloads/novel.md": `---\nname: Novel\n---\n${"Every word matters. ".repeat(2000)}` }, dialogFiles: { "Install a Persona": ["~/Downloads/novel.md"] } },
+            world: { files: { "~/Downloads/novel.md": `---\nname: Novel\n---\n${"Every word matters. ".repeat(2000)}` }, dialogFiles: { "Import a Persona": ["~/Downloads/novel.md"] } },
             async run(t) {
-                t.run("euterpe.installPersona");
-                const d = await t.dialog({ title: "Install a Persona" });
+                t.run("euterpe.importPersona");
+                const d = await t.dialog({ title: "Import a Persona" });
                 d.choose("~/Downloads/novel.md");
-                await t.notification({ text: /Can't install that persona/ });
-                await t.screen("error", "Can't install it", "A persona is at most 32 KB.");
+                await t.notification({ text: /Can't import that persona/ });
+                await t.screen("error", "Can't import it", "A persona is at most 32 KB.");
             },
         },
         {

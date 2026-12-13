@@ -46,7 +46,7 @@ export async function chooseModelCommand(host: ModelHost): Promise<void> {
         try {
             const offered = await host.copilotModels();
             const pick = copilotDefault(offered);
-            picks = offered.map((m) => ({ id: m.id, name: m.name, detail: copilotDetail(m.id, pick) }));
+            picks = offered.map((m) => ({ id: m.id, name: m.name, detail: copilotDetail(m, pick) }));
         } catch (err) {
             void vscode.window.showErrorMessage((err as Error).message);
             return;

@@ -1,4 +1,4 @@
-// The mascot commands: choose Euterpe's body, preview one, install one someone shared.
+// The mascot commands: choose Euterpe's body, preview one, import one someone shared.
 
 import * as fs from "fs";
 import * as path from "path";
@@ -37,7 +37,7 @@ function currentMascot(host: MascotHost): Mascot {
     return chooseMascot(vscode.workspace.getConfiguration("euterpe").get<string>("mascot") ?? "", bundled, mine, providerNow(host)).mascot;
 }
 
-type Item = vscode.QuickPickItem & { mascot?: Mascot; action?: "install" | "make" | "guide" | "folder" };
+type Item = vscode.QuickPickItem & { mascot?: Mascot; action?: "import" | "make" | "guide" | "folder" };
 const PREVIEW = { iconPath: new vscode.ThemeIcon("eye"), tooltip: "Preview" };
 
 /** "Euterpe: Choose Mascot". */
@@ -53,8 +53,8 @@ export async function chooseMascotCommand(host: MascotHost): Promise<void> {
     }));
     items.push(
         { label: "", kind: vscode.QuickPickItemKind.Separator },
-        { label: "$(sparkle) Make One with Euterpe…", detail: "Euterpe draws a mascot with you, during a session", action: "make" },
-        { label: "$(desktop-download) Install a Mascot…", detail: "A mascot file someone shared with you", action: "install" },
+        { label: "$(sparkle) Design a Mascot with Euterpe…", detail: "Euterpe draws it with you, during a session", action: "make" },
+        { label: "$(desktop-download) Import a Mascot…", detail: "A mascot file someone shared with you", action: "import" },
         { label: "$(book) Mascot Guide", detail: "How a mascot is made, to draw your own (or have an agent draw it)", action: "guide" },
         { label: "$(folder-opened) Open Your Mascots Folder", action: "folder" },
     );
@@ -76,7 +76,7 @@ export async function chooseMascotCommand(host: MascotHost): Promise<void> {
     if (picked.mascot) { await wearMascot(host, picked.mascot); return; }
     switch (picked.action) {
         case "make": await makeWithEuterpe(host); break;
-        case "install": await installMascot(host); break;
+        case "import": await importMascot(host); break;
         case "guide": await openMascotGuide(host); break;
         case "folder": await openMascotsFolder(host); break;
     }
@@ -119,26 +119,26 @@ export async function previewMascot(host: MascotHost, m?: Mascot): Promise<void>
     if (png) { await vscode.commands.executeCommand("vscode.open", vscode.Uri.file(png), { preview: true }); }
 }
 
-/** "Euterpe: Install Mascot…": a pack someone shared, checked and previewed, then kept with the writer's own. */
-export async function installMascot(host: MascotHost): Promise<void> {
-    const [uri] = await vscode.window.showOpenDialog({ title: "Install a Mascot", filters: { Mascot: ["json"] }, canSelectMany: false }) ?? [];
+/** "Euterpe: Import Mascot…": a pack someone shared, checked and previewed, then kept with the writer's own. */
+export async function importMascot(host: MascotHost): Promise<void> {
+    const [uri] = await vscode.window.showOpenDialog({ title: "Import a Mascot", filters: { Mascot: ["json"] }, canSelectMany: false }) ?? [];
     if (!uri) { return; }
     let m: Mascot;
     try {
         m = loadMascotFile(uri.fsPath);
     } catch (err) {
-        void vscode.window.showErrorMessage(`Can't install that mascot: ${(err as Error).message}`);
+        void vscode.window.showErrorMessage(`Can't import that mascot: ${(err as Error).message}`);
         return;
     }
     const png = await drawSheet(host, uri.fsPath, m.name);
     if (!png) { return; }
     await vscode.commands.executeCommand("vscode.open", vscode.Uri.file(png), { preview: true });
     // The description is part of the mind's instructions: the writer sees it, word for word.
-    const install = await vscode.window.showInformationMessage(`Install the mascot "${m.name}"?`, {
+    const accept = await vscode.window.showInformationMessage(`Import the mascot "${m.name}"?`, {
         modal: true,
         detail: `${m.description ? `${m.description}\n\n` : ""}Euterpe will hear its body described as: "${m.body}"`,
-    }, "Install");
-    if (install !== "Install") { return; }
+    }, "Import");
+    if (accept !== "Import") { return; }
     const { mine } = dirs(host);
     const id = mascotId(path.basename(uri.fsPath).replace(/\.json$/i, "") || m.name);
     const target = path.join(mine, `${id === DEFAULT_MASCOT ? `my-${id}` : id}.json`);
@@ -148,7 +148,7 @@ export async function installMascot(host: MascotHost): Promise<void> {
     }
     fs.mkdirSync(mine, { recursive: true });
     if (path.resolve(target) !== path.resolve(uri.fsPath)) { fs.copyFileSync(uri.fsPath, target); }
-    const wear = await vscode.window.showInformationMessage(`Installed ${m.name}. Wear it now?`, "Wear It");
+    const wear = await vscode.window.showInformationMessage(`Imported ${m.name}. Wear it now?`, "Wear It");
     if (wear) { await wearMascot(host, loadMascotFile(target)); }
 }
 

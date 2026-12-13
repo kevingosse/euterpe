@@ -3,12 +3,12 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { ATTENTION } from "../attention";
 import { assemblePrompt, breaksTheIce, haveMet, markMet, MET_FILE, platformName } from "../prompt";
+import { CADENCE } from "../reading";
 
 const FILL = {
     firstMeeting: "", persona: "Be kind.", memoryDir: "C:\\Users\\writer\\.euterpe", platform: "Windows (x64)", editor: "Visual Studio Code",
-    cadence: ATTENTION.relaxed.cadence, body: "a small ghost; you float", mascotGuide: "C:\\ext\\docs\\mascots.md",
+    cadence: CADENCE.text, body: "a small ghost; you float", mascotGuide: "C:\\ext\\docs\\mascots.md",
     web: "fetch web pages", fileTools: "write_file or edit_file",
 };
 
@@ -19,7 +19,7 @@ test("the bundled template has no blank left once filled", () => {
     assert.ok(prompt.includes("C:/Users/writer/.euterpe/memory.md"));
     assert.ok(prompt.includes("runs Windows (x64)"));
     assert.ok(prompt.includes("while they write in Visual Studio Code"));
-    assert.ok(prompt.includes("While they write, you look when they stop for a few seconds, and at least every minute"));
+    assert.ok(prompt.includes("While they write, you look every few seconds: at each breath they take"));
     assert.ok(prompt.includes("small pixel creature in the corner: a small ghost; you float. It breathes"));
     assert.ok(prompt.includes("`C:/ext/docs/mascots.md`"));
     assert.ok(prompt.includes("run shell commands, and fetch web pages. Nothing asks"));

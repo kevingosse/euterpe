@@ -221,7 +221,54 @@ window.Clawd = window.Clawd || {};
         }
     }
 
+    // ---------- a clock ----------
+    // Calls fn(t) at each 1/fps-second boundary (t: that boundary, in seconds), woken by a timer
+    // aimed at it: a few wake-ups a second rather than the display's 60-144. Chromium can throttle
+    // the timers of a webview it draws, and knows is in view, to one a second (VS Code's side bar,
+    // Dec 2026: the page visible, animation frames at 60 a second, timers at 1). Two timers in a row
+    // that late while the page is visible, and animation frames drive it, till a timer is on time
+    // again. Hidden, it goes on at whatever pace timers get, or with { hidden: false } it rests
+    // till the page is shown. Returns { stop, wake }.
+    function ticker(fps, fn, { hidden = true } = {}) {
+        const now = () => performance.now() / 1000;
+        let on = true, last = -1, late = 0, byFrames = false, framing = false, timer = null;
+        const step = () => {
+            const n = Math.floor(now() * fps);
+            if (n !== last) {
+                last = n;
+                try { fn(n / fps); } catch (err) { console.error("a frame failed", err); }   // skip it, never freeze
+            }
+            return n;
+        };
+        const frame = () => {
+            framing = on && byFrames;
+            if (!framing) return;
+            if (!document.hidden) step();
+            requestAnimationFrame(frame);
+        };
+        const tick = (due) => {
+            timer = null;
+            if (!on || (document.hidden && !hidden)) return;
+            const lag = now() - due;
+            if (lag < 0.05) { late = 0; byFrames = false; }
+            else if (lag > 0.25 && !document.hidden && ++late >= 2 && !byFrames) {
+                byFrames = true;
+                if (!framing) { framing = true; requestAnimationFrame(frame); }
+            }
+            const next = (step() + 1) / fps;
+            timer = setTimeout(() => tick(next), Math.max(4, (next - now()) * 1000 + 1));
+        };
+        const wake = () => { if (on && !timer && !(document.hidden && !hidden)) tick(now()); };
+        document.addEventListener("visibilitychange", wake);
+        tick(now());
+        return {
+            stop() { on = false; clearTimeout(timer); timer = null; document.removeEventListener("visibilitychange", wake); },
+            wake,
+        };
+    }
+
     Object.assign(C, {
+        ticker,
         TAU, clamp, lerp, seg, frac, ease, easeIn, easeOut, backOut, hash, sround, spring, wob, jump, take,
         PAL, TINT, mix, pack, hexToRgb, CLAWD_RAMP, makeRamp, bodyRamp, mixRamp, Layer, Frame,
     });
