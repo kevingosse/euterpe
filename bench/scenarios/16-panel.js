@@ -100,7 +100,7 @@ module.exports = {
         {
             id: "panel-squeeze",
             title: "Carried out before its window is up",
-            summary: "Euterpe's window can take a moment to come up (here, six seconds from when it starts): carried past the panel's edge meanwhile, Euterpe squeezes through it toward the pointer, then pops out in its window.",
+            summary: "Euterpe's window can take a moment to come up (here, six seconds from when it starts): carried past the panel's edge meanwhile, Euterpe is stopped by it and strains toward the pointer, then pops out in its window.",
             world: { env: { BENCH_WINDOW_DELAY: "6000" } },
             async run(t) {
                 await startSession(t);
@@ -108,10 +108,10 @@ module.exports = {
                 await t.wait(200);
                 await t.screen("pressing", "Against the edge", "The pointer is past the panel's edge: Euterpe heaves toward it, teeth gritted.", { settle: 0 });
                 await t.wait(1000);
-                await t.screen("squeezing", "Halfway through", "Deeper at each heave, up to about half its body, with a drop of sweat. It follows the pointer up and down the edge.", { settle: 0 });
+                await t.screen("squeezing", "Pressed against the edge", "Flat against it at each heave, none of it past the edge, with a drop of sweat on the other side. It follows the pointer up and down the edge.", { settle: 0 });
                 await away(t);
                 await t.wait(800);
-                await t.screen("through", "Through", "Its window has come up: Euterpe pops out under the pointer, stretched thin, and springs back into shape.");
+                await t.screen("through", "Out", "Its window has come up: Euterpe pops out under the pointer, stretched thin, and springs back into shape.");
                 await t.panel.do("drop");
             },
         },

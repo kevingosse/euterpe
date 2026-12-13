@@ -30,8 +30,8 @@ window.Clawd = window.Clawd || {};
             this.nods = [];         // small nods (looked)
             this.drags = [];        // { t0, t1, samples: [[t, vx, vy]], maxV }
             this.drag = null;
-            this.strain = null;     // { t0, x, y, reach }: carried against the panel's edge, squeezing through it
-            this.pops = [];         // out of the panel, in a window of her own: the squeeze let go
+            this.strain = null;     // { t0, x, y, edge }: carried past the panel's edge, pressed against it
+            this.pops = [];         // out of the panel, in a window of her own: the edge let go
             this.enterT = null;
             this.exitT = null;
             this.typingT = null;
@@ -136,14 +136,14 @@ window.Clawd = window.Clawd || {};
             this.strain = null;
             return d;
         }
-        // Carried past the edge of VS Code's panel, while her window comes up: she squeezes through
-        // the edge toward the pointer (x, y: the side it's on, -1, 0 or 1), heave after heave,
-        // deeper each time; reach is how far her ground point is from that edge, in art pixels.
-        // The page cuts off what's past the edge. Null: back in, or let go.
+        // Carried past the edge of VS Code's panel, while her window comes up: the edge stops her,
+        // and she strains against it toward the pointer (x, y: the side it's on, -1, 0 or 1), heave
+        // after heave; edge is how far her ground point is from it, in art pixels. None of her goes
+        // past it. Null: back in, or let go.
         squeeze(dir, t) {
-            this.strain = dir ? { t0: t, x: Math.sign(dir.x || 0), y: Math.sign(dir.y || 0), reach: Math.max(0, dir.reach || 0) } : null;
+            this.strain = dir ? { t0: t, x: Math.sign(dir.x || 0), y: Math.sign(dir.y || 0), edge: Math.max(0, dir.edge || 0) } : null;
         }
-        // Through: in a window of her own, the squeeze lets go of her (a stretch that springs back).
+        // Out: in a window of her own, the edge lets go of her (a stretch that springs back).
         popOut(t) { this.pops.push(t); if (this.pops.length > 4) this.pops.shift(); }
 
         // ---------- queries ----------
@@ -342,7 +342,7 @@ window.Clawd = window.Clawd || {};
                 p.lookY = 0.5;
                 if (this.strain && t >= this.strain.t0) p = this.squeezePose(t, p);
             }
-            // just squeezed out: stretched thin, she springs back into shape
+            // just out of the panel: stretched thin, she springs back into shape
             const tp = drag ? this.latest(this.pops, t, 0.8) : null;
             if (tp != null) {
                 const age = t - tp;
@@ -375,41 +375,35 @@ window.Clawd = window.Clawd || {};
             return p;
         }
 
-        // Heaving herself through the panel's edge: each heave (a quick pull, a slower give) takes her
-        // a little deeper, up to about half her body; teeth gritted, eyes shut tight on the pull,
-        // the arm on that side reaching, the legs kicking, and after a moment, a drop of sweat.
-        // The strain stays on the panel's side of the edge: a body whose face is off to the side
-        // she's pulled toward turns round first (Piper goes through pipes first), and the sweat
-        // runs down the side away from the edge.
+        // Straining against the panel's edge: each heave (a quick pull, a slower give) presses her
+        // flat against it, leaning in, thinner and taller, trembling along it, and lets her off it
+        // by a pixel at the end; teeth gritted, eyes shut tight on the pull, the arm on that side
+        // reaching, the legs kicking, and after a moment, a drop of sweat, on the side away from a
+        // side edge. The edge is a wall: render() puts her body against it, to the pixel, whatever
+        // the mascot's shape.
         squeezePose(t, p) {
             const s = this.strain, lt = t - s.t0, k = ease(seg(lt, 0, 0.12));
             const HEAVE = 0.55, f = frac(lt / HEAVE);
             const tug = f < 0.22 ? ease(f / 0.22) : 1 - 0.7 * ease(seg(f, 0.22, 1));
-            const depth = Math.min(30, s.reach * (0.25 + 0.8 * (1 - Math.exp(-lt))) + 2 * tug) * k;
-            const side = s.x || 0, shake = tug > 0.6 ? (Math.floor(t * 12) % 2 ? 0.6 : -0.6) : 0;
+            const side = s.x || 0, shake = tug > 0.6 && Math.floor(t * 12) % 2 ? 1 : 0;
             const out = { ...p };
-            const m = C.mascot, faceX = (m && m.faceX) || 0;
-            if (side && Math.abs(faceX) > (m ? m.halfWidth : 15) / 4 && Math.sign(faceX) * (p.flip ? -1 : 1) === side) {
-                // (on the way round, a drawing in profile, facing the edge)
-                if (lt < 1 / 12) { out.view = "side"; out.flip = side < 0; }
-                else out.flip = !p.flip;
-            }
-            const lead = out.flip ? -side : side;      // the edge's side, as the body knows its left and right
-            out.dx = (p.dx || 0) + side * depth + shake;
-            if (!side && s.y > 0) out.dy = (p.dy || 0) + depth;
-            out.lean = lerp(p.lean, side * (0.12 + 0.08 * tug), k);
+            out.wall = { x: side, y: side ? 0 : s.y, edge: s.edge, gap: tug < 0.45 ? 1 : 0, k };
+            if (side) out.dy = (p.dy || 0) - shake;
+            else out.dx = (p.dx || 0) + shake;
+            out.lean = lerp(p.lean, side * (0.08 + 0.06 * tug), k);
             out.sq = p.sq - 0.08 * tug * k;
             const reach = 0.25 + 0.25 * tug, flail = 0.9 + 0.45 * Math.sin(t * TAU * 2.6);
-            out.aL = lerp(p.aL, lead < 0 ? reach : lead > 0 ? flail : 1.3 + 0.2 * tug, k);
-            out.aR = lerp(p.aR, lead > 0 ? reach : lead < 0 ? flail : 1.3 + 0.2 * tug, k);
+            out.aL = lerp(p.aL, side < 0 ? reach : side > 0 ? flail : 1.3 + 0.2 * tug, k);
+            out.aR = lerp(p.aR, side > 0 ? reach : side < 0 ? flail : 1.3 + 0.2 * tug, k);
             out.swing = 1.8;
             out.eyes = tug > 0.45 ? "squeeze" : "determined";
             out.mouth = tug > 0.3 ? "teeth" : "wobble";
-            out.lookX = lead * 0.9;
+            out.lookX = side * 0.9;
             out.lookY = side ? 0 : s.y * 0.8;
             out.lookSet = true;
             if (side) out.emoteSide = -side;
-            if (lt > 0.45) { out.emote = "sweat"; out.emoteK = seg(lt, 0.45, 0.65); out.emoteAge = lt - 0.45; }
+            // (not against the top edge, where it would be past it: it starts above her head)
+            if (lt > 0.45 && (side || s.y > 0)) { out.emote = "sweat"; out.emoteK = seg(lt, 0.45, 0.65); out.emoteAge = lt - 0.45; }
             return out;
         }
 
@@ -436,8 +430,9 @@ window.Clawd = window.Clawd || {};
 
         // Draw the body on stage (C.mascot), with emotes and effects, with the ground point at (gx, gy).
         render(frame, gx, gy, t) {
-            const p = this.pose(t);
+            let p = this.pose(t);
             if (p.hidden) return null;
+            if (p.wall) p = this.againstWall(p, frame, gx, gy, t);
             const info = C.mascot.draw(frame, gx, gy, p, t);
             info.box = frame.bbox();   // the body, before emotes: what the mouse can grab
             if (p.emote && (p.emoteK ?? 1) > 0.05) drawEmote(frame, p.emote, info, p.emoteK ?? 1, p.emoteAge ?? 1, t, p.emoteSide ? p.emoteSide < 0 : p.flip);
@@ -451,6 +446,24 @@ window.Clawd = window.Clawd || {};
             if (p.dust != null) drawDust(frame, gx + Math.round(p.dx || 0), gy, p.dust);
             info.pose = p;
             return info;
+        }
+        // Against a wall (pose.wall: the panel's edge, edge art pixels from the ground point on side
+        // x or y): moved toward it, k of the way, till her body is gap pixels off it, or back from it,
+        // never past it. Measured on a drawing of her (in a frame of its own), so it holds for any
+        // mascot and any pose: arms, pipes, a lean.
+        againstWall(p, frame, gx, gy, t) {
+            const w = p.wall;
+            if (!w.x && !w.y) return p;
+            if (!this.probe || this.probe.w !== frame.w || this.probe.h !== frame.h) this.probe = new C.Frame(frame.w, frame.h);
+            this.probe.clear();
+            C.mascot.draw(this.probe, gx, gy, p, t);
+            const b = this.probe.bbox();
+            if (!b) return p;
+            const off = w.x < 0 ? b.x - (gx - w.edge) : w.x > 0 ? gx + w.edge - (b.x + b.w)
+                : w.y < 0 ? b.y - (gy - w.edge) : gy + w.edge - (b.y + b.h);
+            const room = off - (w.gap || 0), shift = room < 0 ? Math.floor(room) : Math.floor(room * (w.k ?? 1));
+            if (!shift) return p;
+            return w.x ? { ...p, dx: (p.dx || 0) + w.x * shift } : { ...p, dy: (p.dy || 0) + w.y * shift };
         }
     }
 

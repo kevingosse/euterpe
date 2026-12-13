@@ -952,7 +952,8 @@
     }
     // Carried past the panel's edge (the page keeps the pointer: it hears of it anywhere on the
     // screen), a window takes her there, and gives her back if the pointer comes back in. Till it
-    // does (it can take a moment to come up), she squeezes through the edge toward the pointer.
+    // does (it can take a moment to come up), the edge stops her, and she strains against it
+    // toward the pointer.
     let outside = false;
     function leftPanel(e) {
         if (mode === "away" && !outside) return;
@@ -962,10 +963,12 @@
         outside = out;
         send(out ? { type: "out", at: outAt(e) } : { type: "in" });
         if (!out) { director.squeeze(null, now()); return; }
-        // (how far her feet are from that edge, in art pixels: through it, they're about half out)
+        // (how far her ground point is from that edge, in art pixels, from where the canvas is; at
+        // the top, the edge is the strip's)
         const x = e.clientX < 0 ? -1 : e.clientX >= W ? 1 : 0, y = x ? 0 : e.clientY < 0 ? -1 : 1, k = stage.cssPx;
-        const reach = x < 0 ? feet.x / k : x > 0 ? (W - feet.x) / k : y > 0 ? (H - feet.y) / k - C.mascot.top / 2 : 0;
-        director.squeeze({ x, y, reach }, now());
+        const c = stage.canvas.getBoundingClientRect(), gx = c.left + stage.gx * k, gy = c.top + stage.gy * k;
+        const edge = x < 0 ? gx / k : x > 0 ? (W - gx) / k : y > 0 ? (H - gy) / k : (gy - Math.max(0, topInset() - MARGIN)) / k;
+        director.squeeze({ x, y, edge }, now());
     }
     // (the pointer on the screen, and from it to her feet in the page)
     function outAt(e) {

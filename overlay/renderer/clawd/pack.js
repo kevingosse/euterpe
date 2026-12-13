@@ -120,7 +120,6 @@ window.Clawd = window.Clawd || {};
             id, name, description, body, ramp, outline, float, arms, legs, brows, eyeShapes, lids,
             top: Math.min(...Object.values(views).map((v) => v.top)),
             eyeY: front.eyes.length ? front.eyes.reduce((s, e) => s + e.y, 0) / front.eyes.length : front.top / 2,
-            faceX: front.eyes.length ? front.eyes.reduce((s, e) => s + e.x, 0) / front.eyes.length : 0,   // (Piper's is off to its left)
             halfWidth: Math.ceil(front.w / 2),
             draw: (frame, gx, gy, o, t = 0) => drawPack(mascot, pick(o.view || "front"), frame, gx, gy, o, t),
         };

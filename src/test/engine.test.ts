@@ -211,3 +211,35 @@ test("a pack's lids go over an open eye in the mood's shape, and under a closed 
         assert.equal(count({ eyes: "closed", ...pose }, white), 0, JSON.stringify(pose));
     }
 });
+
+// ---------- carried out of the panel ----------
+
+test("carried past the panel's edge, she hits it and strains against it, none of her past it", () => {
+    for (const [name, mascot] of [["Clawd", null], ["Piper", C.compileMascot(readPack("piper.json"), "piper")]] as const) {
+        C.useMascot(mascot);
+        const m = C.mascot;
+        // where the panel keeps her: a few pixels in from each edge
+        for (const [x, y, edge] of [[-1, 0, m.halfWidth + 5], [1, 0, m.halfWidth + 5], [0, 1, 5], [0, -1, 6 - m.top]]) {
+            const d = new C.Director({ seed: 1 });
+            d.enter(-30);
+            d.dragStart(0);
+            d.squeeze({ x, y, edge }, 0.5);
+            const wall = x ? 40 + x * edge : 57 + y * edge, side = x < 0 ? "left" : x > 0 ? "right" : y > 0 ? "bottom" : "top";
+            // how far the body is from the edge (negative: past it), from a box
+            const off = (b: any) => (x < 0 ? b.x - wall : x > 0 ? wall - (b.x + b.w) : y > 0 ? wall - (b.y + b.h) : b.y - wall);
+            let frames = 0, touching = 0;
+            for (let t = 0.5; t < 3.5; t += 1 / 12) {
+                const f = new C.Frame(80, 64);
+                const info = d.render(f, 40, 57, t);
+                const where = `${name}, ${side} edge, at ${t.toFixed(2)} s`;
+                assert.ok(off(info.box) >= 0, `${where}: the body is past the edge`);
+                assert.ok(off(f.bbox()) >= 0, `${where}: the sweat is past the edge`);
+                if (t < 0.7) continue;
+                frames++;
+                if (off(info.box) === 0) touching++;
+            }
+            assert.ok(touching >= frames * 0.6, `${name}, ${side} edge: against it ${touching} times of ${frames}`);
+        }
+        C.useMascot(null);
+    }
+});
