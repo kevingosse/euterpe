@@ -293,7 +293,7 @@ async function start(init) {
         type: "world",
         scenario: scenario.id,
         dirs: { root: world.dir, home: world.home, workspace: world.workspaceDir, extension: context.extensionPath, storage: world.storage, euterpe: world.euterpeHome },
-        trusted: world.trusted, remote: world.remoteName, provider: world.config.user["euterpe.provider"] || "claude",
+        trusted: world.trusted, remote: world.remoteName, provider: world.config.user["euterpe.provider"] || world.config.registry["euterpe.provider"]?.default,
         user: world.config.user, workspace: world.config.workspace, registry: world.config.registry, folders: world.folders,
         secrets: Object.keys(world.secrets),
     });

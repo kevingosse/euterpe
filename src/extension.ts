@@ -233,10 +233,9 @@ export function activate(context: vscode.ExtensionContext): EuterpeApi {
         }),
     );
     setStatus("idle");
-    // Her home comes into sight, her in it, asleep: at the first start, and until the writer and
-    // Euterpe have met, in every window that opens (the side bar it's in has no icon of its own
-    // while it's closed, and a window's layout is its own: a new folder's may have it closed).
-    if (!state.get<boolean>(PANEL_SHOWN) || !haveMet(memoryDir())) {
+    // Her home comes into sight, her in it, asleep, at the first start; after that, its icon in the
+    // activity bar is the way to it.
+    if (!state.get<boolean>(PANEL_SHOWN)) {
         void state.update(PANEL_SHOWN, true);
         void panelHost.reveal();
     }

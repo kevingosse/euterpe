@@ -13,7 +13,7 @@ async function away(t) {
 module.exports = {
     id: "panel",
     title: "16. Its panel",
-    intro: "Euterpe's home is a view in VS Code's secondary side bar: it sleeps there between sessions, wakes there, and can be carried out into a window of its own, and back.",
+    intro: "Euterpe's home is a view of its own in VS Code's side bar, behind its icon in the activity bar: it sleeps there between sessions, wakes there, and can be carried out into a window of its own, and back.",
     scenarios: [
         {
             id: "panel-problem",

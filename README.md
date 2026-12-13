@@ -70,7 +70,7 @@ You can pick the model and effort level you want to use for Euterpe. Resist the 
 
 | Setting | Default | |
 |---|---|---|
-| `euterpe.provider` | `claude` | What Euterpe's mind runs on: `claude` (through Claude Code), `openai` (your ChatGPT plan, OpenAI's API, or any OpenAI-compatible one with your key), `copilot` (the models your GitHub Copilot plan offers in VS Code) or `antigravity` (Gemini, through the Antigravity CLI). |
+| `euterpe.provider` | `copilot` | What Euterpe's mind runs on: `claude` (through Claude Code), `openai` (your ChatGPT plan, OpenAI's API, or any OpenAI-compatible one with your key), `copilot` (the models your GitHub Copilot plan offers in VS Code) or `antigravity` (Gemini, through the Antigravity CLI). |
 | `euterpe.model` | *(Sonnet)* | The Claude model Euterpe thinks with: `haiku` (the quickest and cheapest), `sonnet`, `opus` (more thoughtful, and pricier), `fable` (the most thoughtful, and by far the most expensive), each Claude Code's latest of its kind, or any model Claude Code knows (**Choose Model**, which also switches it mid-session). |
 | `euterpe.openaiModel` | *(your plan's Sol)* | The model on `openai`: one your ChatGPT plan offers, or one your API knows, by its id (**Choose Model** lists them). An API has no default: name one. |
 | `euterpe.openaiBaseUrl` | *(your ChatGPT plan)* | The OpenAI-compatible API, by its base URL: `https://api.openai.com/v1` (OpenAI's API), `https://openrouter.ai/api/v1`, `http://localhost:11434/v1` (Ollama)… Its key is set with **Euterpe: Set API Key**; the plan's sign-in with **Euterpe: Sign In with ChatGPT**. User settings only. |
@@ -80,7 +80,7 @@ You can pick the model and effort level you want to use for Euterpe. Resist the 
 | `euterpe.contextSize` | `250000` | Size of the context before compaction, in tokens, from `100000` to `1000000` (never more than the model's own context). Some GitHub Copilot models cost more past a size: left unset, it stays under it. A bigger context means that Euterpe might remember more things, but greatly increases the cost. |
 | `euterpe.persona` | `cheeky` | Who Euterpe is: `cheeky`, `warm`, `editor`, `coach`, `drill-sergeant`, `fan`, or one of yours in `~/.euterpe/personas/` (**Choose Persona**). |
 | `euterpe.mascot` | `piper` | Euterpe's body: `piper`, `boo`, `mochi`, `inky`, `clippy`, `clawd` (on Claude only), or one of yours in `~/.euterpe/mascots/` (**Choose Mascot**). |
-| `euterpe.avatarScale` | `4` | On-screen size of Euterpe's pixels (1–6). 3 is a quieter presence. |
+| `euterpe.avatarScale` | `3` | On-screen size of Euterpe's pixels (1–6). |
 | `euterpe.stayInWindow` | `true` | Out of the panel, keep Euterpe in VS Code's window: it moves with it, and other windows cover it as they cover VS Code. Off: always on top, anywhere on your screens. Not when VS Code runs on Wayland itself (Linux): there Euterpe floats freely. |
 | `euterpe.followActiveEditor` | `true` | Follow you to whatever document you switch to. When off, Euterpe stays with the document the session started on. |
 | `euterpe.claudeConfigDir` | *(inherited)* | Claude Code config folder for the mind (`CLAUDE_CONFIG_DIR`): which login pays, which settings it reads. Useful if you keep several Claude Code setups, say a personal subscription and a work API key. |

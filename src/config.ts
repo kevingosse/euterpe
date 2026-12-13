@@ -36,8 +36,8 @@ export async function updateSetting(key: string, value: unknown, keepDefault = f
 
 /** euterpe.avatarScale: how many screen pixels across each pixel of Euterpe's art takes (1 to 6). */
 export function avatarScale(): number {
-    const v = Math.round(Number(vscode.workspace.getConfiguration("euterpe").get<number>("avatarScale") ?? 4));
-    return Number.isFinite(v) ? Math.min(6, Math.max(1, v)) : 4;
+    const v = Math.round(Number(vscode.workspace.getConfiguration("euterpe").get<number>("avatarScale") ?? 3));
+    return Number.isFinite(v) ? Math.min(6, Math.max(1, v)) : 3;
 }
 
 /** euterpe.contextSize as the writer or this workspace set it: undefined when neither did, and the model's default applies (reading.ts). */

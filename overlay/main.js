@@ -40,7 +40,7 @@ function readMascot(file) {
 const port = argValue("euterpe-port");
 const token = process.env.EUTERPE_OVERLAY_TOKEN || "";
 // DIPs per pixel of the art (euterpe.avatarScale): another one comes through the page (rescale).
-let scale = Math.max(1, Math.min(6, Math.round(Number(argValue("euterpe-scale")) || 4)));
+let scale = Math.max(1, Math.min(6, Math.round(Number(argValue("euterpe-scale")) || 3)));
 // The body to wear, if not Clawd: a mascot pack (renderer/clawd/pack.js checks and draws it). The
 // fallback, the default mascot, stands in for a pack that can't be read or drawn, whatever the mind.
 const fallbackMascot = readMascot(argValue("euterpe-fallback-mascot"));

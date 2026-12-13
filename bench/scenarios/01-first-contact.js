@@ -27,7 +27,7 @@ module.exports = {
             world: {},
             async run(t) {
                 await panelShows(t, (h) => h.mode === "asleep" && h.home, "Euterpe asleep");
-                await t.screen("idle", "Asleep in its panel", "Euterpe's home, in the secondary side bar (shown once, the first time). Wake Euterpe, a click on it, or dragging it out of the panel starts a session.");
+                await t.screen("idle", "Asleep in its panel", "Euterpe's home, a view of its own in VS Code's side bar, behind its icon in the activity bar (it opens by itself at the first start). Wake Euterpe, a click on it, or dragging it out of the panel starts a session.");
             },
         },
         {

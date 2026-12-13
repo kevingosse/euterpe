@@ -180,7 +180,7 @@
       }
     ],
     "viewsContainers": {
-      "secondarySidebar": [
+      "activitybar": [
         {
           "id": "euterpe",
           "title": "Euterpe",
@@ -278,7 +278,7 @@
           },
           "euterpe.avatarScale": {
             "type": "integer",
-            "default": 4,
+            "default": 3,
             "order": 3,
             "enum": [
               1,
@@ -291,9 +291,9 @@
             "enumItemLabels": [
               "Tiny (1)",
               "Small (2)",
-              "Quiet (3)",
-              "Standard (4)",
-              "Large (5)",
+              "Standard (3)",
+              "Large (4)",
+              "Larger (5)",
               "Largest (6)"
             ],
             "markdownDescription": "How big Euterpe is on screen: each pixel of its art becomes N × N pixels."
@@ -313,7 +313,7 @@
         "properties": {
           "euterpe.provider": {
             "type": "string",
-            "default": "claude",
+            "default": "copilot",
             "order": 1,
             "enum": [
               "claude",

@@ -16,7 +16,7 @@
     // take-over): Clawd shows when it takes over, already in the writer's hand.
     const STANDBY = !PANEL && params.get("standby") === "1";
     // Each pixel of the art is avatarScale × avatarScale pixels (euterpe.avatarScale; another comes in a "scale" message).
-    let avatarScale = Math.max(1, Math.min(6, Math.round(+params.get("scale") || 4)));
+    let avatarScale = Math.max(1, Math.min(6, Math.round(+params.get("scale") || 3)));
     const CHARS_PER_SEC = 62;
     const MDX = { openExternal: E.openExternal, copy: E.copy };
 

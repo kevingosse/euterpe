@@ -6,7 +6,8 @@ test("the provider is Claude unless the setting says openai, copilot or antigrav
     assert.equal(providerFor("openai"), "openai");
     assert.equal(providerFor("copilot"), "copilot");
     assert.equal(providerFor("antigravity"), "antigravity");
-    for (const v of ["claude", "", undefined, "gemini", "toString", 3]) { assert.equal(providerFor(v), "claude", String(v)); }
+    assert.equal(providerFor("claude"), "claude");
+    for (const v of ["", undefined, "gemini", "toString", 3]) { assert.equal(providerFor(v), "copilot", String(v)); }
     assert.deepEqual(PROVIDERS.map(providerName), ["Claude Code", "OpenAI", "GitHub Copilot", "Antigravity"]);
 });
 

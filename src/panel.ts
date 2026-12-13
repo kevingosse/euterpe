@@ -1,4 +1,5 @@
-// Euterpe's home in VS Code: a view in the secondary side bar (euterpe.panel), always there. It
+// Euterpe's home in VS Code: a view in the side bar (euterpe.panel), behind its own icon in the
+// activity bar (a view of the secondary side bar has none while that bar is closed). It
 // shows the overlay's page (overlay/renderer, talking through overlay/renderer/panel.js), which
 // stays from one session to the next: Euterpe asleep in it between sessions, with what stands in the
 // way of one and the way to wake her; in it during one; or, while she's away in a window of her own,

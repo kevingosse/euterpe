@@ -11,9 +11,9 @@
 export const PROVIDERS = ["claude", "openai", "copilot", "antigravity"] as const;
 export type Provider = typeof PROVIDERS[number];
 
-/** The setting's provider; anything else is Claude, the default. */
+/** The setting's provider; anything else is GitHub Copilot, the default. */
 export function providerFor(setting: unknown): Provider {
-    return (PROVIDERS as readonly unknown[]).includes(setting) ? setting as Provider : "claude";
+    return (PROVIDERS as readonly unknown[]).includes(setting) ? setting as Provider : "copilot";
 }
 
 /** What the writer calls the program or service a provider's mind runs through, in messages. */
