@@ -378,6 +378,9 @@ window.Clawd = window.Clawd || {};
         // Heaving herself through the panel's edge: each heave (a quick pull, a slower give) takes her
         // a little deeper, up to about half her body; teeth gritted, eyes shut tight on the pull,
         // the arm on that side reaching, the legs kicking, and after a moment, a drop of sweat.
+        // The strain stays on the panel's side of the edge: a body whose face is off to the side
+        // she's pulled toward turns round first (Piper goes through pipes first), and the sweat
+        // runs down the side away from the edge.
         squeezePose(t, p) {
             const s = this.strain, lt = t - s.t0, k = ease(seg(lt, 0, 0.12));
             const HEAVE = 0.55, f = frac(lt / HEAVE);
@@ -385,19 +388,27 @@ window.Clawd = window.Clawd || {};
             const depth = Math.min(30, s.reach * (0.25 + 0.8 * (1 - Math.exp(-lt))) + 2 * tug) * k;
             const side = s.x || 0, shake = tug > 0.6 ? (Math.floor(t * 12) % 2 ? 0.6 : -0.6) : 0;
             const out = { ...p };
+            const m = C.mascot, faceX = (m && m.faceX) || 0;
+            if (side && Math.abs(faceX) > (m ? m.halfWidth : 15) / 4 && Math.sign(faceX) * (p.flip ? -1 : 1) === side) {
+                // (on the way round, a drawing in profile, facing the edge)
+                if (lt < 1 / 12) { out.view = "side"; out.flip = side < 0; }
+                else out.flip = !p.flip;
+            }
+            const lead = out.flip ? -side : side;      // the edge's side, as the body knows its left and right
             out.dx = (p.dx || 0) + side * depth + shake;
             if (!side && s.y > 0) out.dy = (p.dy || 0) + depth;
             out.lean = lerp(p.lean, side * (0.12 + 0.08 * tug), k);
             out.sq = p.sq - 0.08 * tug * k;
             const reach = 0.25 + 0.25 * tug, flail = 0.9 + 0.45 * Math.sin(t * TAU * 2.6);
-            out.aL = lerp(p.aL, side < 0 ? reach : side > 0 ? flail : 1.3 + 0.2 * tug, k);
-            out.aR = lerp(p.aR, side > 0 ? reach : side < 0 ? flail : 1.3 + 0.2 * tug, k);
+            out.aL = lerp(p.aL, lead < 0 ? reach : lead > 0 ? flail : 1.3 + 0.2 * tug, k);
+            out.aR = lerp(p.aR, lead > 0 ? reach : lead < 0 ? flail : 1.3 + 0.2 * tug, k);
             out.swing = 1.8;
             out.eyes = tug > 0.45 ? "squeeze" : "determined";
             out.mouth = tug > 0.3 ? "teeth" : "wobble";
-            out.lookX = side * 0.9;
+            out.lookX = lead * 0.9;
             out.lookY = side ? 0 : s.y * 0.8;
             out.lookSet = true;
+            if (side) out.emoteSide = -side;
             if (lt > 0.45) { out.emote = "sweat"; out.emoteK = seg(lt, 0.45, 0.65); out.emoteAge = lt - 0.45; }
             return out;
         }
@@ -429,7 +440,7 @@ window.Clawd = window.Clawd || {};
             if (p.hidden) return null;
             const info = C.mascot.draw(frame, gx, gy, p, t);
             info.box = frame.bbox();   // the body, before emotes: what the mouse can grab
-            if (p.emote && (p.emoteK ?? 1) > 0.05) drawEmote(frame, p.emote, info, p.emoteK ?? 1, p.emoteAge ?? 1, t, p.flip);
+            if (p.emote && (p.emoteK ?? 1) > 0.05) drawEmote(frame, p.emote, info, p.emoteK ?? 1, p.emoteAge ?? 1, t, p.emoteSide ? p.emoteSide < 0 : p.flip);
             if (p.bursts) {
                 for (const b of p.bursts) {
                     const at = b.at ? info.tips[b.at] : null;

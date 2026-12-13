@@ -156,7 +156,7 @@ window.Clawd = window.Clawd || {};
         return {
             // where things attach, in frame pixels: the top of the head and the upper corner
             head: { x: xf.ox, y: Yrow(xf, BODY_TOP) },
-            corner: { x: xf.ox + (xf.flip ? -1 : 1) * (V.R * U + 3) * xf.sx + shear(xf, Yrow(xf, BODY_TOP)), y: Yrow(xf, BODY_TOP) },
+            corner: { x: xf.ox + (o.emoteSide || (xf.flip ? -1 : 1)) * (V.R * U + 3) * xf.sx + shear(xf, Yrow(xf, BODY_TOP)), y: Yrow(xf, BODY_TOP) },
             tips,
             xf,
         };

@@ -120,6 +120,7 @@ window.Clawd = window.Clawd || {};
             id, name, description, body, ramp, outline, float, arms, legs, brows, eyeShapes, lids,
             top: Math.min(...Object.values(views).map((v) => v.top)),
             eyeY: front.eyes.length ? front.eyes.reduce((s, e) => s + e.y, 0) / front.eyes.length : front.top / 2,
+            faceX: front.eyes.length ? front.eyes.reduce((s, e) => s + e.x, 0) / front.eyes.length : 0,   // (Piper's is off to its left)
             halfWidth: Math.ceil(front.w / 2),
             draw: (frame, gx, gy, o, t = 0) => drawPack(mascot, pick(o.view || "front"), frame, gx, gy, o, t),
         };
@@ -333,7 +334,7 @@ window.Clawd = window.Clawd || {};
         if (arm) {
             for (const a of V.arms) if (o.front === a.which) tips[a.which] = drawArm(frame, xf, a.x, a.dir, armAngle(a.which), ramp, false, true, arm);
         }
-        const dirK = xf.flip ? -1 : 1;
+        const dirK = o.emoteSide || (xf.flip ? -1 : 1);   // (the corner's side: the way it faces, unless the pose says)
         return {
             head: { x: xf.ox, y: Yrow(xf, V.top) },
             corner: { x: xf.ox + dirK * (m.halfWidth + 3) * xf.sx + shear(xf, Yrow(xf, V.top)), y: Yrow(xf, V.top) },
