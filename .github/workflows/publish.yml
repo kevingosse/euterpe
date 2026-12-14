@@ -1,0 +1,76 @@
+name: Publish
+
+# Puts a release's packages on the VS Code Marketplace and on Open VSX, where Cursor and the other
+# editors built on VS Code get their extensions. No token is stored: both stores trust this file,
+# in this repo, through GitHub's OIDC tokens (trusted publishing, registered on each for
+# kevingosse/euterpe and publish.yml). CI's release job starts it for every release; by hand:
+#   gh workflow run publish.yml -f tag=v1.2.3 [-f stores=marketplace|open-vsx]
+# What a store already has is skipped, so a second run only sends what's missing.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release whose packages to publish (vX.Y.Z)
+        required: true
+      stores:
+        description: Where to publish them
+        type: choice
+        options: [both, marketplace, open-vsx]
+        default: both
+
+concurrency: publish-${{ inputs.tag }}
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  marketplace:
+    if: inputs.stores != 'open-vsx'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      # vsce at the lockfile's version (no install scripts: nothing here needs Electron)
+      - run: npm ci --ignore-scripts
+      - name: Download the release's packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: gh release download "$TAG" --pattern '*.vsix' --dir vsix
+      - name: Publish to the VS Code Marketplace
+        run: npx vsce publish --oidc --skip-duplicate --packagePath vsix/*.vsix
+      - name: Check that the Marketplace has every platform
+        env:
+          TAG: ${{ inputs.tag }}
+        run: node build/published.js marketplace "${TAG#v}" vsix
+
+  open-vsx:
+    if: inputs.stores != 'marketplace'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      # ovsx at the lockfile's version (no install scripts: nothing here needs Electron)
+      - run: npm ci --ignore-scripts
+      - name: Download the release's packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: gh release download "$TAG" --pattern '*.vsix' --dir vsix
+      - name: Publish to Open VSX
+        run: npx ovsx publish --trusted-publishing --skip-duplicate --packagePath vsix/*.vsix
+      - name: Check that Open VSX has every platform
+        env:
+          TAG: ${{ inputs.tag }}
+        run: node build/published.js open-vsx "${TAG#v}" vsix

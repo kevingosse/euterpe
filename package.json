@@ -484,10 +484,11 @@
     "@types/vscode": "^1.90.0",
     "@types/ws": "^8.5.10",
     "@types/yauzl": "^2.10.3",
-    "@vscode/vsce": "^4.0.0",
+    "@vscode/vsce": "^4.1.1",
     "electron": "44.4.5",
     "esbuild": "^0.28.2",
     "koffi": "3.5.0",
+    "ovsx": "^1.5.0",
     "svg2ttf": "^6.1.0",
     "typescript": "^5.5.0"
   }
