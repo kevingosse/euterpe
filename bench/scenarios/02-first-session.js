@@ -1,4 +1,4 @@
-// Chapter 2: the very first session: on Claude, before any document, and without Claude Code.
+// Chapter 2: the very first session: on GitHub Copilot, before any document, and on Claude without Claude Code.
 "use strict";
 
 const { HELLO, wake } = require("./lib");
@@ -8,16 +8,18 @@ const CONSENT = /wants to access the language models/;
 module.exports = {
     id: "first-session",
     title: "2. The first session",
-    intro: "A writer who just installed Euterpe starts a session for the first time: with Claude Code installed and signed in, before opening any document, and without Claude Code.",
+    intro: "A writer who just installed Euterpe starts a session for the first time: on GitHub Copilot, Euterpe's default mind; before opening any document; and on Claude, without Claude Code.",
     scenarios: [
         {
             id: "first-session",
             title: "The very first session",
             summary: "The first Wake Euterpe, and Euterpe waking.",
-            world: {},
+            // (a fresh install: VS Code asks before lending Copilot's models, at Euterpe's first request)
+            world: { copilot: { access: undefined } },
             async run(t) {
                 const first = t.mind.turn({ kind: "session_start" });
                 await wake(t);
+                (await t.modal({ text: CONSENT })).click("Allow");
                 const turn = await first;
                 if (!/## Your first session together/.test(t.mind.instructions || "")) { throw new t.ScenarioError("a first session's instructions should have the first meeting (mind/first-meeting.md)"); }
                 await t.wait(1500);
@@ -58,8 +60,8 @@ module.exports = {
         {
             id: "no-claude",
             title: "Without Claude Code",
-            summary: "A fresh install, without Claude Code (Euterpe's default mind): the first click opens Euterpe's settings at the choice of mind, and the first session runs on GitHub Copilot.",
-            world: { claude: null },
+            summary: "The writer chose Claude, but hasn't installed Claude Code: the first click opens Euterpe's settings at the choice of mind, and the first session runs on GitHub Copilot.",
+            world: { claude: null, provider: "claude", copilot: { access: undefined } },
             async run(t) {
                 await wake(t);
                 await t.webview.do("wait", '[data-run="installClaude"]');

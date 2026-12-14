@@ -26,7 +26,7 @@ module.exports = {
             id: "settings-tour",
             title: "The settings window, on Claude",
             summary: "The whole window, top to bottom, before any session, on Claude.",
-            world: {},
+            world: { provider: "claude" },
             async run(t) {
                 await open(t);
                 await t.screen("top", "The top, and the personas", "Its header and state, the mind's switch (everything below follows it, colours included), the sections, then the personas: the current one framed. Every change saves at once.");
@@ -88,13 +88,13 @@ module.exports = {
                 await t.wait(600);
                 await t.screen("persona", "Another persona: from the next session", "Only once the pick differs from what the session started with; picking that one again takes the note away.");
                 await t.webview.do("scroll", "#mascot");
-                await t.webview.do("click", '[data-set="avatarScale"][data-value="3"]');
+                await t.webview.do("click", '[data-set="avatarScale"][data-value="2"]');
                 await t.wait(600);
                 await t.screen("size", "Another size: at once", "Euterpe shrinks in the panel at once: no note.");
                 await t.webview.do("click", '[data-set="provider"][data-value="openai"]');
                 await t.webview.do("top");
                 await t.wait(800);
-                await t.screen("other-mind", "The switch is for the next session", "Switching the mind during a session on Claude: the window shows the next session's settings, and says this one stays on Claude.");
+                await t.screen("other-mind", "The switch is for the next session", "Switching the mind during a session on GitHub Copilot: the window shows the next session's settings, and says this one stays on GitHub Copilot.");
             },
         },
         {
@@ -124,6 +124,7 @@ module.exports = {
             title: "Setup, when the paths are wrong",
             summary: "Every path setting set to something that isn't there (or isn't what it should be).",
             world: {
+                provider: "claude",
                 files: { "~/euterpe-home": "not a folder" },
                 settings: { homeDir: "{home}/euterpe-home", claudeConfigDir: "~/.claude-work", claudePath: "{home}/tools/claude.exe" },
             },
@@ -139,7 +140,7 @@ module.exports = {
             id: "settings-setup-hints",
             title: "Setup, before the first session",
             summary: "Nothing made yet, and no Claude Code to be found.",
-            world: { claude: null },
+            world: { provider: "claude", claude: null },
             async run(t) {
                 await open(t);
                 await t.webview.do("open-setup");
@@ -171,7 +172,7 @@ module.exports = {
             id: "settings-browse",
             title: "Browse… for each path",
             summary: "Each path's Browse… button: the dialog's title.",
-            world: {},
+            world: { provider: "claude" },
             async run(t) {
                 await open(t);
                 await t.webview.do("open-setup");
@@ -188,7 +189,7 @@ module.exports = {
             id: "settings-validation",
             title: "Values the window refuses",
             summary: "A model name with a space (then one of the writer's own that holds up), an API address that isn't one.",
-            world: {},
+            world: { provider: "claude" },
             async run(t) {
                 await open(t, "mind");
                 await t.webview.do("type", "#other-model", "claude sonnet", false);

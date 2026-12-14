@@ -94,7 +94,7 @@ module.exports = {
             id: "claude-too-old",
             title: "Claude Code is too old",
             summary: "Claude Code is there, but older than the version Euterpe needs.",
-            world: { claude: { version: "2.1.204" } },
+            world: { provider: "claude", claude: { version: "2.1.204" } },
             async run(t) {
                 await settingsInstead(t);
                 await t.screen("settings", "Claude Code is too old", "Euterpe needs a Claude Code that takes --permission-prompts: its settings open at the choice of mind, which says what to do.");
@@ -104,7 +104,7 @@ module.exports = {
             id: "claude-path-wrong",
             title: "euterpe.claudePath points nowhere",
             summary: "The writer set euterpe.claudePath to a program that isn't there.",
-            world: { settings: { claudePath: "{home}/tools/claude/claude.exe" } },
+            world: { provider: "claude", settings: { claudePath: "{home}/tools/claude/claude.exe" } },
             async run(t) {
                 await settingsInstead(t);
                 await t.screen("settings", "euterpe.claudePath isn't a working Claude Code", "An explicit path isn't second-guessed: Euterpe doesn't look elsewhere. Its settings open at the choice of mind, with a way to choose the program.");
@@ -114,7 +114,7 @@ module.exports = {
             id: "claude-config-missing",
             title: "euterpe.claudeConfigDir points nowhere",
             summary: "The writer set euterpe.claudeConfigDir to a folder that doesn't exist (a typo, a folder not synced yet).",
-            world: { settings: { claudeConfigDir: "~/.claude-work" } },
+            world: { provider: "claude", settings: { claudeConfigDir: "~/.claude-work" } },
             async run(t) {
                 await settingsInstead(t);
                 await t.screen("settings", "A config folder that isn't there", "A session would refuse it (Claude Code would quietly start a signed-out one): Euterpe's settings open at the choice of mind, with a way to choose the folder.");
@@ -146,7 +146,7 @@ module.exports = {
             id: "mind-exits",
             title: "Claude Code exits before answering",
             summary: "Claude Code starts, then exits before its first answer (a broken install, a login it can't read).",
-            world: {},
+            world: { provider: "claude" },
             async run(t) {
                 const first = t.mind.turn({ kind: "session_start" });
                 await wake(t);
@@ -161,7 +161,7 @@ module.exports = {
             id: "mind-not-signed-in",
             title: "Claude Code isn't signed in",
             summary: "Claude Code runs, but isn't signed in: its first turn fails.",
-            world: {},
+            world: { provider: "claude" },
             async run(t) {
                 const first = t.mind.turn({ kind: "session_start" });
                 await wake(t);
@@ -176,7 +176,7 @@ module.exports = {
             id: "mind-spawn-error",
             title: "Claude Code won't run",
             summary: "The program was found, but can't be run (it vanished, or something blocks it).",
-            world: { claude: { spawnError: true } },
+            world: { provider: "claude", claude: { spawnError: true } },
             async run(t) {
                 await wake(t);
                 await t.notification({ text: /Could not run/ });
@@ -188,7 +188,7 @@ module.exports = {
             id: "mind-model-refused",
             title: "A model Claude Code can't run",
             summary: "euterpe.model names a model this account doesn't have (or that doesn't exist): the first turn fails.",
-            world: { settings: { model: "claude-opus-9" } },
+            world: { provider: "claude", settings: { model: "claude-opus-9" } },
             async run(t) {
                 const first = t.mind.turn({ kind: "session_start" });
                 await wake(t);
@@ -202,15 +202,15 @@ module.exports = {
         {
             id: "first-look-fails",
             title: "Euterpe's first look fails",
-            summary: "The session starts, but its first turn fails for a reason that may pass (the API is overloaded).",
+            summary: "The session starts, but its first turn fails for a reason that may pass (a server error at GitHub Copilot).",
             world: {},
             async run(t) {
                 const first = t.mind.turn({ kind: "session_start" });
                 await wake(t);
                 const turn = await first;
-                turn.reply({ error: "API Error: 529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}" });
+                turn.reply({ error: { message: "Sorry, your request failed. Please try again. Reason: Server error: 503" } });
                 const said = await t.panel.bubble();
-                if (!/Overloaded/.test(said)) { throw new t.ScenarioError(`the bubble should say why the first look failed, not "${said}"`); }
+                if (!/Server error: 503/.test(said)) { throw new t.ScenarioError(`the bubble should say why the first look failed, not "${said}"`); }
                 await t.wait(600);
                 await t.screen("error", "The first look failed", "Before Euterpe has said a word, a failed look is told in its bubble (and in the chat), rather than leaving the writer waiting for a hello. The session goes on; looks that keep failing are told once, until one works.");
             },
@@ -219,7 +219,7 @@ module.exports = {
             id: "permission-restricted",
             title: "Permission prompts can't be skipped",
             summary: "Claude Code runs under a policy (an organization's) that forbids skipping permission prompts.",
-            world: { claude: { permissionMode: "default" } },
+            world: { provider: "claude", claude: { permissionMode: "default" } },
             async run(t) {
                 await startSession(t);
                 await t.notification({ text: /permission prompts/ });

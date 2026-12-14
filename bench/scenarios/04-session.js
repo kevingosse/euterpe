@@ -1,4 +1,4 @@
-// Chapter 4: during a session, on Claude.
+// Chapter 4: during a session.
 "use strict";
 
 const { startSession, carryOut, chat } = require("./lib");
@@ -6,7 +6,7 @@ const { startSession, carryOut, chat } = require("./lib");
 module.exports = {
     id: "session",
     title: "4. Writing with Euterpe",
-    intro: "A session on Claude: talking to Euterpe, its chat, notes and menus, what it says when its mind trips, and how a session ends.",
+    intro: "A session: talking to Euterpe, its chat, notes and menus, what it says when its mind trips, and how a session ends.",
     scenarios: [
         {
             id: "talk-box",
@@ -144,7 +144,7 @@ module.exports = {
             id: "turn-errors",
             title: "When a turn fails",
             summary: "What Euterpe says, in its chat, when an answer doesn't come: an overloaded API, a usage limit, a turn that ran out of steps.",
-            world: {},
+            world: { provider: "claude" },
             async run(t) {
                 await startSession(t);
                 await t.panel.do("openChat");
@@ -164,7 +164,7 @@ module.exports = {
             id: "mind-crashes",
             title: "When the mind crashes",
             summary: "Claude Code crashes mid-answer: Euterpe resumes the conversation. After four crashes, it gives up.",
-            world: {},
+            world: { provider: "claude" },
             async run(t) {
                 await startSession(t);
                 await t.panel.do("openChat");
@@ -303,7 +303,7 @@ module.exports = {
             id: "debug-console",
             title: "The mind's debug console",
             summary: "With euterpe.debugMind on: a terminal that shows what the mind reads and says, turn by turn, where the writer can talk to it too.",
-            world: { settings: { debugMind: true } },
+            world: { provider: "claude", settings: { debugMind: true } },
             async run(t) {
                 await startSession(t);
                 await t.wait(1200);

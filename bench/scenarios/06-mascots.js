@@ -17,7 +17,7 @@ module.exports = {
             id: "choose-mascot",
             title: "Choose Mascot",
             summary: "Euterpe: Choose Mascot, on Claude (Clawd only fronts a mind on Claude).",
-            world: {},
+            world: { provider: "claude" },
             async run(t) {
                 t.run("euterpe.chooseMascot");
                 await t.quickPick({ title: "Euterpe's Mascot" });
@@ -28,7 +28,7 @@ module.exports = {
             id: "mascot-sheets",
             title: "Each mascot's model sheet",
             summary: "Euterpe: Preview Mascot, for each bundled mascot: the model sheet a writer sees before choosing one (drawn by the overlay's own engine).",
-            world: {},
+            world: { provider: "claude" },
             async run(t) {
                 for (const [i, name] of ["Piper", "Clawd", "Boo", "Clippy", "Inky", "Mochi"].entries()) {
                     t.run("euterpe.previewMascot");

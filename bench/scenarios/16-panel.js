@@ -19,12 +19,12 @@ module.exports = {
             id: "panel-problem",
             title: "Something in the way",
             summary: "Before a session, the panel says what would stop one.",
-            world: { claude: null },
+            world: { copilot: null },
             async run(t) {
                 await panelShows(t, (h) => h.problem, "what's in the way");
-                await t.screen("problem", "What stands in the way", "Above Wake Euterpe: what would stop a session, and the button that sees to it (here, Euterpe's settings at the choice of mind).");
+                await t.screen("problem", "What stands in the way", "Above Wake Euterpe: what would stop a session, and the button that sees to it (here, VS Code's Copilot setup).");
                 await t.panel.do("click", "#home-fix");
-                await t.webview.do("wait", '[data-run="installClaude"]');
+                await t.modal({ text: /Sign in to use AI Features/ });
             },
         },
         {
@@ -108,7 +108,7 @@ module.exports = {
                 await t.wait(200);
                 await t.screen("pressing", "Against the edge", "The pointer is past the panel's edge: Euterpe heaves toward it, teeth gritted.", { settle: 0 });
                 await t.wait(1000);
-                await t.screen("squeezing", "Pressed against the edge", "Flat against it at each heave, none of it past the edge, with a drop of sweat on the other side. It follows the pointer up and down the edge.", { settle: 0 });
+                await t.screen("squeezing", "Pressed against the edge", "Flat against it at each heave, none of it past the edge (its drop of sweat, on the far side, can hide under the bubble). It follows the pointer up and down the edge.", { settle: 0 });
                 await away(t);
                 await t.wait(800);
                 await t.screen("through", "Out", "Its window has come up: Euterpe pops out under the pointer, stretched thin, and springs back into shape.");

@@ -99,7 +99,7 @@ module.exports = {
             id: "api-errors",
             title: "When the API says no",
             summary: "Every answer an API can refuse a turn with, as Euterpe says it in its chat.",
-            world: api(OPENAI, { secrets: KEY("https://api.openai.com", "sk-proj-bench1234") }),
+            world: api(OPENAI, { secrets: KEY("https://api.openai.com", "sk-proj-bench1234"), settings: { openaiModel: "gpt-6.1-sol" } }),
             async run(t) {
                 await startSession(t, { hello: { ...HELLO, say: "Hey. On OpenAI's API today." } });
                 await t.panel.do("openChat");
@@ -134,7 +134,7 @@ module.exports = {
             id: "api-key-refused",
             title: "A key the API refuses",
             summary: "The key is wrong (or was revoked): every turn would fail, so the session ends.",
-            world: api(OPENAI, { secrets: KEY("https://api.openai.com", "sk-proj-revoked") }),
+            world: api(OPENAI, { secrets: KEY("https://api.openai.com", "sk-proj-revoked"), settings: { openaiModel: "gpt-6.1-sol" } }),
             async run(t) {
                 const first = t.mind.turn({ kind: "session_start" });
                 await wake(t);

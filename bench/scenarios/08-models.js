@@ -12,7 +12,7 @@ module.exports = {
             id: "choose-model-claude",
             title: "Choose Model, on Claude",
             summary: "Euterpe: Choose Model, with the setting empty (Euterpe's default).",
-            world: {},
+            world: { provider: "claude" },
             async run(t) {
                 t.run("euterpe.chooseModel");
                 const qp = await t.quickPick({ title: "Euterpe's Model" });
@@ -34,7 +34,7 @@ module.exports = {
             id: "switch-model",
             title: "Another model, mid-session",
             summary: "Choose Model during a session: the next turn runs on it.",
-            world: {},
+            world: { provider: "claude" },
             async run(t) {
                 await startSession(t);
                 t.run("euterpe.chooseModel");
@@ -48,7 +48,7 @@ module.exports = {
             id: "switch-model-refused",
             title: "A model Claude Code refuses",
             summary: "The writer picks a model this account can't choose: Claude Code refuses the switch.",
-            world: { claude: { refuseModels: ["fable"], refusal: "Model 'fable' isn't available on your plan." } },
+            world: { provider: "claude", claude: { refuseModels: ["fable"], refusal: "Model 'fable' isn't available on your plan." } },
             async run(t) {
                 await startSession(t);
                 t.run("euterpe.chooseModel");
@@ -62,7 +62,7 @@ module.exports = {
             id: "switch-model-fails",
             title: "A model that takes the switch but can't run",
             summary: "Claude Code takes the switch, and the next turn fails on the model: Euterpe goes back.",
-            world: {},
+            world: { provider: "claude" },
             async run(t) {
                 await startSession(t);
                 t.run("euterpe.chooseModel");

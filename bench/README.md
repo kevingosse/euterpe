@@ -42,7 +42,7 @@ Scenarios are in `scenarios/`, a file per chapter (`scenarios/index.js` lists th
     id: "claude-too-old",
     title: "Claude Code is too old",
     summary: "Shown in the tour, under the title.",
-    world: { claude: { version: "2.1.204" } },            // see host/world.js
+    world: { provider: "claude", claude: { version: "2.1.204" } },  // see host/world.js
     async run(t) {                                       // see host/driver.js
         await t.panel.do("click", "#home-wake");         // Wake Euterpe, in its panel
         await t.notification({ text: /too old/ });       // what Euterpe shows…

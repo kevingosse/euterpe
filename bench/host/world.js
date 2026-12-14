@@ -200,10 +200,12 @@ function buildWorld(dir, spec = {}) {
 
     // GitHub Copilot in VS Code: signed in, offering the bench's models, unless the scenario says
     // otherwise (null: no Copilot here, or signed out of it; `models`: the ones it offers). `access`:
-    // whether VS Code lets Euterpe use them (true: allowed; false: declined; undefined: VS Code asks
-    // at Euterpe's first request). `error`: every request fails so ({ code: "Blocked", "NoPermissions",
-    // "NotFound" or none, message, cause }). `setUp`: the models signing in (VS Code's Copilot setup) brings.
-    const copilot = { models: spec.copilot === null ? [] : COPILOT_MODELS, access: undefined, error: null, setUp: COPILOT_MODELS, ...(spec.copilot || {}) };
+    // whether VS Code lets Euterpe use them (true, unless the scenario says otherwise: the writer
+    // allowed it when VS Code first asked; false: declined; undefined: VS Code asks at Euterpe's first
+    // request, as after a fresh install). `error`: every request fails so ({ code: "Blocked",
+    // "NoPermissions", "NotFound" or none, message, cause }). `setUp`: the models signing in (VS Code's
+    // Copilot setup) brings.
+    const copilot = { models: spec.copilot === null ? [] : COPILOT_MODELS, access: true, error: null, setUp: COPILOT_MODELS, ...(spec.copilot || {}) };
     cachedModels(userData, [...copilot.models, ...copilot.setUp.filter((m) => !copilot.models.includes(m))]);
 
     const world = {

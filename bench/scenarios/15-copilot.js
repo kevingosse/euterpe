@@ -3,9 +3,10 @@
 
 const { HELLO, wake, startSession, settingsInstead, chat } = require("./lib");
 
-/** On Copilot, signed in to it; `access`: VS Code's answer to Euterpe (undefined: it hasn't asked yet). */
+/** On Copilot, signed in to it; `access`: VS Code's answer to Euterpe (the world's: allowed; undefined: it hasn't asked yet). */
 const copilot = (extra = {}) => ({ provider: "copilot", ...extra });
 const allowed = (extra = {}) => copilot({ copilot: { access: true }, ...extra });
+const unasked = (extra = {}) => copilot({ copilot: { access: undefined }, ...extra });
 const COPILOT_HELLO = { ...HELLO, say: "Hey you. Piper here, on your GitHub Copilot plan today. A benchmark post that admits the benchmark lied? I'm hooked." };
 const CONSENT = /wants to access the language models/;
 
@@ -35,12 +36,12 @@ module.exports = {
         {
             id: "copilot-settings",
             title: "The settings window, on GitHub Copilot",
-            summary: "The writer switches the mind to GitHub Copilot, not signed in to it yet; then signs in (Set Up Copilot…), and picks models: the context size goes as far as each one's, and says where it costs more.",
+            summary: "On GitHub Copilot, Euterpe's default mind, the writer isn't signed in to it yet; then signs in (Set Up Copilot…), and picks models: the context size goes as far as each one's, and says where it costs more.",
             world: { copilot: null },
             async run(t) {
                 await open(t);
-                await t.webview.do("click", '[data-set="provider"][data-value="copilot"]');
-                await t.wait(1000);
+                await t.webview.do("wait", '[data-run="setUpCopilot"]');
+                await t.wait(600);
                 await t.webview.do("top");
                 await t.screen("switch", "GitHub Copilot", "The mind's third choice, in GitHub's purple. Right under it, Copilot as VS Code has it: not signed in yet, and the way to VS Code's Copilot setup.");
                 await t.webview.do("scroll", "#mind");
@@ -98,7 +99,7 @@ module.exports = {
             id: "copilot-first-session",
             title: "The first session on GitHub Copilot",
             summary: "VS Code asks whether Euterpe may use Copilot's models; allowed, the session runs.",
-            world: copilot(),
+            world: unasked(),
             async run(t) {
                 const first = t.mind.turn({ kind: "session_start" });
                 await wake(t);
@@ -124,7 +125,7 @@ module.exports = {
             id: "copilot-declined",
             title: "VS Code's question, declined",
             summary: "The writer cancels VS Code's dialog: Euterpe may not use the models, and the session ends.",
-            world: copilot(),
+            world: unasked(),
             async run(t) {
                 await wake(t);
                 const ask = await t.modal({ text: CONSENT });

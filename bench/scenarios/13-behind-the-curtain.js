@@ -31,7 +31,7 @@ module.exports = {
             id: "mind-instructions",
             title: "Euterpe's instructions",
             summary: "mind/system-prompt.md, the template every session fills in (the persona, Euterpe's home, the platform…), then as a session on Claude writes it.",
-            world: {},
+            world: { provider: "claude" },
             async run(t) {
                 t.openPage({ kind: "markdown", path: path.join(REPO, "mind", "system-prompt.md") }, "system-prompt.md");
                 await t.screen("template", "The template", "mind/system-prompt.md, as written: the blanks in {{…}} are filled at each session's start. Every paragraph can take a comment.");
@@ -52,7 +52,7 @@ module.exports = {
                 await startSession(t);
                 if (/## Your first session together/.test(t.mind.instructions || "")) { throw new t.ScenarioError("a later session's instructions shouldn't have the first meeting"); }
                 show(t, "The instructions, once Euterpe and the writer have met", t.mind.instructions, "mind/system-prompt.md", "doc");
-                await t.screen("assembled", "The instructions, once they've met", "Every session after the first one: the same, without the first meeting.");
+                await t.screen("assembled", "The instructions, once they've met", "Every session after the first one: no first meeting. This one is on GitHub Copilot: no web search, so Euterpe fetches pages; its file tools are write_file and edit_file.");
             },
         },
         {
@@ -72,7 +72,7 @@ module.exports = {
             id: "mind-tools-claude",
             title: "The extension's tools, on Claude",
             summary: "What the extension lends the mind on Claude, over its MCP server: proposing edits, previewing and offering mascots.",
-            world: {},
+            world: { provider: "claude" },
             async run(t) {
                 await startSession(t);
                 await t.until(() => t.mind.tools.length, { what: "the tools' list" });
