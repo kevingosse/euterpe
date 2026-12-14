@@ -2,7 +2,7 @@
   "name": "euterpe",
   "displayName": "Euterpe",
   "description": "An AI pair-writing companion — a presence beside you while you write.",
-  "version": "0.2.10",
+  "version": "1.0.0",
   "publisher": "kevingosse",
   "private": true,
   "license": "MIT",
@@ -18,7 +18,6 @@
     "vscode": "^1.106.0"
   },
   "icon": "media/icon.png",
-  "preview": true,
   "galleryBanner": {
     "color": "#2B2233",
     "theme": "dark"
