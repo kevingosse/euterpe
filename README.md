@@ -1,4 +1,4 @@
-# Euterpe
+# <img src="media/icon.png" alt="" width="64" align="middle"> Euterpe
 
 Euterpe is an AI pair-writing companion for VS Code. Unlike traditional AI assistants, Euterpe isn't meant to write for you. Instead, it sits on the desktop as a cute mascot, monitors what you're doing, and reacts on its own. It laughs if you write something funny, stays silent if it sees that you're in the zone, and tries to help you if you're struggling. The human produces the content, and the AI is just there as a presence and an inspiration.
 
