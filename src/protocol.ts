@@ -90,6 +90,11 @@ export function isAction(x: unknown): x is Action {
 /** Extension -> overlay */
 export type ToOverlay =
     /**
+     * Asleep while the session gets ready (its mind is on the way), with what she waits for once it
+     * takes a while (`waiting`); awake (`on: false`): she wakes, and reads while the first turn runs.
+     */
+    | { type: "sleep"; on: boolean; waiting?: string }
+    /**
      * A mind turn completed; with the edits it offered, if it did. `looked`: it read what the writer
      * had just written, at their pause, and said and did nothing: the body may nod along.
      */
@@ -112,7 +117,7 @@ export type ToOverlay =
     /** Another size (euterpe.avatarScale), at once: each pixel of the art becomes `scale` × `scale` pixels. */
     | { type: "scale"; scale: number }
     /** A new window, or panel page, for the session: what the old one showed, without acting it out again. */
-    | { type: "history"; rows: HistoryRow[]; notes: number; expression: Expression | null; thinking: boolean }
+    | { type: "history"; rows: HistoryRow[]; notes: number; expression: Expression | null; thinking: boolean; asleep?: { waiting?: string } }
     /** Session over: play the exit animation, then quit (instant: no exit, another body took over). The extension kills the process if it lingers. */
     | { type: "shutdown"; instant?: boolean }
     /** VS Code has (or lost) the focus, or euterpe.stayInWindow changed: the window stays in VS Code's, or anywhere. */

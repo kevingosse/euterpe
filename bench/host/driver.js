@@ -53,11 +53,11 @@ function createDriver(ctx) {
         }));
     }
 
-    function claim(kind, filter, what) {
+    function claim(kind, filter, what, { look = false } = {}) {
         const fits = (w) => w.open && !w.claimed && w.spec.widget === kind && filter(w.spec);
         return until(() => {
             const w = [...widgets.values()].find(fits);
-            if (w) { w.claimed = true; }
+            if (w && !look) { w.claimed = true; }
             return w;
         }, { what, timeout: filter.timeout || TIMEOUT });
     }
@@ -80,9 +80,11 @@ function createDriver(ctx) {
 
     // ---------- quick picks and input boxes ----------
     async function quickPick(f = {}) {
-        const filter = (s) => textMatches(f.title, s.title) && textMatches(f.text, s.title, s.placeholder);
+        // (one still listing its items, busy, only when asked for: `busy: true`)
+        const filter = (s) => textMatches(f.title, s.title) && textMatches(f.text, s.title, s.placeholder) && (f.busy ? !!s.busy : !s.busy);
         filter.timeout = f.timeout;
-        const w = await claim("quickpick", filter, `a quick pick${f.title ? ` titled ${f.title}` : ""}${f.text ? ` about ${f.text}` : ""}`);
+        // (a busy one is only looked at: it's claimed once it has listed its items)
+        const w = await claim("quickpick", filter, `a${f.busy ? " busy" : ""} quick pick${f.title ? ` titled ${f.title}` : ""}${f.text ? ` about ${f.text}` : ""}`, { look: !!f.busy });
         const labels = () => w.spec.items.map((i) => i.label);
         const pickable = () => w.spec.items.map((i) => (i.kind === -1 ? "\u0000separator" : i.label));
         return {

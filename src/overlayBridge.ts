@@ -310,10 +310,12 @@ export class OverlayBridge extends EventEmitter implements Presence {
         const started = () => proc.pid !== undefined;
         this.exited = new Promise((resolve) => { proc.on("exit", () => resolve()); proc.on("error", () => { if (!started()) { resolve(); } }); });
         let errors = "";
-        proc.stdout!.on("data", (d) => this.opts.log(`[overlay] ${String(d).trim()}`));
+        // (Electron writes a blank line or two of its own)
+        const say = (tag: string, d: unknown) => { const text = String(d).trim(); if (text) { this.opts.log(`[${tag}] ${text}`); } };
+        proc.stdout!.on("data", (d) => say("overlay", d));
         proc.stderr!.on("data", (d) => {
             if (errors.length < 8192) { errors += String(d); }
-            this.opts.log(`[overlay err] ${String(d).trim()}`);
+            say("overlay err", d);
         });
         // An executable that can't be run (not one, or gone) never exits: without this the session
         // would go on with a mind and no body.

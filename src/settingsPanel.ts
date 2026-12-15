@@ -88,6 +88,10 @@ async function manageAccounts(): Promise<void> {
 
 /** How long the window trusts the plan's models it listed. */
 const PLAN_MODELS_TTL_MS = 10 * 60_000;
+/** How long the window waits for a listing before it shows without it (see `listing`). */
+const LISTING_WAIT_MS = 300;
+
+type Answer<T> = { ok: true; value: T } | { ok: false; error: string };
 
 /** The window's sections, which a link can open it at (euterpe.openSettings "mascot"); "provider": the mind's provider, and its key or sign-in. */
 const SECTIONS = ["provider", "persona", "mascot", "mind", "reading", "setup"];
@@ -106,6 +110,8 @@ export class SettingsPanel implements vscode.Disposable {
     private detected: { key: string; result: Promise<ClaudeFound>; found?: ClaudeFound } | undefined;
     /** The models the ChatGPT plan offers, as last listed for its account. */
     private plan: { account: string; at: number; models: Promise<PlanModel[]> } | undefined;
+    /** What each listing answered last (by what it lists): shown while it's asked again. */
+    private readonly answers = new Map<string, Answer<unknown>>();
 
     /** Open the window (or bring it forward), at `section` if one is named. */
     static show(host: SettingsHost, section?: unknown): void {
@@ -389,31 +395,47 @@ export class SettingsPanel implements vscode.Disposable {
         const liveModel = live?.model;
         const modelKey = modelSetting(provider);
         // On a ChatGPT plan or GitHub Copilot, the models it offers (Euterpe picks one for an empty setting).
+        // (undefined while they're on the way)
         let listed: ModelView[] | undefined;
         let copilot: SettingsState["copilot"];
         let antigravity: SettingsState["antigravity"];
+        let pending = false;
         if (provider === "antigravity") {
-            const found = await host.antigravity();
-            listed = found.ok ? agyChoices(found.models) : [];
-            antigravity = found.ok
-                ? { ok: true, version: found.agy.version, text: `In use: Antigravity CLI ${found.agy.version}, ${found.agy.path}` }
-                : { ok: false, missing: found.missing, text: found.message };
+            const got = await this.listing(`agy:${values.agyPath ?? ""}`, () => host.antigravity());
+            pending = !got;
+            if (got?.ok) {
+                const found = got.value;
+                listed = found.ok ? agyChoices(found.models) : [];
+                antigravity = found.ok
+                    ? { ok: true, version: found.agy.version, text: `In use: Antigravity CLI ${found.agy.version}, ${found.agy.path}` }
+                    : { ok: false, missing: found.missing, text: found.message };
+            } else if (got) {
+                listed = [];
+                antigravity = { ok: false, text: got.error };
+            }
         } else if (provider === "openai" && api.endpoint?.chatgpt && api.account) {
-            const plan = await this.planModels(api);
-            listed = plan?.map((m) => ({ id: m.id, name: m.name, detail: m.detail, ...(m.context ? { context: m.context } : {}) })) ?? [];
+            const got = await this.listing(`plan:${api.account.email ?? ""}`, () => this.planModels());
+            pending = !got;
+            if (got && !got.ok) { api.modelsProblem = got.error; }
+            listed = !got ? undefined : got.ok ? got.value?.map((m) => ({ id: m.id, name: m.name, detail: m.detail, ...(m.context ? { context: m.context } : {}) })) ?? [] : [];
         } else if (provider === "copilot") {
-            try {
+            const got = await this.listing("copilot", async () => {
                 const models = await host.copilotModels();
+                return { models, account: models.length ? await githubAccount() : undefined };
+            });
+            pending = !got;
+            if (got?.ok) {
+                const { models, account } = got.value;
                 const pick = copilotDefault(models);
                 listed = models.map((m) => ({
                     id: m.id, name: m.name, detail: copilotDetail(m, pick),
                     ...(m.maxInputTokens > 0 ? { context: m.maxInputTokens } : {}),
                     ...(m.longContext ? { longContext: m.longContext } : {}),
                 }));
-                copilot = models.length ? { account: await githubAccount() } : { problem: COPILOT_SIGNED_OUT };
-            } catch (err) {
+                copilot = models.length ? { account } : { problem: COPILOT_SIGNED_OUT };
+            } else if (got) {
                 listed = [];
-                copilot = { problem: (err as Error).message };
+                copilot = { problem: got.error };
             }
         }
         return {
@@ -434,6 +456,7 @@ export class SettingsPanel implements vscode.Disposable {
             mascots: listMascots(md.bundled, md.mine, provider).map(mascotView),
             mascot: live?.wearing.id ?? chooseMascot(String(values.mascot ?? ""), md.bundled, md.mine, provider).mascot.id,
             defaultMascot: DEFAULT_MASCOT,
+            ...(pending ? { modelsPending: true } : {}),
             models: modelViews(liveModel ?? String(values[modelKey] ?? ""), provider, listed),
             modelDefault: provider === "copilot" ? copilotDefault(listed ?? []) ?? "" : provider === "antigravity" ? "" : listed ? planDefault(listed) ?? "" : defaultModel(provider),
             modelProblem: modelProblem(provider, String(values[modelKey] ?? ""), api, listed),
@@ -462,9 +485,9 @@ export class SettingsPanel implements vscode.Disposable {
 
     /**
      * The models the ChatGPT plan offers, listed once in a while for the account signed in; undefined
-     * when nobody is signed in, or they couldn't be listed (`api.modelsProblem` says why).
+     * when nobody is signed in. Throws why they couldn't be listed.
      */
-    private async planModels(api: ApiView): Promise<PlanModel[] | undefined> {
+    private async planModels(): Promise<PlanModel[] | undefined> {
         const login = await this.host.chatgptLogin();
         if (!login) { return undefined; }
         let plan = this.plan;
@@ -474,12 +497,31 @@ export class SettingsPanel implements vscode.Disposable {
             // A failure is shown once, then listed again at the next look.
             models.catch(() => { if (this.plan?.models === models) { this.plan = undefined; } });
         }
-        try {
-            return await plan.models;
-        } catch (err) {
-            api.modelsProblem = (err as Error).message;
-            return undefined;
+        return plan.models;
+    }
+
+    /**
+     * What `list` answers, if it does in a moment; else what it answered last (undefined: nothing
+     * yet), and the window shows the new answer once it comes. GitHub Copilot's models wait on
+     * Copilot, which can take minutes to start, and the others on a CLI or the network: the window
+     * never waits for them.
+     */
+    private async listing<T>(key: string, list: () => Promise<T>): Promise<Answer<T> | undefined> {
+        const answer = list().then((value): Answer<T> => ({ ok: true, value }), (err: Error): Answer<T> => ({ ok: false, error: err.message }));
+        let timer: NodeJS.Timeout | undefined;
+        const quick = await Promise.race([answer, new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), LISTING_WAIT_MS); })]);
+        clearTimeout(timer);
+        if (quick) {
+            this.answers.set(key, quick);
+            return quick;
         }
+        void answer.then((a) => {
+            if (SettingsPanel.current !== this) { return; }
+            const was = this.answers.get(key);
+            this.answers.set(key, a);
+            if (JSON.stringify(a) !== JSON.stringify(was)) { this.scheduleRefresh(); }
+        });
+        return this.answers.get(key) as Answer<T> | undefined;
     }
 
     private paths(values: Record<SettingKey, SettingValue>): Record<PathSetting, PathView> {

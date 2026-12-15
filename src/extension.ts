@@ -20,7 +20,7 @@ import { Look, PANEL_VIEW, PanelHost } from "./panel";
 import { choosePersonaCommand, importPersona, newPersona } from "./personaCommands";
 import { breaksTheIce, haveMet, markMet } from "./prompt";
 import { EditProposals } from "./proposals";
-import { CHATGPT_SECRET, Endpoint, endpointFor, Provider, providerFor, secretName } from "./providers";
+import { CHATGPT_SECRET, Endpoint, endpointFor, Provider, providerFor, providerName, secretName } from "./providers";
 import { contextFor, contextLabel, defaultContext } from "./reading";
 import { isWatchable } from "./sensors";
 import { SettingsHost, SettingsPanel } from "./settingsPanel";
@@ -30,6 +30,11 @@ import { readModelCache } from "./vscodeModels";
 
 let session: WritingSession | null = null;
 let starting = false;
+/**
+ * The wake whose mind is on the way: given up if the writer ended the session first, and then what
+ * stands in the way of the mind goes to the log, not to the settings window, minutes later.
+ */
+let wake: { givenUp: boolean } | null = null;
 /**
  * A session the writer asked for in Restricted Mode ({ uri, at }, in workspaceState; uri null: no
  * document open): it starts if they trust the folder within TRUST_WAIT_MS. Kept there rather than in
@@ -89,6 +94,8 @@ async function endedSignIn(): Promise<EndedLogin | undefined> {
 }
 /** The panel's word on what stands in the way is looked at again after this long, when it comes into sight. */
 const HOME_CHECK_MS = 60_000;
+/** Waking takes this long: she says what she waits for, wherever she is. */
+const WAITING_NAMED_MS = 2_000;
 /** Euterpe's home has been shown once (it comes into sight at the first start, met or not). */
 const PANEL_SHOWN = "euterpe.panelShown";
 /** What the choosers and the settings window work with. */
@@ -384,18 +391,26 @@ async function startSession(document?: vscode.TextDocument): Promise<void> {
     try {
         const provider = providerFor(vscode.workspace.getConfiguration("euterpe").get("provider"));
         setStatus("starting");   // the avatar's runtime may have to finish unpacking first (macOS)
-        // The mind first: one that can't run sends the writer to the settings.
-        const mind = await obtainMind(provider);
-        if (!mind) { return; }
         const electron = await obtainElectron();
         if (!electron) { return; }
+        // Her body comes at once, asleep, and can be carried out of the panel; the mind when it can
+        // (GitHub Copilot can take minutes to list its models while it starts). One that can't run
+        // sends the writer to the settings, and she sleeps on.
+        const w = { givenUp: false };
+        wake = w;
+        const mind = obtainMind(provider).catch((err: Error) => {
+            log(`the mind couldn't start: ${err.stack ?? err.message}`);
+            if (!w.givenUp) { void vscode.window.showErrorMessage(`Euterpe failed to start: ${err.message}`); }
+            return null;
+        }).finally(() => { if (wake === w) { wake = null; } });
         const home = memoryDir();
         let met = haveMet(home);
         const first = !met;
-        const s = new WritingSession(doc, root, { electronPath: electron, mind, panel: panelHost, firstMeeting: first }, {
+        const s = new WritingSession(doc, root, { electronPath: electron, provider, mind, panel: panelHost, firstMeeting: first }, {
             log,
             onLeaving: () => { if (session === s) { setStatus("leaving"); } },
             onEnded: () => {
+                if (wake === w) { w.givenUp = true; }
                 if (session === s) {
                     session = null;
                     setStatus("idle");
@@ -416,6 +431,9 @@ async function startSession(document?: vscode.TextDocument): Promise<void> {
         });
         session = s;
         setStatus("starting");
+        // (waking takes a while: she says what she waits for)
+        const waiting = setTimeout(() => s.waiting(providerName(provider)), WAITING_NAMED_MS);
+        void mind.finally(() => clearTimeout(waiting));
         if (vscode.workspace.getConfiguration("euterpe").get<boolean>("debugMind")) {
             output.show(true);
         }
@@ -784,6 +802,10 @@ async function setUpCopilot(): Promise<void> {
  * with the way to fix it (the log says what it was). No dialog in the writer's way.
  */
 function showSettings(why: string, section: "provider" | "mind"): void {
+    if (wake?.givenUp) {
+        log(`(the session was ended before its mind came) ${why}`);
+        return;
+    }
     log(`Euterpe's settings, at ${section === "provider" ? "the choice of mind" : "the model"}: ${why}`);
     SettingsPanel.show(host, section);
 }
@@ -907,6 +929,11 @@ async function endSession(): Promise<void> {
 async function talk(): Promise<void> {
     if (!session) {
         if (!starting) { await startSession(); }
+        return;
+    }
+    // (asleep while her mind is on the way: the panel says what she waits for)
+    if (starting) {
+        void panelHost.reveal();
         return;
     }
     const s = session;

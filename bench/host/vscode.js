@@ -958,8 +958,12 @@ function createVscode(bench) {
     function selectChatModels(selector = {}) {
         const fits = (m) => (!selector.vendor || selector.vendor === COPILOT_VENDOR) && (!selector.id || selector.id === m.id)
             && (!selector.family || selector.family === (m.family ?? m.id)) && (!selector.version || selector.version === (m.version ?? m.id));
-        return Promise.resolve((copilot().models || []).filter(fits).map(chatModel));
+        const answer = () => (copilot().models || []).filter(fits).map(chatModel);
+        // Copilot still starting (world.copilot.starting): VS Code's answer waits for it, as long as it takes.
+        if (copilot().starting) { return new Promise((resolve) => copilotStarted.push(() => resolve(answer()))); }
+        return Promise.resolve(answer());
     }
+    const copilotStarted = [];
 
     /** Whether VS Code lets the extension use a model: true, false (declined), or undefined (it hasn't asked yet). */
     const languageModelAccess = {
@@ -1052,7 +1056,8 @@ function createVscode(bench) {
     /** The world's Copilot changes (a sign-in, a plan, a policy; VS Code's answer to the writer): as VS Code says it. */
     function setCopilot(patch) {
         Object.assign(world.copilot, patch);
-        if ("models" in patch) { ev.lmModels.fire(); }
+        if ("starting" in patch && !patch.starting) { for (const answer of copilotStarted.splice(0)) { answer(); } }
+        if ("models" in patch || "starting" in patch) { ev.lmModels.fire(); }
         if ("access" in patch) { ev.lmAccess.fire(); }
     }
 

@@ -317,6 +317,7 @@
                 ${state.modelProblem ? need(state.modelProblem) : ""}
                 ${models.length ? h`<div class="grid grid-choices">${models}</div>` : ""}
                 ${copilotProblem ? h`<p class="muted small">Copilot's models appear here once you're signed in.</p>` : ""}
+                ${state.modelsPending ? h`<p class="muted small">${onCopilot() ? "Copilot's models appear here once it answers." : onAgy() ? "Antigravity's models appear here once its CLI lists them." : "Your plan's models appear here once ChatGPT answers."}</p>` : ""}
                 ${agyProblem ? h`<p class="muted small">Antigravity's models appear here once its CLI lists them.</p>` : ""}
                 ${onCopilot() || onAgy() ? "" : signedOut ? h`<p class="muted small">Sign in with ChatGPT to see the models your plan offers.</p>` : h`<form class="other-model" data-form="model">
                     <label for="other-model">${another}</label>
@@ -387,7 +388,8 @@
         const account = state.copilot && state.copilot.account;
         return h`<div class="field">
                 <div class="field-label">GitHub Copilot</div>
-                ${problem ? need(problem, h`<button class="btn btn-primary" data-run="setUpCopilot">Set Up Copilot…</button>`)
+                ${state.modelsPending ? h`<p class="key-line"><span class="key-dot" aria-hidden="true"></span>Waiting for GitHub Copilot…</p>`
+                    : problem ? need(problem, h`<button class="btn btn-primary" data-run="setUpCopilot">Set Up Copilot…</button>`)
                     : h`<p class="key-line"><span class="key-dot key-set" aria-hidden="true"></span><span>Signed in${account ? h` as <strong>${account}</strong>` : ""}, in VS Code.</span>
                         <button class="link" data-run="manageAccounts">Manage accounts</button></p>`}
             </div>`;

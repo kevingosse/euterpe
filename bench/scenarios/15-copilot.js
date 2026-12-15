@@ -1,7 +1,7 @@
 // Chapter 15: Euterpe's mind on the models the writer's GitHub Copilot plan offers in VS Code.
 "use strict";
 
-const { HELLO, wake, startSession, settingsInstead, chat } = require("./lib");
+const { HELLO, wake, startSession, settingsInstead, chat, panelShows, carryOut } = require("./lib");
 
 /** On Copilot, signed in to it; `access`: VS Code's answer to Euterpe (the world's: allowed; undefined: it hasn't asked yet). */
 const copilot = (extra = {}) => ({ provider: "copilot", ...extra });
@@ -224,11 +224,104 @@ module.exports = {
             },
         },
         {
+            id: "copilot-starting",
+            title: "GitHub Copilot takes its time",
+            summary: "Right after VS Code starts, Copilot can take a while to list its models (minutes, on a slow network). The settings window shows at once and says it's waiting. Woken, Euterpe sleeps on till her mind is there, and can be carried out of the panel meanwhile: her window, her bubble and the panel say what she waits for. She wakes where she is once Copilot answers.",
+            world: copilot({ copilot: { access: true, starting: true } }),
+            async run(t) {
+                await open(t);
+                await t.webview.do("wait", ".key-line");
+                await t.webview.do("top");
+                await t.screen("settings", "The settings window, while Copilot starts", "It doesn't wait for Copilot to draw: Copilot's line says what it waits for.");
+                await t.webview.do("scroll", "#mind");
+                await t.screen("settings-models", "Its models, not yet", "Until Copilot answers.");
+                const first = t.mind.turn({ kind: "session_start" });
+                await wake(t);
+                await panelShows(t, (h) => /Waiting for/.test(h.wake || ""), "what Euterpe waits for", 10_000);
+                await t.screen("panel", "Waking, while Copilot starts", "She sleeps on till her mind is there. Two seconds on, the button says what she waits for. She can be carried out of the panel meanwhile.");
+                await carryOut(t);
+                await t.overlay.bubble();
+                await t.panel.chat("Waiting for GitHub Copilot");
+                await t.screen("carried-out", "Carried out, still asleep", "Her window takes her, asleep, and her bubble says what she waits for, till she wakes. The panel's chat says it too, while she's away.");
+                t.run("euterpe.chooseModel");
+                await t.quickPick({ title: "Euterpe's Model", busy: true });
+                await t.screen("choose-model", "Choose Model, while Copilot starts", "It opens at once, and says what it waits for.");
+                t.copilot({ starting: false });
+                const qp = await t.quickPick({ title: "Euterpe's Model" });
+                await t.screen("choose-model-listed", "Copilot answered", "Its models come into the open list.");
+                qp.hide();
+                const turn = await first;
+                const answered = t.session.response();
+                turn.reply(COPILOT_HELLO);
+                await answered;
+                await t.overlay.bubble();
+                if (!t.away()) { throw new t.ScenarioError("Euterpe should have woken in her window"); }
+                await t.screen("awake", "Copilot answered", "She wakes where she is, in her window, and says hello.");
+                await t.webview.do("wait", '[data-set="copilotModel"]');
+                await t.webview.do("scroll", "#mind");
+                await t.screen("answered", "The settings window, Copilot's models in", "The window lists them as soon as Copilot answers.");
+            },
+        },
+        {
+            id: "copilot-starting-signed-out",
+            title: "GitHub Copilot takes its time, then isn't signed in",
+            summary: "Woken while Copilot starts, Euterpe is carried out of the panel asleep; then Copilot answers that the writer isn't signed in. Her window lets her go back to the panel, asleep, and the settings window says why.",
+            world: copilot({ copilot: { access: true, starting: true, models: [] } }),
+            async run(t) {
+                await wake(t);
+                await panelShows(t, (h) => /Waiting for/.test(h.wake || ""), "what Euterpe waits for", 10_000);
+                await carryOut(t);
+                t.copilot({ starting: false });
+                await t.session.ended();
+                await t.webview.do("wait", ".need");
+                await panelShows(t, (h) => h.mode === "asleep" && /Wake Euterpe/.test(h.wake || ""), "Euterpe asleep in the panel");
+                if (t.away()) { throw new t.ScenarioError("Euterpe should be back in the panel"); }
+                await t.webview.do("top");
+                await t.screen("signed-out", "Not signed in, after the wait", "Her window lets her go, back to the panel, asleep; the settings window opens where it says what stands in the way.");
+            },
+        },
+        {
+            id: "copilot-starting-ended",
+            title: "Ending the session while Euterpe waits for Copilot",
+            summary: "Woken while Copilot starts, carried out asleep, then sent back (End session, in the panel). When Copilot answers, nothing comes of it: no session, no settings window. Woken again, she comes as usual.",
+            world: copilot({ copilot: { access: true, starting: true } }),
+            async run(t) {
+                await wake(t);
+                await panelShows(t, (h) => /Waiting for/.test(h.wake || ""), "what Euterpe waits for", 10_000);
+                await carryOut(t);
+                await t.panel.do("click", "#bar-end");
+                await t.session.ended();
+                await panelShows(t, (h) => h.mode === "asleep" && /Wake Euterpe/.test(h.wake || ""), "Euterpe asleep in the panel");
+                t.copilot({ starting: false });
+                await t.wait(1500);
+                if (t.context()["euterpe.sessionActive"]) { throw new t.ScenarioError("no session should start once the writer ended it"); }
+                if (t.webview.panel()) { throw new t.ScenarioError("the settings window shouldn't open for a session the writer ended"); }
+                await t.screen("ended", "Sent back before her mind came", "She's back in the panel, asleep, and stays so when Copilot answers.");
+                await startSession(t, { hello: COPILOT_HELLO });
+                await t.screen("again", "Woken again", "As usual, now that Copilot is up.");
+            },
+        },
+        {
             id: "copilot-check-ok",
             title: "Check Setup, all good",
             summary: "Copilot's models listed, Euterpe's pick among them, VS Code letting Euterpe use them.",
             world: allowed(),
             async run(t) { await check(t, "ok", "All set, on Copilot", "Copilot's models, and the one Euterpe would use.", { verdict: false }); },
+        },
+        {
+            id: "copilot-check-starting",
+            title: "Check Setup, while Copilot starts",
+            summary: "Copilot takes a while to list its models: two seconds on, a notification says what the check waits for, and goes once it's done.",
+            world: allowed({ copilot: { access: true, starting: true } }),
+            async run(t) {
+                t.run("euterpe.checkSetup");
+                const p = await t.progress({ title: /waiting for GitHub Copilot/, timeout: 10_000 });
+                await t.screen("waiting", "Waiting for Copilot", "Two seconds on, a notification says what the check waits for.");
+                t.copilot({ starting: false });
+                await p.done;
+                await t.notification({ text: /Euterpe is all set/ });
+                await t.screen("verdict", "Copilot answered", "The notification goes, and the verdict comes.");
+            },
         },
         {
             id: "copilot-check-declined",

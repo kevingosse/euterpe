@@ -194,6 +194,8 @@ export interface SettingsState {
     /** The provider's default body: what a pack that doesn't hold up leaves on stage. */
     defaultMascot: string;
     models: ModelView[];
+    /** The models GitHub Copilot, Antigravity or a ChatGPT plan offers are on the way: the window shows them when they come. */
+    modelsPending?: boolean;
     /** What an empty model setting means: Euterpe's default on Claude and on OpenAI's API, its pick on a ChatGPT plan or GitHub Copilot, none elsewhere. */
     modelDefault: string;
     /** Why no session could start on the model as set: none named where there's no default, one GitHub Copilot doesn't offer, a plan that offers none. */
@@ -240,7 +242,9 @@ export function modelViews(current: string, provider: Provider = "claude", liste
         ? modelsFor("claude").map((m) => ({ id: m.id, name: m.name, detail: m.detail }))
         : listed ? [...listed] : [];
     if (current.trim() && !views.some((v) => sameModel(v.id, current))) {
-        views.push({ id: current.trim(), name: modelName(current, provider), detail: provider === "copilot" ? "GitHub Copilot doesn't offer it here" : provider === "antigravity" ? "Antigravity doesn't offer it here" : provider === "claude" ? "A model you named" : "The model you named" });
+        // (Copilot's or Antigravity's models not listed yet: whether it offers this one isn't known)
+        const unknown = !listed && (provider === "copilot" || provider === "antigravity");
+        views.push({ id: current.trim(), name: modelName(current, provider), detail: unknown ? "" : provider === "copilot" ? "GitHub Copilot doesn't offer it here" : provider === "antigravity" ? "Antigravity doesn't offer it here" : provider === "claude" ? "A model you named" : "The model you named" });
     }
     return views;
 }

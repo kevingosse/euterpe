@@ -18,6 +18,8 @@ import type { Provider } from "./providers";
 export const PANEL_VIEW = "euterpe.panel";
 /** Where the writer put Clawd down in it last (globalState). */
 const SPOT = "euterpe.panelSpot";
+/** Let go out of the panel this long before her window could come: she stays in the panel. */
+const STALE_DROP_MS = 5_000;
 
 type Spot = { fx: number; fy: number };
 type Worn = { id: string; pack: object | null };
@@ -69,8 +71,9 @@ export class PanelHost implements vscode.WebviewViewProvider {
     private home: HomeState = { state: "asleep", problem: null };
     /** Where the page is on the screen, as it last said. */
     rect: PanelRect | null = null;
-    /** Picked up asleep: what the session that wakes her hears once it's there. */
+    /** Picked up asleep: what the session that wakes her hears once it's there, and when it was last said. */
     private carried: FromPanel[] = [];
+    private carriedAt = 0;
 
     constructor(private readonly state: vscode.Memento, private readonly hooks: HomeHooks) {}
 
@@ -127,8 +130,14 @@ export class PanelHost implements vscode.WebviewViewProvider {
         old?.lost();
         if (this.view && lookKey(bridge.look) !== this.worn) { this.render(bridge.look); }
         else if (this.ready) { bridge.opened(); }
-        // (she was carried out of the panel to wake her: her window takes her there)
-        for (const m of this.carried.splice(0)) { bridge.receive(m); }
+        // (she was carried out of the panel to wake her: her window takes her there. The last time
+        // she was picked up is the one that counts, and not if they let her go a while ago, waking
+        // took that long: she stays in the panel.)
+        const carried = this.carried.splice(0);
+        const gesture = carried.slice(Math.max(0, carried.map((m) => m.type).lastIndexOf("carry")));
+        const stale = gesture[gesture.length - 1]?.type === "drop" && Date.now() - this.carriedAt > STALE_DROP_MS;
+        if (stale) { this.hooks.log("let go out of the panel a while ago: she wakes in it"); }
+        else { for (const m of gesture) { bridge.receive(m); } }
         if (reveal) { await this.reveal(); }
     }
 
@@ -210,17 +219,22 @@ export class PanelHost implements vscode.WebviewViewProvider {
         // moment), should they carry her out of the panel.
         switch (msg.type) {
             case "carry":
-                if (this.carried.length || this.hooks.pickedUp()) { this.carried.push(msg); }
+                if (this.carried.length || this.hooks.pickedUp()) { this.carry(msg); }
                 return;
             case "out": {
                 const at = validAt(msg.at);
-                if (at && this.carried.length) { this.carried.push({ type: "out", at }); }
+                if (at && this.carried.length) { this.carry({ type: "out", at }); }
                 return;
             }
             case "in": case "drop":
-                if (this.carried.length) { this.carried.push(msg); }
+                if (this.carried.length) { this.carry(msg); }
                 return;
         }
+    }
+
+    private carry(msg: FromPanel): void {
+        this.carried.push(msg);
+        this.carriedAt = Date.now();
     }
 }
 
@@ -242,8 +256,8 @@ export class PanelBridge extends EventEmitter implements Presence {
     constructor(private readonly panel: PanelHost, readonly look: Look, private readonly opts: {
         /** The session's scene: a page VS Code made again shows the session so far. */
         scene: Scene;
-        /** Where she is at first: in the panel, or away in her window (woken by being carried out). */
-        mode: "here" | "away";
+        /** Where she is at first: asleep in the panel while the mind gets ready, in it, or away in her window. */
+        mode: PanelMode;
         /** The view comes into sight as the session starts. */
         reveal: boolean;
         log: (msg: string) => void;
@@ -260,8 +274,8 @@ export class PanelBridge extends EventEmitter implements Presence {
         this.post(msg);
     }
 
-    /** Euterpe in the panel, or away in her window; back in it where the writer put her down (`at`). */
-    setMode(mode: "here" | "away", at?: { cx: number; cy: number }): void {
+    /** Euterpe in the panel (asleep while the mind gets ready), or away in her window; back in it where the writer put her down (`at`). */
+    setMode(mode: PanelMode, at?: { cx: number; cy: number }): void {
         this.mode = mode;
         this.post({ type: "mode", mode, ...(at ? { at } : {}) });
     }

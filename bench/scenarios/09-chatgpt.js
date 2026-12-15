@@ -219,8 +219,8 @@ module.exports = {
                 await t.screen("session", "On the plan", "Piper, in periwinkle.");
                 t.world.spec.network = { ...(t.world.spec.network || {}), hold: ["/models"] };
                 t.run("euterpe.chooseModel");
-                await t.wait(800);
-                await t.screen("listing", "Listing the plan's models", "While Choose Model asks the plan for its models, the status bar says so (the bench holds the answer here).");
+                await t.quickPick({ title: "Euterpe's Model", busy: true });
+                await t.screen("listing", "Listing the plan's models", "Choose Model opens at once, and says what it waits for while the plan lists its models (the bench holds the answer here).");
                 t.release("network");
                 const qp = await t.quickPick({ title: "Euterpe's Model" });
                 await t.screen("models", "The plan's models", "Listed from the plan (the bench's catalog), with OpenAI's names and descriptions; models made for a specialty are left out.");

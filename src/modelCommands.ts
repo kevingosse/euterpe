@@ -7,7 +7,7 @@ import { planDefault, PlanModel } from "./chatgpt";
 import { updateSetting } from "./config";
 import { COPILOT_SIGNED_OUT, copilotDefault, copilotDetail, CopilotModel } from "./copilot";
 import { defaultModel, ModelChoice, modelName, modelSetting, modelsFor, sameModel } from "./models";
-import { Endpoint, endpointFor, Provider, providerFor } from "./providers";
+import { Endpoint, endpointFor, Provider, providerFor, providerName } from "./providers";
 import { WritingSession } from "./session";
 
 export interface ModelHost {
@@ -44,16 +44,40 @@ export async function chooseModelCommand(host: ModelHost): Promise<void> {
     const endpoint = provider === "openai" ? endpointNow() : null;
     const openai = !!endpoint?.openai, plan = !!endpoint?.chatgpt;
     let picks: readonly ModelChoice[] = modelsFor(provider);
+    // It opens at once: a list that takes a while to come (GitHub Copilot starting, say) comes into it.
+    const qp = vscode.window.createQuickPick<Item>();
+    qp.title = "Euterpe's Model";
+    qp.matchOnDetail = true;
+    let gone = false;
+    const picked = new Promise<Item | undefined>((resolve) => {
+        qp.onDidAccept(() => { if (qp.selectedItems[0]) { resolve(qp.selectedItems[0]); } });
+        qp.onDidHide(() => { gone = true; resolve(undefined); });
+    });
+    /** Closes the quick pick: whether the writer had already (disposing it hides it too). */
+    const close = (): boolean => {
+        const left = gone;
+        qp.dispose();
+        return left;
+    };
+    const fail = (err: unknown) => {
+        if (!close()) { void vscode.window.showErrorMessage((err as Error).message); }
+    };
+    if (copilot || agy || endpoint) {
+        qp.busy = true;
+        qp.placeholder = `Waiting for ${plan ? "your ChatGPT plan" : endpoint ? endpoint.name : providerName(provider)}…`;
+        qp.show();
+    }
     if (copilot) {
         try {
             const offered = await host.copilotModels();
             const pick = copilotDefault(offered);
             picks = offered.map((m) => ({ id: m.id, name: m.name, detail: copilotDetail(m, pick) }));
         } catch (err) {
-            void vscode.window.showErrorMessage((err as Error).message);
+            fail(err);
             return;
         }
         if (!picks.length) {
+            if (close()) { return; }
             const pick = await vscode.window.showErrorMessage(COPILOT_SIGNED_OUT, "Set Up Copilot");
             if (pick) { await host.setUpCopilot(); }
             return;
@@ -62,25 +86,26 @@ export async function chooseModelCommand(host: ModelHost): Promise<void> {
         try {
             picks = agyChoices(await host.agyModels());
         } catch (err) {
-            void vscode.window.showErrorMessage((err as Error).message);
+            fail(err);
             return;
         }
     } else if (plan) {
         try {
-            picks = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: "Listing your plan's models" }, () => host.planModels());
+            picks = await host.planModels();
         } catch (err) {
-            void vscode.window.showErrorMessage((err as Error).message);
+            fail(err);
             return;
         }
     } else if (endpoint) {
         try {
-            const ids = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: `Listing ${endpoint.name}'s models` }, () => host.apiModels());
-            picks = ids.map((id) => ({ id, name: id, detail: "" }));
+            picks = (await host.apiModels()).map((id) => ({ id, name: id, detail: "" }));
         } catch (err) {
             // (a model can still be named)
+            if (gone) { close(); return; }
             void vscode.window.showWarningMessage((err as Error).message);
         }
     }
+    if (gone) { close(); return; }   // (the writer didn't wait)
     const live = host.session();
     const current = (live?.provider === provider ? live.model : undefined) ?? (cfg.get<string>(modelSetting(provider)) ?? "").trim();
     const shown = current || (copilot ? copilotDefault(picks) ?? "" : plan ? planDefault(picks) ?? "" : defaultModel(provider));
@@ -98,20 +123,15 @@ export async function chooseModelCommand(host: ModelHost): Promise<void> {
         );
     }
 
-    const qp = vscode.window.createQuickPick<Item>();
-    qp.title = "Euterpe's Model";
     qp.placeholder = `The ${claude ? "Claude " : ""}model Euterpe thinks with: now ${modelName(shown, provider)}`;
-    qp.matchOnDetail = true;
     qp.items = items;
     qp.activeItems = items.filter((i) => i.description === "current");
-    const picked = await new Promise<Item | undefined>((resolve) => {
-        qp.onDidAccept(() => resolve(qp.selectedItems[0]));
-        qp.onDidHide(() => resolve(undefined));
-        qp.show();
-    });
+    qp.busy = false;
+    qp.show();
+    const chosen = await picked;
     qp.dispose();
-    if (!picked) { return; }
-    const model = picked.other
+    if (!chosen) { return; }
+    const model = chosen.other
         ? (await vscode.window.showInputBox({
             title: "Euterpe's Model",
             prompt: claude ? "A model name Claude Code knows, as for claude --model" : `A model name ${who} knows, as its API names it`,
@@ -119,8 +139,8 @@ export async function chooseModelCommand(host: ModelHost): Promise<void> {
             value: picks.some((m) => sameModel(m.id, shown)) ? "" : shown,
             validateInput: (v) => (/\s/.test(v.trim()) ? "A model name is one word, with no spaces." : null),
         }))?.trim()
-        : picked.model;
-    if (model === undefined || (picked.other && !model) || sameModel(model, shown)) { return; }
+        : chosen.model;
+    if (model === undefined || (chosen.other && !model) || sameModel(model, shown)) { return; }
     await useModel(host, model);
 }
 

@@ -250,6 +250,7 @@
     // invisible text, so the bubble has its final size from the first frame.
     function showBubble(text, offers = [], error = false) {
         clearTimeout(hideTimer);
+        bubble.classList.remove("waiting");
         stopTyping();
         bubble.classList.remove("hidden", "leaving");
         bubble.classList.toggle("error", error);
@@ -295,6 +296,7 @@
     // Hide once the bubble has finished typing plus its reading time, never mid-sentence.
     function scheduleHide(minSeconds = 0) {
         clearTimeout(hideTimer);
+        if (bubble.classList.contains("waiting")) return;   // (till she wakes)
         const typingLeft = Math.max(0, typingEndsAt - Date.now()) / 1000;
         const delay = Math.max(minSeconds, typingLeft + readingTime(bubbleText));
         hideTimer = setTimeout(() => hideBubble(), delay * 1000);
@@ -315,7 +317,7 @@
     bubble.addEventListener("mouseenter", () => clearTimeout(hideTimer));
     // brushing past it shouldn't cut a long message short: at least 5 s more, and never mid-typing
     bubble.addEventListener("mouseleave", () => {
-        if (bubble.classList.contains("hidden")) return;
+        if (bubble.classList.contains("hidden") || bubble.classList.contains("waiting")) return;
         clearTimeout(hideTimer);
         const typingLeft = Math.max(0, typingEndsAt - Date.now()) / 1000;
         hideTimer = setTimeout(() => hideBubble(), Math.max(5, typingLeft + 5) * 1000);
@@ -530,11 +532,16 @@
                 break;
             case "shutdown":
                 // (in the panel she stays, asleep)
+                asleep = false;
+                waitingFor = null;
                 if (PANEL) fallAsleep();
                 else leave(!!msg.instant);
                 break;
             case "mode":
                 setMode(msg.mode, msg.at);
+                break;
+            case "sleep":
+                sleep(!!msg.on, msg.waiting || null);
                 break;
             case "home":
                 home = msg.home || home;
@@ -585,6 +592,55 @@
             director.setExpression(mood, now());   // instead of reading, as if waiting for a first answer
         }
         if (h.thinking) setThinking(true);
+        if (h.asleep) sleep(true, h.asleep.waiting || null);
+    }
+
+    // ---------- asleep while the session gets ready ----------
+    // Her mind is on the way (it can take a while: GitHub Copilot starting, say): she sleeps,
+    // wherever she is, and can be carried about. Once it takes a while, what she waits for is said:
+    // in her window, in her bubble; in the panel, on its button, or in the chat while she's away.
+    let asleep = false, waitingFor = null, waitRow = null;
+    function sleep(on, waiting) {
+        const t = now();
+        if (on) {
+            if (!asleep && !PANEL) director.setExpression("sleepy", t, { hold: true });
+            asleep = true;
+            waitingFor = waiting;
+        } else if (asleep) {
+            asleep = false;
+            waitingFor = null;
+            // (in the panel, she wakes as its mode changes)
+            if (!PANEL) {
+                director.play("stretch", t);
+                director.setExpression("reading", t + 1.2, { hold: true });
+            }
+        } else {
+            return;
+        }
+        if (PANEL) renderHome();
+        else showWaiting();
+    }
+    function showWaiting() {
+        if (asleep && waitingFor) {
+            showBubble(`Waiting for ${waitingFor}…`);
+            stopTyping();
+            clearTimeout(hideTimer);
+            bubble.classList.add("waiting");
+        } else if (bubble.classList.contains("waiting")) {
+            bubble.classList.remove("waiting");
+            hideBubble();
+        }
+    }
+    // (the panel's chat while she's away asleep: the line about what she waits for)
+    function renderWaitRow() {
+        const text = PANEL && mode === "away" && asleep && waitingFor ? `Waiting for ${waitingFor}…` : null;
+        if (!text) { waitRow?.remove(); waitRow = null; return; }
+        if (!waitRow || !waitRow.isConnected) {
+            waitRow = document.createElement("div");
+            waitRow.className = "msg system";
+            appendRow(waitRow);
+        }
+        waitRow.textContent = text;
     }
 
     // ---------- the panel's modes (VS Code's panel only) ----------
@@ -605,7 +661,8 @@
             director.play("stretch", t);
         }
         if (m === "asleep") {
-            // the session's over: she dozes off where she stands
+            // the session's over, or its mind is still on the way: she dozes where she stands (or
+            // where she was put down, back from her window)
             setThinking(false);
             closeChat();
             hideBubble(true);
@@ -613,6 +670,7 @@
             stageEl.style.visibility = "";
             if (was !== "away") director.play("yawn", t);
             director.setExpression("sleepy", t + (was === "away" ? 0 : 1.2), { hold: true });
+            if (at && Number.isFinite(at.cx) && Number.isFinite(at.cy)) standAt(at.cx, at.cy);
         } else if (m === "away") {
             // in her window: the panel keeps the chat
             stageEl.style.visibility = "hidden";
@@ -645,7 +703,8 @@
         }
         const wake = $("home-wake");
         wake.disabled = home.state === "waking";
-        wake.textContent = home.state === "waking" ? "Waking…" : "Wake Euterpe";
+        wake.textContent = home.state === "waking" ? (waitingFor ? `Waiting for ${waitingFor}…` : "Waking…") : "Wake Euterpe";
+        renderWaitRow();
         homeEl.classList.toggle("hidden", mode !== "asleep" && !p);
         barEl.classList.toggle("hidden", mode === "asleep");
         $("bar-move-label").textContent = mode === "away" ? "Call back" : "Let out";
@@ -685,6 +744,8 @@
         }
         taking = true;
         E.takeOver(at, drag);
+        // (asleep, she still says what she waits for)
+        if (asleep) showWaiting();
     }
     E.onShown?.(() => {
         if (!taking) return;

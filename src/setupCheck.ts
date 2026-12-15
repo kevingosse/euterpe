@@ -16,7 +16,7 @@ import { findElectron } from "./electronRuntime";
 import { modelName, sameModel } from "./models";
 import { apiModels } from "./openaiMind";
 import { choosePersona } from "./personas";
-import { Endpoint, endpointFor, providerFor } from "./providers";
+import { Endpoint, endpointFor, providerFor, providerName } from "./providers";
 import { memoryDir, resolveConfigDir } from "./session";
 
 export interface SetupContext {
@@ -41,59 +41,86 @@ export interface SetupContext {
 
 interface Line { ok: boolean; text: string }
 
+/** How long the check runs before a notification says it's at it. */
+const SLOW_CHECK_MS = 2_000;
+
+/** The API in the settings, by name ("your ChatGPT plan"), for a check that waits for it. */
+function endpointNamed(cfg: vscode.WorkspaceConfiguration): string | null {
+    try {
+        const endpoint = endpointFor(cfg.get<string>("openaiBaseUrl"));
+        return endpoint.chatgpt ? "your ChatGPT plan" : endpoint.name;
+    } catch {
+        return null;
+    }
+}
+
 export async function checkSetup(ctx: SetupContext): Promise<void> {
     const lines: Line[] = [];
     const add = (ok: boolean, text: string) => { lines.push({ ok, text }); };
     const cfg = vscode.workspace.getConfiguration("euterpe");
 
-    await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: "Checking Euterpe's setup" }, async () => {
-        if (vscode.env.remoteName) {
-            add(false, `This is a remote window (${vscode.env.remoteName}): Euterpe only supports local folders.`);
-        }
-        if (!vscode.workspace.isTrusted) {
-            add(false, "This folder isn't trusted (Restricted Mode): a session waits until you trust it, since Euterpe's mind reads its files with permission prompts off.");
-        }
-
-        const provider = providerFor(cfg.get("provider"));
-        if (provider === "claude") {
-            await checkClaude(cfg, ctx, add);
-        } else if (provider === "copilot") {
-            await checkCopilot(cfg, ctx, add);
-        } else if (provider === "antigravity") {
-            await checkAgy(cfg, ctx, add);
-        } else {
-            await checkApi(cfg, ctx, add);
-        }
-
-        try {
-            const electron = findElectron({ override: cfg.get<string>("electronPath") || "", extensionRoot: ctx.extensionRoot, storageDir: ctx.storageDir });
-            const run = ctx.runtime();
-            if (electron) {
-                add(true, `Avatar runtime: ${electron}`);
-            } else if (run.kind === "problem") {
-                add(false, run.message);
-            } else if (run.kind === "failed") {
-                add(false, `Euterpe's avatar couldn't be unpacked: ${run.message}`);
-            } else {
-                add(true, "Avatar runtime: unpacking Electron (once)");
+    // Once it takes a while (GitHub Copilot starting, say), a notification says what it waits for.
+    let waitingFor: string | null = null;
+    let checked!: () => void;
+    const done = new Promise<void>((resolve) => { checked = resolve; });
+    const slow = setTimeout(() => {
+        void vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Checking Euterpe's setup${waitingFor ? `: waiting for ${waitingFor}…` : "…"}` }, () => done);
+    }, SLOW_CHECK_MS);
+    try {
+        await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: "Checking Euterpe's setup" }, async () => {
+            if (vscode.env.remoteName) {
+                add(false, `This is a remote window (${vscode.env.remoteName}): Euterpe only supports local folders.`);
             }
-        } catch (err) {
-            add(false, (err as Error).message);
-        }
+            if (!vscode.workspace.isTrusted) {
+                add(false, "This folder isn't trusted (Restricted Mode): a session waits until you trust it, since Euterpe's mind reads its files with permission prompts off.");
+            }
 
-        const home = memoryDir();
-        const memory = path.join(home, "memory.md");
-        add(true, fs.existsSync(memory) ? `Memory: ${memory}` : `Memory: ${home} (Euterpe starts its memory there at the first session)`);
+            const provider = providerFor(cfg.get("provider"));
+            waitingFor = provider === "openai" ? endpointNamed(cfg) : providerName(provider);
+            if (provider === "claude") {
+                await checkClaude(cfg, ctx, add);
+            } else if (provider === "copilot") {
+                await checkCopilot(cfg, ctx, add);
+            } else if (provider === "antigravity") {
+                await checkAgy(cfg, ctx, add);
+            } else {
+                await checkApi(cfg, ctx, add);
+            }
+            waitingFor = null;
 
-        try {
-            const { persona, missing } = choosePersona(cfg.get<string>("persona") ?? "",
-                path.join(ctx.extensionRoot, "mind", "personas"), path.join(home, "personas"));
-            if (missing) { add(false, `The persona "${missing}" (euterpe.persona) isn't there: Euterpe will be ${persona.name}.`); }
-            else { add(true, `Persona: ${persona.name}${persona.bundled ? "" : ` (${persona.file})`}`); }
-        } catch (err) {
-            add(false, (err as Error).message);
-        }
-    });
+            try {
+                const electron = findElectron({ override: cfg.get<string>("electronPath") || "", extensionRoot: ctx.extensionRoot, storageDir: ctx.storageDir });
+                const run = ctx.runtime();
+                if (electron) {
+                    add(true, `Avatar runtime: ${electron}`);
+                } else if (run.kind === "problem") {
+                    add(false, run.message);
+                } else if (run.kind === "failed") {
+                    add(false, `Euterpe's avatar couldn't be unpacked: ${run.message}`);
+                } else {
+                    add(true, "Avatar runtime: unpacking Electron (once)");
+                }
+            } catch (err) {
+                add(false, (err as Error).message);
+            }
+
+            const home = memoryDir();
+            const memory = path.join(home, "memory.md");
+            add(true, fs.existsSync(memory) ? `Memory: ${memory}` : `Memory: ${home} (Euterpe starts its memory there at the first session)`);
+
+            try {
+                const { persona, missing } = choosePersona(cfg.get<string>("persona") ?? "",
+                    path.join(ctx.extensionRoot, "mind", "personas"), path.join(home, "personas"));
+                if (missing) { add(false, `The persona "${missing}" (euterpe.persona) isn't there: Euterpe will be ${persona.name}.`); }
+                else { add(true, `Persona: ${persona.name}${persona.bundled ? "" : ` (${persona.file})`}`); }
+            } catch (err) {
+                add(false, (err as Error).message);
+            }
+        });
+    } finally {
+        clearTimeout(slow);
+        checked();
+    }
 
     const problems = lines.filter((l) => !l.ok);
     ctx.output.appendLine("");

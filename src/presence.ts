@@ -42,9 +42,14 @@ export class Scene {
     private notes = 0;
     private expression: Expression | null = null;
     private thinking = false;
+    /** Asleep while the mind gets ready, and what she waits for. */
+    private asleep: { waiting?: string } | null = null;
 
     record(msg: ToOverlay): void {
         switch (msg.type) {
+            case "sleep":
+                this.asleep = msg.on ? { ...(msg.waiting ? { waiting: msg.waiting } : {}) } : null;
+                break;
             case "mind":
                 this.thinking = false;
                 this.expression = msg.expression;
@@ -72,7 +77,7 @@ export class Scene {
     }
 
     snapshot(): ToOverlay {
-        return { type: "history", rows: this.rows.map((r) => ({ ...r })), notes: this.notes, expression: this.expression, thinking: this.thinking };
+        return { type: "history", rows: this.rows.map((r) => ({ ...r })), notes: this.notes, expression: this.expression, thinking: this.thinking, ...(this.asleep ? { asleep: { ...this.asleep } } : {}) };
     }
 
     private add(row: HistoryRow): void {

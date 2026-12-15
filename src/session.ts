@@ -136,6 +136,13 @@ export class WritingSession implements vscode.Disposable {
     startedWith: StartedWith | null = null;
     private ending: Promise<void> | null = null;
     private finished = false;
+    /** The mind is on the way: she sleeps till it's there (start). */
+    private loading = true;
+    /** What the writer said to her while she slept: the mind hears it once it's there. */
+    private readonly unheard: string[] = [];
+    /** Settles (null) when the session ends: start() stops waiting for the mind. */
+    private stopWaiting: () => void = () => {};
+    private readonly over = new Promise<null>((resolve) => { this.stopWaiting = () => resolve(null); });
     /** The writer is being asked to sign in again (the mind's sign-in ended), and why. */
     private askingSignIn = false;
     private signedOutWhy = "";
@@ -148,47 +155,28 @@ export class WritingSession implements vscode.Disposable {
         private readonly hooks: SessionHooks,
     ) {}
 
-    /** What the mind runs on. */
+    /** What the mind runs on (the one on the way, until it's there). */
     get provider(): Provider {
-        return this.runtime.mind.provider;
+        return this.runtime.provider;
     }
 
+    /**
+     * Her body first: asleep in the panel, and a window should the writer carry her out of it,
+     * while the mind gets ready (GitHub Copilot can take minutes to list its models as it starts).
+     * Then the mind, and she wakes where she is. Resolves once she's awake, or once the session is
+     * over: the mind couldn't come (the settings window says why), or the writer ended it.
+     */
     async start(): Promise<void> {
         const cfg = vscode.workspace.getConfiguration("euterpe");
         const log = this.hooks.log;
-        const runtime = this.runtime.mind;
-        const provider = runtime.provider;
-        const configDir = runtime.provider === "claude" ? resolveConfigDir(cfg.get<string>("claudeConfigDir") || "") : "";
+        const provider = this.runtime.provider;
         const home = memoryDir();
         fs.mkdirSync(home, { recursive: true });
-        const context = contextFor(chosenContextSize(), runtime.provider === "copilot" ? runtime.defaultContext : undefined);
-        const persona = this.choosePersona(cfg, home);
-        log(`persona: ${persona.name} (${persona.bundled ? "bundled" : persona.file})`);
-        if (this.runtime.firstMeeting) { log("Euterpe meets this writer for the first time"); }
-        this.startedWith = {
-            persona: persona.id,
-            effort: cfg.get<string>("effort") ?? "",
-            contextSize: context,
-            followActiveEditor: cfg.get<boolean>("followActiveEditor") ?? true,
-            debugMind: cfg.get<boolean>("debugMind") ?? false,
-        };
         const bundledMascots = path.join(this.extensionRoot, "mascots");
         const { mascot, missing } = chooseMascot(cfg.get<string>("mascot") ?? "", bundledMascots, path.join(home, "mascots"), provider);
         if (missing) { log(`mascot "${missing}" isn't in ${path.join(home, "mascots")} or among the bundled ones: ${mascot.name} instead`); }
         this.mascot = mascot;
         log(`mascot: ${mascot.name}${mascot.file ? ` (${mascot.file})` : ""}`);
-        // The API's own web search is OpenAI's (its API's, or the plan's); elsewhere the mind fetches pages.
-        const webSearch = runtime.provider === "claude" || runtime.provider === "antigravity" || (runtime.provider === "openai" && (runtime.endpoint.openai || runtime.endpoint.chatgpt));
-        const prompt = this.assemblePrompt(home, persona, mascot, provider, webSearch);
-        // mkdtemp makes it 0700 on macOS and Linux, where the temp dir can be shared.
-        this.tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "euterpe-"));
-
-        const doc = this.document;
-        const workspaceDir =
-            (doc && vscode.workspace.getWorkspaceFolder(doc.uri)?.uri.fsPath) ??
-            vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ??
-            (!doc || doc.isUntitled ? home : path.dirname(doc.fileName));
-
         const overlayDir = process.env.EUTERPE_OVERLAY_DIR || this.locate("overlay");
         // A pack that can't be drawn leaves the default mascot on stage, whatever the mind.
         const fallback = findMascot(DEFAULT_MASCOT, bundledMascots, "", provider);
@@ -196,7 +184,7 @@ export class WritingSession implements vscode.Disposable {
             pageDir: path.join(overlayDir, "renderer"), theme: provider,
             mascot: { id: mascot.id, pack: mascot.pack }, fallback: fallback ? { id: fallback.id, pack: fallback.pack } : null,
         };
-        const panel = new PanelBridge(this.runtime.panel, look, { scene: this.scene, mode: "here", reveal: true, log });
+        const panel = new PanelBridge(this.runtime.panel, look, { scene: this.scene, mode: "asleep", reveal: true, log });
         this.panel = panel;
         panel.on("message", (msg: FromPanelSession) => this.heard(msg, "panel"));
         this.opening = () => new OverlayBridge({
@@ -212,6 +200,60 @@ export class WritingSession implements vscode.Disposable {
                 if (e.affectsConfiguration("euterpe.avatarScale")) { this.window?.rescale(avatarScale()); }
             }),
         );
+
+        this.show({ type: "sleep", on: true });
+        try {
+            await panel.start();
+        } catch (err) {
+            this.teardown();
+            throw err;
+        }
+
+        const runtime = await Promise.race([this.runtime.mind, this.over]);
+        if (this.ending || this.finished) { return; }   // the writer ended it meanwhile
+        if (!runtime) {
+            // (she goes back to sleep in the panel; the settings window says what stands in the way)
+            await this.end(false);
+            return;
+        }
+        try {
+            await this.awaken(runtime, overlayDir);
+        } catch (err) {
+            this.teardown();
+            throw err;
+        }
+    }
+
+    /** The mind is there: it gets its prompt, tools and senses, and she wakes. */
+    private async awaken(runtime: MindRuntime, overlayDir: string): Promise<void> {
+        const cfg = vscode.workspace.getConfiguration("euterpe");
+        const log = this.hooks.log;
+        const provider = runtime.provider;
+        const home = memoryDir();
+        const mascot = this.mascot;
+        const configDir = runtime.provider === "claude" ? resolveConfigDir(cfg.get<string>("claudeConfigDir") || "") : "";
+        const context = contextFor(chosenContextSize(), runtime.provider === "copilot" ? runtime.defaultContext : undefined);
+        const persona = this.choosePersona(cfg, home);
+        log(`persona: ${persona.name} (${persona.bundled ? "bundled" : persona.file})`);
+        if (this.runtime.firstMeeting) { log("Euterpe meets this writer for the first time"); }
+        this.startedWith = {
+            persona: persona.id,
+            effort: cfg.get<string>("effort") ?? "",
+            contextSize: context,
+            followActiveEditor: cfg.get<boolean>("followActiveEditor") ?? true,
+            debugMind: cfg.get<boolean>("debugMind") ?? false,
+        };
+        // The API's own web search is OpenAI's (its API's, or the plan's); elsewhere the mind fetches pages.
+        const webSearch = runtime.provider === "claude" || runtime.provider === "antigravity" || (runtime.provider === "openai" && (runtime.endpoint.openai || runtime.endpoint.chatgpt));
+        const prompt = this.assemblePrompt(home, persona, mascot, provider, webSearch);
+        // mkdtemp makes it 0700 on macOS and Linux, where the temp dir can be shared.
+        this.tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "euterpe-"));
+
+        const doc = this.document;
+        const workspaceDir =
+            (doc && vscode.workspace.getWorkspaceFolder(doc.uri)?.uri.fsPath) ??
+            vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ??
+            (!doc || doc.isUntitled ? home : path.dirname(doc.fileName));
 
         const debug = cfg.get<boolean>("debugMind") ?? false;
         if (debug) {
@@ -425,21 +467,25 @@ export class WritingSession implements vscode.Disposable {
             void vscode.window.showWarningMessage(`${who} can't run Euterpe on ${modelName(failed, provider)}${maybe}. Euterpe is back on ${modelName(back, provider)}.`);
         });
 
-        try {
-            await panel.start();
-            if (this.tools) {
-                await this.tools.start();
-                this.writeToolsConfig(this.tools, ownTools.map((t) => t.name));
-            }
-        } catch (err) {
-            this.teardown();
-            throw err;
+        if (this.tools) {
+            await this.tools.start();
+            this.writeToolsConfig(this.tools, ownTools.map((t) => t.name));
         }
         if (this.ending || this.finished) { return; } // ended while it was starting
+        // She wakes where she is, and reads while the first turn runs; what the writer said to her asleep comes after it.
+        this.loading = false;
+        this.show({ type: "sleep", on: false });
+        if (!this.away) { this.panel?.setMode("here"); }
         mind.start();
+        for (const text of this.unheard.splice(0)) { void mind.sendChat(text); }
         sensors.start();
         log(`session started on ${sensors.watched?.fileName ?? "no document yet"} (workspace ${workspaceDir})`);
         this.hooks.onEvent?.({ kind: "started" });
+    }
+
+    /** Waking takes a while: what she waits for (GitHub Copilot, say), said where she is. */
+    waiting(what: string): void {
+        if (this.loading && !this.ending) { this.show({ type: "sleep", on: true, waiting: what }); }
     }
 
     /** Where Euterpe is: in VS Code's panel, or away in her window. */
@@ -454,7 +500,7 @@ export class WritingSession implements vscode.Disposable {
 
     /** The writer said something from VS Code ("Talk to Euterpe"): same path as the overlay chat. */
     chat(text: string): void {
-        if (!this.mind || this.ending) { return; }
+        if (this.ending || this.finished) { return; }
         this.show({ type: "user-echo", text });
         this.talk(text);
     }
@@ -468,7 +514,7 @@ export class WritingSession implements vscode.Disposable {
 
     /** What the writer says reaches the mind; while it waits for a sign-in, it waits too, and they're asked again. */
     private talk(text: string): void {
-        if (!this.mind) { return; }
+        if (!this.mind) { this.unheard.push(text); return; }   // (asleep: the mind hears it once it's there)
         if (this.mind.waitingForSignIn) {
             this.show({ type: "error", text: "Euterpe answers once you continue with ChatGPT in VS Code." });
             // The first ask may have slipped into the notification center: they're asking for Euterpe now.
@@ -531,6 +577,7 @@ export class WritingSession implements vscode.Disposable {
      */
     end(goodbye = true): Promise<void> {
         if (this.ending) { return this.ending; }
+        this.stopWaiting();
         this.ending = (async () => {
             this.hooks.onLeaving?.();
             this.sensors?.stop();
@@ -565,6 +612,7 @@ export class WritingSession implements vscode.Disposable {
     private teardown(): void {
         if (this.finished) { return; }
         this.finished = true;
+        this.stopWaiting();
         this.sensors?.dispose();
         this.mind?.dispose();
         this.proposals?.dispose();   // an edit still under review is withdrawn, its diff closed
@@ -707,7 +755,7 @@ export class WritingSession implements vscode.Disposable {
 
     private moved(away: boolean, at?: { cx: number; cy: number }): void {
         this.away = away;
-        this.panel?.setMode(away ? "away" : "here", at);
+        this.panel?.setMode(away ? "away" : this.loading ? "asleep" : "here", at);
         if (away) { this.clearSpare(); } else { this.keepSpare(); }
         this.hooks.log(away ? "Euterpe is away in its window" : "Euterpe is back in the panel");
         this.hooks.onMoved?.(away);
@@ -761,7 +809,7 @@ export class WritingSession implements vscode.Disposable {
 
     /** Where the mind finds the extension's tool server, now that it listens: Claude Code's --mcp-config, or agy's `.agents/`. */
     private writeToolsConfig(tools: McpServer, names: string[]): void {
-        if (this.runtime.mind.provider === "antigravity") {
+        if (this.runtime.provider === "antigravity") {
             this.writePrivate(path.join(".agents", "mcp_config.json"), JSON.stringify(agyMcpConfig(MCP_SERVER_NAME, tools.url, tools.headers, names)));
         } else {
             this.writePrivate("tools.json", JSON.stringify(tools.config()));
@@ -866,7 +914,10 @@ export interface SessionRuntime {
     electronPath: string;
     /** VS Code's panel, Euterpe's home. */
     panel: PanelHost;
-    mind: MindRuntime;
+    /** What the mind runs on, as set: her colours and body while the mind is on the way. */
+    provider: Provider;
+    /** The mind, once it's ready; null if it can't come (the settings window says why). */
+    mind: Promise<MindRuntime | null>;
     /** Euterpe and the writer haven't met yet (prompt.ts, haveMet): its instructions say so. */
     firstMeeting: boolean;
 }

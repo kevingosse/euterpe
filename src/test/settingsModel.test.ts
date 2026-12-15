@@ -113,6 +113,9 @@ test("on GitHub Copilot: the models it offers, and the one named if it's none of
     assert.deepEqual(modelViews("", "copilot", offered).map((m) => m.id), ["gpt-6.1-sol"]);
     assert.deepEqual(modelViews("gone-model", "copilot", offered).map((m) => m.id), ["gpt-6.1-sol", "gone-model"]);
     assert.deepEqual(modelViews("", "copilot").map((m) => m.id), []);
+    assert.equal(modelViews("gone-model", "copilot", offered).at(-1)?.detail, "GitHub Copilot doesn't offer it here");
+    assert.equal(modelViews("gone-model", "copilot", []).at(-1)?.detail, "GitHub Copilot doesn't offer it here", "signed out");
+    assert.equal(modelViews("claude-sonnet-4.5", "copilot").at(-1)?.detail, "", "its models not listed yet: no word on whether it offers it");
 });
 
 test("on Antigravity: its default, the models it offers, and the one named if it's none of them", () => {
