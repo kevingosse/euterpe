@@ -10,9 +10,16 @@ Imagine somebody sitting next to you while you work on your computer. They read 
 
 ## Getting started
 
-Euterpe can directly use the Copilot subscription configured in your VS Code. It also supports Claude Code, Antigravity, and any OpenAI-compatible provider. You can therefore use it with your Anthropic, OpenAI, or Google subscription.
+Euterpe supports all major AI providers.
 
-If you decide to use Claude Code or Antigravity, they must be installed and setup separately.
+| Provider | Configuration |
+|----------|---------------|
+| Copilot | Configured through VS Code |
+| OpenAI | Built-in |
+| Anthropic | Requires separate Claude Code installation |
+| Google | Requires separate Antigravity installation |
+| Grok | Built-in |
+| Any OpenAI-compatible provider <br>(OpenRouter, DeepInfra, ...) | Built-in |
 
 When starting VS Code, Euterpe is sleeping in a panel. Open it by clicking the icon on the side bar, then click the mascot to wake it up. You can leave Euterpe confined to its panel, or drag it anywhere on the screen.
 
