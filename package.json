@@ -166,6 +166,16 @@
         "category": "Euterpe"
       },
       {
+        "command": "euterpe.signInGrok",
+        "title": "Sign In with Grok…",
+        "category": "Euterpe"
+      },
+      {
+        "command": "euterpe.signOutGrok",
+        "title": "Sign Out of Grok",
+        "category": "Euterpe"
+      },
+      {
         "command": "euterpe.acceptEdit",
         "title": "Accept Euterpe's Edit",
         "category": "Euterpe",
@@ -318,21 +328,24 @@
               "claude",
               "openai",
               "copilot",
-              "antigravity"
+              "antigravity",
+              "grok"
             ],
             "enumItemLabels": [
               "Claude",
               "OpenAI and others",
               "GitHub Copilot",
-              "Antigravity"
+              "Antigravity",
+              "Grok"
             ],
             "enumDescriptions": [
               "Claude, through Claude Code, on your Claude login (a subscription or an API key)",
               "Your ChatGPT plan (sign in with ChatGPT), OpenAI's API, or any OpenAI-compatible one (OpenRouter, a local Ollama or LM Studio…) with your own key",
               "Your GitHub Copilot plan: the models Copilot offers you in VS Code, with no key",
-              "Gemini, through the Antigravity CLI (agy), on your Antigravity sign-in"
+              "Gemini, through the Antigravity CLI (agy), on your Antigravity sign-in",
+              "Your Grok plan (SuperGrok or X Premium): the models xAI offers you, with no key (sign in with Grok)"
             ],
-            "markdownDescription": "What Euterpe's mind runs on: **Claude**, through Claude Code and your Claude login; **OpenAI and others**: your ChatGPT plan ([Sign In with ChatGPT](command:euterpe.signIn)), OpenAI's API, or any OpenAI-compatible one with your own key (`#euterpe.openaiBaseUrl#`, [Set API Key](command:euterpe.setApiKey)); **GitHub Copilot**: the models your Copilot plan offers in VS Code; or **Antigravity**: Gemini, through the Antigravity CLI and your sign-in there. Clawd, Claude Code's mascot, only comes with Claude. Takes effect at the next session. [Euterpe's settings](command:euterpe.openSettings?%5B%22mind%22%5D) set it all up."
+            "markdownDescription": "What Euterpe's mind runs on: **Claude**, through Claude Code and your Claude login; **OpenAI and others**: your ChatGPT plan ([Sign In with ChatGPT](command:euterpe.signIn)), OpenAI's API, or any OpenAI-compatible one with your own key (`#euterpe.openaiBaseUrl#`, [Set API Key](command:euterpe.setApiKey)); **GitHub Copilot**: the models your Copilot plan offers in VS Code; **Antigravity**: Gemini, through the Antigravity CLI and your sign-in there; or **Grok**: the models your Grok plan offers ([Sign In with Grok](command:euterpe.signInGrok)). Clawd, Claude Code's mascot, only comes with Claude. Takes effect at the next session. [Euterpe's settings](command:euterpe.openSettings?%5B%22mind%22%5D) set it all up."
           },
           "euterpe.model": {
             "type": "string",
@@ -365,10 +378,16 @@
             "order": 6,
             "markdownDescription": "The model Euterpe's mind thinks with on **Antigravity** (`#euterpe.provider#`): one `agy models` lists, like `gemini-4-neon`, at the effort `#euterpe.effort#` asks for. Empty: the model Antigravity starts on. [Choose a model](command:euterpe.chooseModel): it also switches during a session."
           },
+          "euterpe.grokModel": {
+            "type": "string",
+            "default": "",
+            "order": 7,
+            "markdownDescription": "The model Euterpe's mind thinks with on **Grok** (`#euterpe.provider#`): one your Grok plan offers, by its id ([Sign In with Grok](command:euterpe.signInGrok) to see them). Empty: Euterpe's pick, the plan's first. [Choose a model](command:euterpe.chooseModel): it also switches during a session."
+          },
           "euterpe.effort": {
             "type": "string",
             "default": "low",
-            "order": 7,
+            "order": 8,
             "enum": [
               "low",
               "medium",

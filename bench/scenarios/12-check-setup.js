@@ -30,7 +30,7 @@ async function check(t, key, title, notes, { hold = false } = {}) {
 module.exports = {
     id: "check-setup",
     title: "12. Check Setup",
-    intro: "Euterpe: Check Setup checks everything a session needs, without starting one: on Claude, on an API, on a ChatGPT plan, when all is well and when it isn't.",
+    intro: "Euterpe: Check Setup checks everything a session needs, without starting one: on Claude, on an API, on a ChatGPT plan, on Grok, when all is well and when it isn't.",
     scenarios: [
         {
             id: "check-claude-ok",
@@ -139,6 +139,19 @@ module.exports = {
                 t.world.spec.chatgpt = { refresh: "invalidated" };
                 await t.secret(LOGIN, login(60_000));
                 await check(t, "ends", "The sign-in ends as it's checked", "Renewing the sign-in, the check finds OpenAI won't renew it.");
+            },
+        },
+        {
+            id: "check-grok",
+            title: "On Grok",
+            summary: "Not signed in; then signed in, the plan's models listed, Euterpe's pick among them; then a plan xAI turns away.",
+            world: () => ({ provider: "grok" }),
+            async run(t) {
+                await check(t, "signed-out", "Not signed in", "");
+                await t.secret("euterpe.grok.login", JSON.stringify({ subject: "xai-7Qp2Lm", email: "writer@example.com", access: "grok-access-0", refresh: "grok-refresh-0", expires: Date.now() + 3600_000 }));
+                await check(t, "ok", "All set, on the plan", "");
+                t.world.spec.grok = { tier: false };
+                await check(t, "tier", "A plan xAI turns away", "");
             },
         },
     ],

@@ -13,6 +13,7 @@ import * as fs from "fs";
 import * as http from "http";
 import { AddressInfo } from "net";
 import * as path from "path";
+import { signInExpired } from "./providers";
 
 /** OpenAI's sign-in. */
 export const ISSUER = "https://auth.openai.com";
@@ -85,20 +86,20 @@ export interface EndedLogin {
     at: number;
 }
 
-/**
- * Signing in again is the only way on: the sign-in is gone, expired, or was revoked. `detail`: OpenAI's
- * own answer, for the log. `freshLogin`: the next sign-in asks the writer to log in to OpenAI again.
- */
 /** What the writer hears when the ChatGPT sign-in ends, whatever ended it (OpenAI's answer goes to the log). */
-export const SIGN_IN_EXPIRED = "Your ChatGPT sign-in expired: sign in again.";
+export const SIGN_IN_EXPIRED = signInExpired("chatgpt");
 
+/**
+ * Signing in again is the only way on: the sign-in is gone, expired, or was revoked. `detail`: the
+ * plan's own answer, for the log. `freshLogin`: the next sign-in asks the writer to log in to OpenAI again.
+ */
 export class SignInNeeded extends Error {
     constructor(message: string, readonly detail?: string, readonly freshLogin = false) { super(message); }
 }
 
 /** The writer stopped the sign-in. */
 export class SignInCancelled extends Error {
-    constructor() { super("The ChatGPT sign-in was cancelled."); }
+    constructor() { super("The sign-in was cancelled."); }
 }
 
 /** Signed in, but without the permission to use the plan (declined, or a plan that can't). */
@@ -415,22 +416,22 @@ async function tokenRequest(form: Record<string, string>, f: typeof fetch, failu
     return t;
 }
 
-/** Where the login is kept: VS Code's secret storage, shared by every window. */
-export interface LoginStore {
-    load(): Promise<ChatGptLogin | undefined>;
-    save(login: ChatGptLogin): Promise<void>;
-    /** OpenAI won't renew `login`: its tokens go, unless the writer signed in again meanwhile. */
-    end(login: ChatGptLogin, why: SignInNeeded): Promise<void>;
+/** Where a plan's login is kept (a ChatGPT one, or a Grok one: grok.ts): VS Code's secret storage, shared by every window. */
+export interface LoginStore<L = ChatGptLogin> {
+    load(): Promise<L | undefined>;
+    save(login: L): Promise<void>;
+    /** The plan won't renew `login`: its tokens go, unless the writer signed in again meanwhile. */
+    end(login: L, why: SignInNeeded): Promise<void>;
     /** Runs `fn` while no other window renews the login (see fileLock). */
     lock<T>(fn: () => Promise<T>): Promise<T>;
 }
 
 /**
  * One holder at a time across processes (VS Code windows), with a folder as the lock: making one is
- * atomic. A lock older than `staleMs` is taken over (its holder died).
+ * atomic. A lock older than `staleMs` is taken over (its holder died). `plan`: whose sign-in it renews.
  */
-export function fileLock(dir: string, staleMs = 30_000): <T>(fn: () => Promise<T>) => Promise<T> {
-    const lock = path.join(dir, "chatgpt-sign-in.lock");
+export function fileLock(dir: string, staleMs = 30_000, plan = "ChatGPT"): <T>(fn: () => Promise<T>) => Promise<T> {
+    const lock = path.join(dir, `${plan.toLowerCase()}-sign-in.lock`);
     return async (fn) => {
         fs.mkdirSync(dir, { recursive: true });
         const started = Date.now();
@@ -443,7 +444,7 @@ export function fileLock(dir: string, staleMs = 30_000): <T>(fn: () => Promise<T
                 try {
                     if (Date.now() - fs.statSync(lock).mtimeMs > staleMs) { fs.rmSync(lock, { recursive: true, force: true }); continue; }
                 } catch { continue; }
-                if (Date.now() - started > staleMs + 5_000) { throw new Error("Another VS Code window is renewing Euterpe's ChatGPT sign-in: try again in a moment."); }
+                if (Date.now() - started > staleMs + 5_000) { throw new Error(`Another VS Code window is renewing Euterpe's ${plan} sign-in: try again in a moment.`); }
                 await new Promise((r) => setTimeout(r, 100));
             }
         }
@@ -518,9 +519,9 @@ export interface PlanModel {
 }
 
 /**
- * The model Euterpe thinks with on a plan when the writer chose none. Not the plan's first, which is
- * its frontier model (the one a plan allows least of), as Euterpe looks at every pause: the plan's
- * newest Sol (OpenAI's workhorse), else its first.
+ * The model Euterpe thinks with on a plan when the writer chose none. On ChatGPT, not the plan's
+ * first, which is its frontier model (the one a plan allows least of), as Euterpe looks at every
+ * pause: the plan's newest Sol (OpenAI's workhorse). Elsewhere (Grok), the plan's first.
  */
 export function planDefault(models: readonly { id: string }[]): string | undefined {
     return (models.find((m) => /(^|[-.])sol$/i.test(m.id)) ?? models[0])?.id;

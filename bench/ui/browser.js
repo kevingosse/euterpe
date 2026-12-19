@@ -1,6 +1,7 @@
 // The writer's browser, where Euterpe sends them (vscode.env.openExternal): OpenAI's sign-in page
 // (the bench's stand-in: it lets you pick how the sign-in goes), then the page Euterpe's own sign-in
-// server answers with; any other page, named; a folder, named.
+// server answers with; xAI's page for a device code (a stand-in too); any other page, named; a
+// folder, named.
 import { net } from "./net.js";
 import { el } from "./util.js";
 import { W } from "./workbench.js";
@@ -12,7 +13,7 @@ export function openBrowser(m) {
     const desktop = document.getElementById("desktop");
     const folder = m.kind === "folder";
     const win = el("div", { class: "oswin", "data-surface": folder ? "file-explorer" : "browser", data: { site: m.site }, style: { left: `${18 + pages.size * 3}%`, top: `${8 + pages.size * 3}%`, width: "58%", height: "70%", zIndex: String(++z) } });
-    const title = el("span", { class: "t", text: folder ? "File Explorer" : m.kind === "chatgpt-signin" ? "Sign in - OpenAI" : "Your browser" });
+    const title = el("span", { class: "t", text: folder ? "File Explorer" : m.kind === "chatgpt-signin" ? "Sign in - OpenAI" : m.kind === "grok-signin" ? "xAI" : "Your browser" });
     const close = el("span", { class: "x", text: "✕" });
     const bar = el("div", { class: "ostitle" }, el("i", { class: `codicon codicon-${folder ? "folder-opened" : "globe"}` }), title, close);
     const url = el("div", { class: "url", title: m.url, "data-role": "url", text: m.url });
@@ -26,6 +27,7 @@ export function openBrowser(m) {
     const page = { id: m.id, win, body, url, title, kind: m.kind, raw: m.url };
     pages.set(m.id, page);
     if (m.kind === "chatgpt-signin") { signInStandIn(page); }
+    else if (m.kind === "grok-signin") { grokStandIn(page); }
     else if (folder) {
         body.style.background = "#191919"; body.style.color = "#e8e8e8"; body.style.padding = "18px";
         body.append(el("p", { text: "Windows opens this folder in File Explorer:" }), el("p", { class: "mono", style: { color: "#9ad1ff" }, "data-role": "path", text: m.url }));
@@ -52,6 +54,27 @@ function signInStandIn(page) {
         opts, more));
 }
 
+/** xAI's page for the code Euterpe shows (its own words aren't Euterpe's to review): how it goes. */
+function grokStandIn(page) {
+    const code = new URL(page.raw).searchParams.get("user_code") || "";
+    const answer = (a) => { net.host({ type: "browser-answer", id: page.id, answer: a }); page.body.innerHTML = "<div class='standin'><p>…</p></div>"; };
+    const b = (label, a, go) => { const x = el("button", { class: go ? "go" : "", text: label }); x.addEventListener("click", () => answer(a)); return x; };
+    const opts = el("div", { class: "opts" }, b("Allow (let Euterpe use my plan)", "allow", true), b("Deny", "deny"));
+    const more = el("details", { style: { marginTop: "12px", fontSize: "13px" } }, el("summary", { text: "Other ways it can go" }),
+        el("div", { class: "opts" }, b("The code expires first", "expire")));
+    page.body.append(el("div", { class: "standin" },
+        el("div", { class: "note", text: "The bench's stand-in for xAI's page (xAI's own words aren't Euterpe's to review). The writer signs in to xAI there, checks the code is the one VS Code shows, and allows the app. Choose how it goes." }),
+        el("h2", { text: "Confirm the code" }),
+        el("p", { class: "mono", style: { fontSize: "22px", letterSpacing: "2px" }, "data-role": "code", text: code }),
+        opts, more));
+}
+
+function grokAnswered(page, answer) {
+    const said = answer === "allow" ? "xAI's page says the device is connected: the writer can close it." : answer === "deny" ? "xAI's page says the request was denied." : "xAI's page says the code expired.";
+    page.body.innerHTML = "";
+    page.body.append(el("div", { class: "standin" }, el("div", { class: "note", text: "The bench's stand-in for xAI's page." }), el("p", { text: said })));
+}
+
 function drag(win, handle) {
     handle.addEventListener("pointerdown", (e) => {
         if (e.target.closest(".x")) { return; }
@@ -70,6 +93,7 @@ net.on("browser", (m) => {
     if (!page) { return; }
     if (m.op === "close") { page.win.remove(); pages.delete(m.id); return; }
     if (m.op === "navigate") { page.url.textContent = m.url; page.url.title = m.url; }
+    if (m.op === "answered") { grokAnswered(page, m.answer); }
     if (m.op === "page") {
         page.body.innerHTML = "";
         page.title.textContent = "Euterpe";

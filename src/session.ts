@@ -5,7 +5,7 @@ import * as vscode from "vscode";
 import { agentTools } from "./agentTools";
 import type { AgyModel } from "./agyCli";
 import { agentDefinition, AgyMind, agyMcpConfig } from "./agyMind";
-import { MANAGE_USAGE_URL, SIGN_IN_EXPIRED } from "./chatgpt";
+import { MANAGE_USAGE_URL } from "./chatgpt";
 import { ClaudeMind, MCP_SERVER_NAME, mindSettings } from "./claudeMind";
 import { avatarScale, chosenContextSize, updateSetting } from "./config";
 import { COPILOT_NAME, describeCopilotFailure } from "./copilot";
@@ -26,7 +26,7 @@ import { choosePersona, Persona } from "./personas";
 import { assemblePrompt, platformName } from "./prompt";
 import { Decision, EditProposals } from "./proposals";
 import { ArrivalAt, HostState, MindResponse, ToOverlay } from "./protocol";
-import { Endpoint, Provider, providerName } from "./providers";
+import { Endpoint, Plan, planName, Provider, providerName, signInExpired } from "./providers";
 import { CADENCE, contextFor, contextWithin } from "./reading";
 import { displayName, isWatchable, Sensors } from "./sensors";
 
@@ -60,8 +60,8 @@ export interface SessionHooks {
     previewMascot?: (m: Mascot) => Promise<void>;
     /** Euterpe went into her window (away), or back into the panel. */
     onMoved?: (away: boolean) => void;
-    /** Sign in with ChatGPT again (the mind's sign-in ended): true once signed in. */
-    signIn?: () => Promise<boolean>;
+    /** Sign in to the plan again (the mind's sign-in ended): true once signed in. */
+    signIn?: (plan: Plan) => Promise<boolean>;
     /** The mind waits for the writer to sign in again (true), or goes on (false). */
     onSignInWait?: (waiting: boolean) => void;
 }
@@ -146,6 +146,8 @@ export class WritingSession implements vscode.Disposable {
     /** The writer is being asked to sign in again (the mind's sign-in ended), and why. */
     private askingSignIn = false;
     private signedOutWhy = "";
+    /** The plan the mind runs on (ChatGPT's, Grok's), once it's there; null on anything else. */
+    private onPlan: Plan | null = null;
 
     constructor(
         /** The document the session starts on; none: the first one the writer opens. */
@@ -154,6 +156,11 @@ export class WritingSession implements vscode.Disposable {
         private readonly runtime: SessionRuntime,
         private readonly hooks: SessionHooks,
     ) {}
+
+    /** The plan the mind runs on, signed in to (ChatGPT's, Grok's); null before it's there, or on anything else. */
+    get plan(): Plan | null {
+        return this.onPlan;
+    }
 
     /** What the mind runs on (the one on the way, until it's there). */
     get provider(): Provider {
@@ -243,8 +250,10 @@ export class WritingSession implements vscode.Disposable {
             followActiveEditor: cfg.get<boolean>("followActiveEditor") ?? true,
             debugMind: cfg.get<boolean>("debugMind") ?? false,
         };
-        // The API's own web search is OpenAI's (its API's, or the plan's); elsewhere the mind fetches pages.
-        const webSearch = runtime.provider === "claude" || runtime.provider === "antigravity" || (runtime.provider === "openai" && (runtime.endpoint.openai || runtime.endpoint.chatgpt));
+        // The API's own web search is OpenAI's (its API's, or the ChatGPT plan's) or xAI's (the Grok
+        // plan's); elsewhere the mind fetches pages.
+        this.onPlan = runtime.provider === "openai" || runtime.provider === "grok" ? runtime.endpoint.plan : null;
+        const webSearch = runtime.provider === "claude" || runtime.provider === "antigravity" || runtime.provider === "grok" || (runtime.provider === "openai" && (runtime.endpoint.openai || !!runtime.endpoint.plan));
         const prompt = this.assemblePrompt(home, persona, mascot, provider, webSearch);
         // mkdtemp makes it 0700 on macOS and Linux, where the temp dir can be shared.
         this.tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "euterpe-"));
@@ -370,14 +379,15 @@ export class WritingSession implements vscode.Disposable {
             });
         } else {
             const { endpoint } = runtime;
-            // OpenAI's own servers are the Responses API's home; Chat Completions is what every provider speaks.
-            const responses = endpoint.openai || endpoint.chatgpt;
+            // OpenAI's own servers are the Responses API's home, and xAI's service for Grok plans
+            // speaks it too; Chat Completions is what every provider speaks.
+            const responses = endpoint.openai || !!endpoint.plan;
             mind = new OpenAIMind({
                 ...perception,
                 baseURL: endpoint.baseURL,
-                name: endpoint.chatgpt ? "ChatGPT" : undefined,
-                apiKey: runtime.apiKey,
-                chatgpt: runtime.chatgpt,
+                name: endpoint.plan ? planName(endpoint.plan) : undefined,
+                apiKey: runtime.provider === "openai" ? runtime.apiKey : "",
+                plan: endpoint.plan && runtime.plan ? { id: endpoint.plan, auth: runtime.plan } : undefined,
                 model: runtime.model,
                 effort,
                 api: responses ? "responses" : "chat",
@@ -433,12 +443,12 @@ export class WritingSession implements vscode.Disposable {
                 void this.end(false);
             }
         });
-        // The ChatGPT sign-in ended (OpenAI wouldn't renew it): the session waits for a new one.
+        // The plan's sign-in ended (it wouldn't be renewed): the session waits for a new one.
         mind.on("signed-out", (why: string) => {
             log(`mind waits for a sign-in: ${why}`);
             this.signedOutWhy = why;
             this.show({ type: "status", state: "idle" });
-            this.show({ type: "error", text: SIGN_IN_EXPIRED });
+            this.show({ type: "error", text: signInExpired(this.onPlan ?? "chatgpt") });
             this.hooks.onSignInWait?.(true);
             this.askToSignIn();
         });
@@ -505,7 +515,7 @@ export class WritingSession implements vscode.Disposable {
         this.talk(text);
     }
 
-    /** A ChatGPT sign-in (in this window or another): a mind that waited for one goes on. */
+    /** A sign-in to the mind's plan (in this window or another): a mind that waited for one goes on. */
     signedIn(): void {
         if (!this.mind?.waitingForSignIn || this.ending) { return; }
         this.mind.resume();
@@ -516,7 +526,7 @@ export class WritingSession implements vscode.Disposable {
     private talk(text: string): void {
         if (!this.mind) { this.unheard.push(text); return; }   // (asleep: the mind hears it once it's there)
         if (this.mind.waitingForSignIn) {
-            this.show({ type: "error", text: "Euterpe answers once you continue with ChatGPT in VS Code." });
+            this.show({ type: "error", text: `Euterpe answers once you continue with ${planName(this.onPlan ?? "chatgpt")} in VS Code.` });
             // The first ask may have slipped into the notification center: they're asking for Euterpe now.
             this.askToSignIn(true);
         }
@@ -528,12 +538,12 @@ export class WritingSession implements vscode.Disposable {
      * at a time, unless `again` (they spoke to Euterpe meanwhile).
      */
     private askToSignIn(again = false): void {
-        const signIn = this.hooks.signIn;
-        if ((this.askingSignIn && !again) || !signIn || this.ending) { return; }
+        const signIn = this.hooks.signIn, plan = this.onPlan;
+        if ((this.askingSignIn && !again) || !signIn || !plan || this.ending) { return; }
         this.askingSignIn = true;
-        void vscode.window.showWarningMessage(this.signedOutWhy, "Continue with ChatGPT").then(async (pick) => {
+        void vscode.window.showWarningMessage(this.signedOutWhy, `Continue with ${planName(plan)}`).then(async (pick) => {
             try {
-                if (pick && !this.ending && await signIn()) { this.signedIn(); }
+                if (pick && !this.ending && await signIn(plan)) { this.signedIn(); }
             } finally {
                 this.askingSignIn = false;
             }
@@ -924,14 +934,16 @@ export interface SessionRuntime {
 
 /**
  * What the mind runs on: Claude Code (claudeCli.ts), or an OpenAI-compatible API with the writer's
- * key, or their ChatGPT plan with their sign-in (`chatgpt`, chatgpt.ts), or the models their GitHub
+ * key, or their ChatGPT plan with their sign-in (`plan`, chatgpt.ts), or the models their GitHub
  * Copilot plan offers in VS Code (`api`, copilot.ts), or the Antigravity CLI (agyCli.ts) and the
- * models it offers. `context`: the model's window, in tokens, where it's known (0: unknown).
+ * models it offers, or their Grok plan with their sign-in (grok.ts): xAI's service, an
+ * OpenAI-compatible API too. `context`: the model's window, in tokens, where it's known (0: unknown).
  */
 export type MindRuntime =
     | { provider: "claude"; claudePath: string }
     | { provider: "antigravity"; agyPath: string; models: AgyModel[] }
-    | { provider: "openai"; endpoint: Endpoint; apiKey: string; model: string; chatgpt?: PlanAuth; context?: number }
+    | { provider: "openai"; endpoint: Endpoint; apiKey: string; model: string; plan?: PlanAuth; context?: number }
+    | { provider: "grok"; endpoint: Endpoint; model: string; plan: PlanAuth; context?: number }
     | { provider: "copilot"; model: string; context: number; api: ModelApi; /** The size when none is set (reading.ts defaultContext). */ defaultContext?: number };
 
 /** VS Code's focus, and whether Euterpe stays in its window (euterpe.stayInWindow). */

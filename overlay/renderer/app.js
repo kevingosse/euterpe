@@ -23,7 +23,7 @@
     const frameWidth = () => document.documentElement.style.setProperty("--px", `${Math.max(2, Math.round(avatarScale * 0.75))}px`);
     frameWidth();
     // A mind that isn't on Claude wears its own colour rather than Claude's clay: Codex's periwinkle, Copilot's purple, or Antigravity's azure.
-    if (["openai", "copilot", "antigravity"].includes(params.get("theme"))) document.documentElement.classList.add(`theme-${params.get("theme")}`);
+    if (["openai", "copilot", "antigravity", "grok"].includes(params.get("theme"))) document.documentElement.classList.add(`theme-${params.get("theme")}`);
 
     // The body Euterpe wears: Clawd (only a mind on Claude asks for him), or a mascot pack
     // (clawd/pack.js). A pack that can't be drawn leaves the default mascot on stage, whatever the mind.

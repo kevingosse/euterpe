@@ -24,7 +24,7 @@ export interface OverlayOptions {
     mascotFile?: string | null;
     /** The pack to wear when the chosen one doesn't hold up; null: Clawd. */
     fallbackMascotFile?: string | null;
-    /** The colours of the chat and its buttons, the mind's provider's: Claude's clay, Codex's periwinkle on OpenAI & others, Copilot's purple, Antigravity's blue. */
+    /** The colours of the chat and its buttons, the mind's provider's: Claude's clay, Codex's periwinkle on OpenAI & others, Copilot's purple, Antigravity's blue, Grok's graphite. */
     theme?: Provider;
     /** VS Code's focus and euterpe.stayInWindow, as the window opens (then: host()). */
     host?: HostState;

@@ -21,6 +21,7 @@ const chapters = [
     require("./15-copilot"),
     require("./16-panel"),
     require("./17-antigravity"),
+    require("./18-grok"),
 ];
 
 function byId(id) {

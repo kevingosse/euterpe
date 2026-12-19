@@ -73,3 +73,15 @@ test("Antigravity's models are its own too: \"\" is the one Antigravity starts o
     assert.equal(modelName("Gemini-4-Neon", "antigravity"), "Gemini 4 Neon");
     assert.equal(modelName("gemini-4-neon", "copilot"), "gemini-4-neon", "each provider's own names");
 });
+
+test("Grok's models are its plan's: \"\" is Euterpe's pick there, and they go by the names xAI lists", () => {
+    assert.deepEqual(modelsFor("grok"), []);
+    assert.equal(defaultModel("grok"), "", "Euterpe picks among the models the plan offers (planDefault)");
+    assert.equal(modelSetting("grok"), "grokModel");
+    for (const k of ["model", "openaiModel", "copilotModel", "agyModel", "grokModel"] as const) { assert.equal(modelSetting(settingProvider(k)), k); }
+    assert.equal(modelName("", "grok"), "Euterpe's pick");
+    assert.equal(modelName("grok-test", "grok"), "grok-test");
+    rememberModels("grok", [{ id: "grok-test", name: "Grok Test" }]);
+    assert.equal(modelName("Grok-Test", "grok"), "Grok Test");
+    assert.equal(modelName("grok-test", "openai"), "grok-test", "each provider's own names");
+});

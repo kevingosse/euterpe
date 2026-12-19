@@ -5,6 +5,7 @@ import {
     ChatGptAuth, ChatGptLogin, EndedLogin, endLogin, fileLock, LoginStore, loginTime, MANAGE_USAGE_URL, newHostId, parseEnded, parseLogin, planDefault, PlanModel, planModels,
     PlanNotAllowed, Registration, revokeLogin, signIn, SignInCancelled, SignInNeeded,
 } from "./chatgpt";
+import * as grok from "./grok";
 import { agyEnv, agyFamilies, agyOffers, AgyStatus, findAgy } from "./agyCli";
 import { ClaudeInstall, ClaudeNotFound, resolveClaude } from "./claudeCli";
 import { avatarScale, chosenContextSize, updateSetting } from "./config";
@@ -15,12 +16,14 @@ import { chooseMascotCommand, importMascot, previewMascot } from "./mascotComman
 import { chooseMascot, DEFAULT_MASCOT, findMascot } from "./mascots";
 import { chooseModelCommand } from "./modelCommands";
 import { chatModels, rememberCopilotModels, rememberModels, sameModel } from "./models";
-import { apiModels } from "./openaiMind";
+import { apiModels, PlanAuth } from "./openaiMind";
 import { Look, PANEL_VIEW, PanelHost } from "./panel";
 import { choosePersonaCommand, importPersona, newPersona } from "./personaCommands";
 import { breaksTheIce, haveMet, markMet } from "./prompt";
 import { EditProposals } from "./proposals";
-import { CHATGPT_SECRET, Endpoint, endpointFor, Provider, providerFor, providerName, secretName } from "./providers";
+import {
+    CHATGPT_SECRET, Endpoint, endpointFor, GROK_ENDPOINT, GROK_SECRET, Plan, PlanLogin, planName, planSecret, Provider, providerFor, providerName, secretName,
+} from "./providers";
 import { contextFor, contextLabel, defaultContext } from "./reading";
 import { isWatchable } from "./sensors";
 import { SettingsHost, SettingsPanel } from "./settingsPanel";
@@ -53,7 +56,7 @@ let panelHost: PanelHost;
 let homeFix: (() => void) | null = null;
 let homeChecks = 0;
 let homeCheckedAt = 0;
-/** The mind's ChatGPT sign-in ended, during the session: the panel says so. */
+/** The mind's sign-in to its plan ended, during the session: the panel says so. */
 let signedOut = false;
 let output: vscode.OutputChannel;
 let root = "";
@@ -63,8 +66,8 @@ let workspaceState: vscode.Memento;
 let secrets: vscode.SecretStorage;
 /** Whether VS Code lets Euterpe use a language model (GitHub Copilot's). */
 let languageModelAccess: vscode.LanguageModelAccessInformation | undefined;
-/** A ChatGPT sign-in waiting for the writer in their browser. */
-let signingIn: AbortController | null = null;
+/** A sign-in to a plan waiting for the writer in their browser. */
+const signingIn: Record<Plan, AbortController | null> = { chatgpt: null, grok: null };
 const events = new vscode.EventEmitter<SessionEvent>();
 /** In globalState: this installation's ID to OpenAI, and Euterpe's registration with the writer's ChatGPT account. */
 const CHATGPT_HOST = "chatgpt.hostId", CHATGPT_REGISTRATION = "chatgpt.registration";
@@ -92,6 +95,64 @@ const loginStore: LoginStore = {
 async function endedSignIn(): Promise<EndedLogin | undefined> {
     return parseEnded(await secrets.get(CHATGPT_SECRET));
 }
+
+/** The Grok sign-in, kept and renewed as the ChatGPT one is; once xAI won't renew it, what's left of it takes its place. */
+const grokStore: LoginStore<grok.GrokLogin> = {
+    load: async () => grok.parseGrokLogin(await secrets.get(GROK_SECRET)),
+    save: async (login) => {
+        await secrets.store(GROK_SECRET, JSON.stringify(login));
+        log(`Grok sign-in kept, its token good until ${new Date(login.expires).toLocaleTimeString()}`);
+    },
+    end: async (login, why) => {
+        log(`${why.message}${why.detail ? ` xAI answered: ${why.detail}` : ""}`);
+        // Unless the writer signed in again meanwhile, in another window.
+        if ((await grokStore.load())?.refresh !== login.refresh) { return; }
+        await secrets.store(GROK_SECRET, JSON.stringify(grok.endGrokLogin(login, why)));
+    },
+    lock: (fn) => fileLock(storage, undefined, "Grok")(fn),
+};
+
+/** Who's signed in to a plan, if anyone. */
+async function planLogin(plan: Plan): Promise<PlanLogin | undefined> {
+    if (plan === "grok") {
+        const l = await grokStore.load();
+        return l && { account: l.subject, email: l.email };
+    }
+    const l = await loginStore.load();
+    return l && { account: l.clientId, email: l.email };
+}
+
+/** Why the plan's last sign-in ended (it wouldn't be renewed), if nobody signed in since. */
+async function planEnded(plan: Plan): Promise<string | undefined> {
+    return plan === "grok" ? grok.parseGrokEnded(await secrets.get(GROK_SECRET))?.ended : (await endedSignIn())?.ended;
+}
+
+/** The headers of the plan's sign-in, renewed as they expire; undefined when nobody's signed in. */
+async function planAuth(plan: Plan): Promise<PlanAuth | undefined> {
+    if (plan === "grok") {
+        const l = await grokStore.load();
+        return l && new grok.GrokAuth(l, grokStore);
+    }
+    const l = await loginStore.load();
+    return l && new ChatGptAuth(l, loginStore);
+}
+
+/** The models a plan offers, asked with its sign-in (a Grok plan's names kept for later: the Grok mind's models are known by them). */
+async function modelsOn(plan: Plan, auth: PlanAuth): Promise<PlanModel[]> {
+    if (plan === "chatgpt") { return planModels(await auth.headers()); }
+    const models = await grok.grokModels(await auth.headers());
+    rememberModels("grok", models);
+    return models;
+}
+
+/** Sign in to a plan, in the writer's browser: true once signed in. */
+async function signInTo(plan: Plan): Promise<boolean> {
+    return plan === "grok" ? signInWithGrok() : !!(await signInWithChatGpt());
+}
+
+function signOutOf(plan: Plan): Promise<void> {
+    return plan === "grok" ? signOutOfGrok() : signOutOfChatGpt();
+}
 /** The panel's word on what stands in the way is looked at again after this long, when it comes into sight. */
 const HOME_CHECK_MS = 60_000;
 /** Waking takes this long: she says what she waits for, wherever she is. */
@@ -114,13 +175,13 @@ const host: SettingsHost = {
     apiKey: (e) => apiKey(e),
     setApiKey: (e) => askApiKey(e),
     removeApiKey: (e) => removeApiKey(e),
-    chatgptLogin: () => loginStore.load(),
-    chatgptEnded: () => endedSignIn(),
-    signingIn: () => signingIn !== null,
-    signIn: () => signInWithChatGpt(),
-    cancelSignIn: () => signingIn?.abort(),
-    signOut: () => signOutOfChatGpt(),
-    planModels: () => listPlanModels(),
+    planLogin: (plan) => planLogin(plan),
+    planEnded: (plan) => planEnded(plan),
+    signingIn: (plan) => signingIn[plan] !== null,
+    signIn: (plan) => signInTo(plan),
+    cancelSignIn: (plan) => signingIn[plan]?.abort(),
+    signOut: (plan) => signOutOf(plan),
+    planModels: (plan) => listPlanModels(plan),
     apiModels: () => listApiModels(),
     copilotModels: () => listCopilotModels(),
     setUpCopilot: () => setUpCopilot(),
@@ -201,7 +262,7 @@ export function activate(context: vscode.ExtensionContext): EuterpeApi {
         vscode.commands.registerCommand("euterpe.openMemory", openMemory),
         vscode.commands.registerCommand("euterpe.checkSetup", () => checkSetup({
             output, extensionRoot: root, storageDir: storage, bundledClaude: bundledClaude(), runtime: () => runtime.status(), apiKey,
-            chatgptLogin: () => loginStore.load(), chatgptEnded: endedSignIn, planModels: listPlanModels,
+            planLogin, planEnded, planModels: listPlanModels,
             copilotModels: listCopilotModels, copilotAccess, antigravity: () => antigravity(true),
         })),
         vscode.commands.registerCommand("euterpe.choosePersona", () => choosePersonaCommand(host)),
@@ -214,13 +275,16 @@ export function activate(context: vscode.ExtensionContext): EuterpeApi {
         vscode.commands.registerCommand("euterpe.setApiKey", () => setApiKeyCommand()),
         vscode.commands.registerCommand("euterpe.signIn", () => signInWithChatGpt()),
         vscode.commands.registerCommand("euterpe.signOut", () => signOutOfChatGpt()),
+        vscode.commands.registerCommand("euterpe.signInGrok", () => signInWithGrok()),
+        vscode.commands.registerCommand("euterpe.signOutGrok", () => signOutOfGrok()),
         // The settings window shows whether a key is set: tell it when one changes (a new window, say).
-        // A ChatGPT sign-in, here or in another window, lets a session that waits for one go on.
+        // A sign-in to the session's plan, here or in another window, lets a session that waits for one go on.
         context.secrets.onDidChange((e) => {
             SettingsPanel.refresh();
             void checkHome();
-            if (e.key === CHATGPT_SECRET && session) {
-                void loginStore.load().then((login) => { if (login) { session?.signedIn(); } });
+            const plan = session?.plan;
+            if (plan && e.key === planSecret(plan)) {
+                void planLogin(plan).then((login) => { if (login) { session?.signedIn(); } });
             }
         }),
         // A link can open it at a section: command:euterpe.openSettings?["mascot"]
@@ -297,7 +361,8 @@ type HomeProblem = { text: string; button: string; fix: (() => void) | null };
 /** What stands in the way of a session, as far as can be told without starting one; during one, a sign-in that ended. */
 async function homeProblem(): Promise<HomeProblem | null> {
     if (session) {
-        return signedOut ? { text: "Your ChatGPT sign-in expired.", button: "Continue with ChatGPT…", fix: () => void signInWithChatGpt() } : null;
+        const plan = session.plan;
+        return signedOut && plan ? { text: `Your ${planName(plan)} sign-in expired.`, button: `Continue with ${planName(plan)}…`, fix: () => void signInTo(plan) } : null;
     }
     if (starting) { return null; }
     if (vscode.env.remoteName) { return { text: "Euterpe only works in local windows.", button: "", fix: null }; }
@@ -326,14 +391,19 @@ async function homeProblem(): Promise<HomeProblem | null> {
         const found = await antigravity();
         return found.ok ? null : { text: found.message, ...settings };
     }
+    if (provider === "grok") { return planProblem("grok"); }
     const endpoint = endpointFor(cfg.get<string>("openaiBaseUrl"));
-    if (endpoint.chatgpt) {
-        return await loginStore.load() ? null : { text: (await endedSignIn())?.ended || "Not signed in to ChatGPT.", button: "Continue with ChatGPT…", fix: () => void signInWithChatGpt() };
-    }
+    if (endpoint.plan) { return planProblem(endpoint.plan); }
     if (!endpoint.local && !await apiKey(endpoint)) {
         return { text: `No API key for ${endpoint.name}.`, button: "Set API Key…", fix: () => void askApiKey(endpoint).then(() => checkHome()) };
     }
     return null;
+}
+
+/** What stands in the way on a plan: nobody signed in (or the sign-in ended), with the way to sign in. */
+async function planProblem(plan: Plan): Promise<HomeProblem | null> {
+    if (await planLogin(plan)) { return null; }
+    return { text: (await planEnded(plan)) || `Not signed in to ${planName(plan)}.`, button: `Continue with ${planName(plan)}…`, fix: () => void signInTo(plan) };
 }
 
 /** Claude Code as a session would find it, for a while (it runs `claude --version`); one that isn't there is looked for again at the next ask. */
@@ -425,7 +495,7 @@ async function startSession(document?: vscode.TextDocument): Promise<void> {
                 events.fire(e);
             },
             previewMascot: (m) => previewMascot(host, m),
-            signIn: async () => !!(await signInWithChatGpt()),
+            signIn: (plan) => signInTo(plan),
             onSignInWait: (waiting) => { if (session === s) { setStatus(waiting ? "signed-out" : "active"); } },
             onMoved: (away) => { if (session === s) { void vscode.commands.executeCommand("setContext", "euterpe.away", away); } },
         });
@@ -508,7 +578,7 @@ async function startAfterTrust(): Promise<void> {
 }
 
 /**
- * What the mind will run on: Claude Code, Copilot's models, an API and its key, the ChatGPT sign-in.
+ * What the mind will run on: Claude Code, Copilot's models, an API and its key, the sign-in to a plan.
  * Null if something stands in the way, and Euterpe's settings open where it's shown, with the way
  * to fix it: what's badly set never stops the writer with a dialog.
  */
@@ -520,6 +590,7 @@ async function obtainMind(provider: Provider): Promise<MindRuntime | null> {
     if (provider === "copilot") { return obtainCopilotMind(); }
     if (provider === "antigravity") { return obtainAgyMind(); }
     const cfg = vscode.workspace.getConfiguration("euterpe");
+    if (provider === "grok") { return obtainPlanMind(GROK_ENDPOINT, "grok", (cfg.get<string>("grokModel") ?? "").trim()); }
     let endpoint: Endpoint;
     try {
         endpoint = endpointFor(cfg.get<string>("openaiBaseUrl"));
@@ -527,7 +598,7 @@ async function obtainMind(provider: Provider): Promise<MindRuntime | null> {
         showSettings((err as Error).message, "provider");
         return null;
     }
-    if (endpoint.chatgpt) { return obtainPlanMind(endpoint, (cfg.get<string>("openaiModel") ?? "").trim()); }
+    if (endpoint.plan) { return obtainPlanMind(endpoint, endpoint.plan, (cfg.get<string>("openaiModel") ?? "").trim()); }
     const key = await apiKey(endpoint);
     if (!key && !endpoint.local) {
         showSettings(`no API key for ${endpoint.origin}`, "provider");
@@ -543,37 +614,39 @@ async function obtainMind(provider: Provider): Promise<MindRuntime | null> {
 }
 
 /**
- * The mind on the writer's ChatGPT plan: their sign-in, and the model (Euterpe's pick among the
- * plan's, unless they chose one).
+ * The mind on the writer's plan (ChatGPT's, Grok's): their sign-in, and the model (Euterpe's pick
+ * among the plan's, unless they chose one).
  */
-async function obtainPlanMind(endpoint: Endpoint, chosen: string): Promise<MindRuntime | null> {
-    const login = await loginStore.load();
-    if (!login) {
+async function obtainPlanMind(endpoint: Endpoint, plan: Plan, chosen: string): Promise<MindRuntime | null> {
+    const auth = await planAuth(plan);
+    if (!auth) {
         // (or it ended: the settings window says why)
-        showSettings("not signed in to ChatGPT", "provider");
+        showSettings(`not signed in to ${planName(plan)}`, "provider");
         return null;
     }
-    const chatgpt = new ChatGptAuth(login, loginStore);
     let model = chosen, context: number | undefined;
     try {
-        const models = await planModels(await chatgpt.headers());
+        const models = await modelsOn(plan, auth);
         if (!model) {
             model = planDefault(models) ?? "";
-            if (!model) { showSettings("your ChatGPT plan offers Euterpe no models", "mind"); return null; }
+            if (!model) { showSettings(`your ${planName(plan)} plan offers Euterpe no models`, "mind"); return null; }
         } else if (models.length && !models.some((m) => sameModel(m.id, model))) {
             log(`${model} isn't among your plan's models (${models.map((m) => m.id).join(", ")}): trying it anyway`);
         }
         context = models.find((m) => sameModel(m.id, model))?.context;
     } catch (err) {
-        // It ended just now (OpenAI wouldn't renew it).
+        // It ended just now (it wouldn't be renewed).
         if (err instanceof SignInNeeded) { showSettings(err.message, "provider"); return null; }
         // A model chosen already can go without the list; Euterpe's pick among the plan's can't.
-        // (Nothing's badly set: OpenAI didn't answer.)
-        log(`couldn't list your plan's models: ${(err as Error).message}`);
+        // (Nothing's badly set: the plan's service didn't answer.)
+        const detail = (err as { detail?: string }).detail;
+        log(`couldn't list your plan's models: ${(err as Error).message}${detail ? ` (${detail})` : ""}`);
         if (!model) { void vscode.window.showErrorMessage((err as Error).message); return null; }
     }
-    log(`mind: ${model} on your ChatGPT plan`);
-    return { provider: "openai", endpoint, apiKey: "", model, chatgpt, context };
+    log(`mind: ${model} on your ${planName(plan)} plan`);
+    return plan === "grok"
+        ? { provider: "grok", endpoint, model, plan: auth, context }
+        : { provider: "openai", endpoint, apiKey: "", model, plan: auth, context };
 }
 
 /**
@@ -581,12 +654,12 @@ async function obtainPlanMind(endpoint: Endpoint, chosen: string): Promise<MindR
  * they're told why). The first sign-in registers Euterpe with their account; later ones reuse it.
  */
 async function signInWithChatGpt(): Promise<ChatGptLogin | undefined> {
-    if (signingIn) {
+    if (signingIn.chatgpt) {
         void vscode.window.showInformationMessage("Euterpe is waiting for you to sign in to ChatGPT in your browser.");
         return undefined;
     }
     const ctl = new AbortController();
-    signingIn = ctl;
+    signingIn.chatgpt = ctl;
     SettingsPanel.refresh();
     let hostId = state.get<string>(CHATGPT_HOST);
     if (!hostId) { hostId = newHostId(); await state.update(CHATGPT_HOST, hostId); }
@@ -635,9 +708,61 @@ async function signInWithChatGpt(): Promise<ChatGptLogin | undefined> {
         }
         return undefined;
     } finally {
-        signingIn = null;
+        signingIn.chatgpt = null;
         SettingsPanel.refresh();
     }
+}
+
+/**
+ * Sign in to Grok, in the writer's browser: xAI's page, with a code they approve there (the
+ * notification shows it too). True once signed in; else they're told why it didn't happen.
+ */
+async function signInWithGrok(): Promise<boolean> {
+    if (signingIn.grok) {
+        void vscode.window.showInformationMessage("Euterpe is waiting for you to sign in to Grok in your browser.");
+        return false;
+    }
+    const ctl = new AbortController();
+    signingIn.grok = ctl;
+    SettingsPanel.refresh();
+    try {
+        const started = await grok.startSignIn({ signal: ctl.signal });
+        const login = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Euterpe: continue with Grok in your browser (code ${started.code})…`, cancellable: true }, async (_progress, token) => {
+            token.onCancellationRequested(() => ctl.abort());
+            if (!await vscode.env.openExternal(vscode.Uri.parse(started.page))) { throw new Error("Euterpe couldn't open your browser for the Grok sign-in."); }
+            return grok.finishSignIn(started, { signal: ctl.signal });
+        });
+        await grokStore.save(login);
+        log("signed in to Grok, with the use of the plan");
+        return true;
+    } catch (err) {
+        if (err instanceof SignInCancelled) { return false; }
+        const message = (err as Error).message;
+        log(`Grok sign-in failed: ${message}`);
+        void vscode.window.showErrorMessage(message);
+        return false;
+    } finally {
+        signingIn.grok = null;
+        SettingsPanel.refresh();
+    }
+}
+
+async function signOutOfGrok(): Promise<void> {
+    const login = await grokStore.load();
+    if (!login) {
+        // What's left of an ended sign-in has nothing to revoke: it's simply forgotten.
+        if (await planEnded("grok")) { await secrets.delete(GROK_SECRET); }
+        void vscode.window.showInformationMessage("Euterpe isn't signed in to Grok.");
+        return;
+    }
+    const pick = await vscode.window.showWarningMessage(`Sign Euterpe out of Grok${login.email ? ` (${login.email})` : ""}?`, {
+        modal: true,
+        detail: "Euterpe stops using your Grok plan, and forgets its sign-in. Grok and other apps stay signed in.",
+    }, "Sign Out");
+    if (pick !== "Sign Out") { return; }
+    const revoked = await grok.revokeLogin(login);
+    await secrets.delete(GROK_SECRET);
+    log(`signed out of Grok${revoked ? "" : " (revocation not confirmed)"}`);
 }
 
 async function signOutOfChatGpt(): Promise<void> {
@@ -680,10 +805,10 @@ async function listApiModels(): Promise<string[]> {
 }
 
 /** The models the writer's plan offers (the settings window, Choose Model); throws when there's no sign-in or no answer. */
-async function listPlanModels(): Promise<PlanModel[]> {
-    const login = await loginStore.load();
-    if (!login) { throw new Error("Sign in with ChatGPT to see your plan's models."); }
-    return planModels(await new ChatGptAuth(login, loginStore).headers());
+async function listPlanModels(plan: Plan): Promise<PlanModel[]> {
+    const auth = await planAuth(plan);
+    if (!auth) { throw new Error(`Sign in with ${planName(plan)} to see your plan's models.`); }
+    return modelsOn(plan, auth);
 }
 
 /**
@@ -838,22 +963,24 @@ async function removeApiKey(endpoint: Endpoint): Promise<void> {
     log(`API key removed for ${endpoint.origin}`);
 }
 
-/** "Euterpe: Set API Key…": the key for the API in euterpe.openaiBaseUrl. */
+/** "Euterpe: Set API Key…": the key for the API in euterpe.openaiBaseUrl (on Grok, its plan's sign-in instead). */
 async function setApiKeyCommand(): Promise<void> {
+    const cfg = vscode.workspace.getConfiguration("euterpe");
     let endpoint: Endpoint;
     try {
-        endpoint = endpointFor(vscode.workspace.getConfiguration("euterpe").get<string>("openaiBaseUrl"));
+        endpoint = providerFor(cfg.get("provider")) === "grok" ? GROK_ENDPOINT : endpointFor(cfg.get<string>("openaiBaseUrl"));
     } catch (err) {
         showSettings((err as Error).message, "provider");
         return;
     }
     // A plan has a sign-in, not a key.
-    if (endpoint.chatgpt) {
-        const login = await loginStore.load();
+    if (endpoint.plan) {
+        const plan = endpoint.plan, name = planName(plan);
+        const login = await planLogin(plan);
         const pick = await vscode.window.showInformationMessage(login
-            ? `Euterpe thinks on your ChatGPT plan, with no API key: it's signed in${login.email ? ` as ${login.email}` : ""}.`
-            : "Euterpe thinks on your ChatGPT plan, with no API key: continue with ChatGPT instead.", login ? "Sign Out" : "Continue with ChatGPT");
-        if (pick === "Sign Out") { await signOutOfChatGpt(); } else if (pick) { await signInWithChatGpt(); }
+            ? `Euterpe thinks on your ${name} plan, with no API key: it's signed in${login.email ? ` as ${login.email}` : ""}.`
+            : `Euterpe thinks on your ${name} plan, with no API key: continue with ${name} instead.`, login ? "Sign Out" : `Continue with ${name}`);
+        if (pick === "Sign Out") { await signOutOf(plan); } else if (pick) { await signInTo(plan); }
         return;
     }
     if (await apiKey(endpoint)) {

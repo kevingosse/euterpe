@@ -334,22 +334,30 @@ async function start(init) {
     }
 }
 
-// The browser the writer would see: OpenAI's sign-in page (the bench's stand-in), or any page.
+// The browser the writer would see: OpenAI's sign-in page or xAI's page for a device code (the
+// bench's stand-ins), or any page.
 const browserPages = new Map();
 let pageSeq = 0;
 function onExternal(uri) {
     const url = uri.toString();
     const id = `page-${++pageSeq}`;
-    const signIn = /^https:\/\/auth\.openai\.com\/api\/accounts\/authorize\?/.test(url);
-    browserPages.set(id, { id, url, signIn });
-    post({ type: "browser", op: "open", id, url: uri.scheme === "file" ? uri.fsPath : url, kind: signIn ? "chatgpt-signin" : uri.scheme === "file" ? "folder" : "page" });
-    driver?.browserOpened({ id, url, signIn });
+    const chatgpt = /^https:\/\/auth\.openai\.com\/api\/accounts\/authorize\?/.test(url);
+    const grok = /^https:\/\/accounts\.x\.ai\/oauth2\/device(\?|$)/.test(url);
+    browserPages.set(id, { id, url, signIn: chatgpt || grok, grok });
+    post({ type: "browser", op: "open", id, url: uri.scheme === "file" ? uri.fsPath : url, kind: chatgpt ? "chatgpt-signin" : grok ? "grok-signin" : uri.scheme === "file" ? "folder" : "page" });
+    driver?.browserOpened({ id, url, signIn: chatgpt || grok });
 }
 inbox.on("browser-answer", async (m) => {
     const page = browserPages.get(m.id);
     if (!page?.signIn || page.answered) { return; }
     page.answered = true;
     const net = driver?.net;
+    // xAI's page: the answer goes to xAI, which Euterpe asks; the page says what xAI would
+    if (page.grok) {
+        net.answerDevice(page.url, m.answer);
+        post({ type: "browser", op: "answered", id: m.id, answer: m.answer });
+        return;
+    }
     const back = net.authorize(page.url, m.answer);
     post({ type: "browser", op: "navigate", id: m.id, url: back });
     try {

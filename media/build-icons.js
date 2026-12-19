@@ -57,7 +57,8 @@ console.log(`wrote ${out}: ${MARK.name} \\${MARK.code.toString(16).toUpperCase()
 // ---------- the extension's icon (media/icon.png, for the Marketplace): the same mark, 32 × 32 pixels at 4× ----------
 // On a tile of aged papyrus, fibres in the sheet and browned at its edges. The settings window wears it in the colour of
 // the mind's provider: media/icon-claude.png in Claude's clay, media/icon-openai.png in Codex's periwinkle,
-// media/icon-copilot.png in GitHub's purple, media/icon-antigravity.png in Antigravity's blue (its logo's).
+// media/icon-copilot.png in GitHub's purple, media/icon-antigravity.png in Antigravity's blue (its logo's),
+// media/icon-grok.png in graphite (xAI's black and white).
 
 // t the tile, T its shade (bottom right); u, v, w the paper's fibres and browned edges (darker, lighter, a little
 // darker); c the mark, i its eyes, b its blush.
@@ -113,6 +114,7 @@ const ICONS = {
     "icon-openai.png": palette([0x7c, 0x7e, 0xe3], [0x45, 0x48, 0xd7]),
     "icon-copilot.png": palette([0x82, 0x50, 0xdf], [0x66, 0x39, 0xba]),
     "icon-antigravity.png": palette([0x31, 0x86, 0xff], [0x15, 0x57, 0xb0], 0.6),   // the brightest: at full strength its fibres speckle
+    "icon-grok.png": palette([0x4b, 0x52, 0x5c], [0x2a, 0x2e, 0x35]),
 };
 
 function png(rows, scale, palette) {

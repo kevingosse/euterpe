@@ -1,5 +1,6 @@
 // The network, as the extension's world sees it: OpenAI's sign-in (Sign in with ChatGPT), OpenAI's
-// API and the ChatGPT plan's catalog, and OpenAI-compatible providers. Nothing leaves the machine:
+// API and the ChatGPT plan's catalog, xAI's sign-in (Sign in with Grok) and its service for Grok
+// plans, and OpenAI-compatible providers. Nothing leaves the machine:
 // every request is answered here, as the scenario's world says, and the mind's turns go to the
 // host's turn router (the scenario, or the reviewer at the mind's controls). GitHub Copilot's models
 // (through VS Code, vscode.js) answer their turns here too, in Chat Completions.
@@ -17,6 +18,19 @@ const PLAN_MODELS = [
     { slug: "gpt-6.1-sol", display_name: "GPT-6.1 Sol", description: "Fast and capable for everyday work", visibility: "list", supported_reasoning_levels: [{ effort: "low" }, { effort: "medium" }, { effort: "high" }], context_window: 272000 },
     { slug: "gpt-5.6-sol", display_name: "GPT-5.6 Sol", description: "The previous everyday model", visibility: "list", supported_reasoning_levels: [{ effort: "minimal" }, { effort: "low" }, { effort: "medium" }, { effort: "high" }], context_window: 272000 },
     { slug: "gpt-6.1-sentinel", display_name: "GPT-6.1 Sentinel", description: "For security research", visibility: "list", model_specialty: "security", supported_reasoning_levels: [{ effort: "high" }] },
+];
+
+const XAI_AUTH = "https://auth.x.ai";
+const GROK_SERVICE = "https://cli-chat-proxy.grok.com";
+/** The lowest client version xAI's service for Grok plans takes (Euterpe sends src/grok.ts PROTOCOL_VERSION). */
+const GROK_FLOOR = "1.0.13";
+
+/** The Grok plan's catalog, in the shape xAI's service lists it (models-v2): what Euterpe leaves out too. */
+const GROK_MODELS = [
+    { id: "grok-5", name: "Grok 5", description: "xAI's most capable model, for writing and reasoning", api_backend: "responses", context_window: 1000000, reasoning_efforts: ["low", "medium", "high"] },
+    { id: "grok-5-fast", name: "Grok 5 Fast", description: "Quick, for everyday work", api_backend: "responses", context_window: 2000000, reasoning_efforts: ["low", "high"] },
+    { id: "grok-code-5", name: "Grok Code 5", description: "For agentic coding", api_backend: "chat_completions", context_window: 256000 },
+    { id: "grok-4.3", name: "Grok 4.3", description: "The previous generation", api_backend: "responses", context_window: 256000, hidden: true },
 ];
 
 /** OpenAI's API's list: its chat models among the rest (embeddings, images, speech…), dated as OpenAI dates them. */
@@ -42,6 +56,11 @@ function createNetwork(world, router, log) {
     /** What the browser's sign-in page sends back, by OAuth state: the client, the nonce. */
     const pendingAuth = new Map();
     let issued = 0;
+    // xAI's: read at each request too
+    const grok = () => ({ account: { sub: "xai-7Qp2Lm", email: "writer@example.com" }, ...(world.spec.grok || {}) });
+    /** The sign-ins waiting on xAI's page, by device code: the code the writer sees, and their answer there. */
+    const devices = new Map();
+    let grokIssued = 0;
 
     /** `forged`: signed over something else than what it says (its signature doesn't hold). */
     function idToken(clientId, nonce, extra = {}, forged = false) {
@@ -106,6 +125,87 @@ function createNetwork(world, router, log) {
         return `${redirect.origin}${redirect.pathname}?${back.toString()}`;
     }
 
+    // ---------- xAI's sign-in (a device code, confirmed on xAI's page) ----------
+
+    function xaiDevice() {
+        const d = grok().device;
+        if (d?.status) { return json(d.status, d.body || { error: "server_error", error_description: "Something went wrong." }); }
+        const deviceCode = `xai-device-${crypto.randomBytes(8).toString("hex")}`;
+        const letters = () => Array.from(crypto.randomBytes(4), (b) => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[b % 32]).join("");
+        const user = `${letters()}-${letters()}`;
+        devices.set(deviceCode, { user, answer: null });
+        // (xAI asks to be asked every 5 seconds: the bench doesn't make the reviewer wait that long)
+        return json(200, { device_code: deviceCode, user_code: user, verification_uri: "https://accounts.x.ai/oauth2/device", verification_uri_complete: `https://accounts.x.ai/oauth2/device?user_code=${user}`, expires_in: 1800, interval: 1 });
+    }
+
+    function grokTokens(first) {
+        const now = Math.floor(Date.now() / 1000), a = grok().account, n = ++grokIssued;
+        const id = first ? { id_token: `${b64url({ alg: "ES256", kid: "bench-xai", typ: "JWT" })}.${b64url({ iss: XAI_AUTH, aud: "b1a00492-073a-47ea-816f-4c329264a828", sub: a.sub, email: a.email, iat: now, exp: now + 3600 })}.c2ln` } : {};
+        return { access_token: `grok-access-${n}`, refresh_token: `grok-refresh-${n}`, token_type: "Bearer", expires_in: grok().expiresIn ?? 3600, ...id };
+    }
+
+    function xaiToken(form) {
+        const grant = form.get("grant_type");
+        if (grant === "urn:ietf:params:oauth:grant-type:device_code") {
+            const d = devices.get(form.get("device_code"));
+            if (!d) { return json(400, { error: "invalid_grant", error_description: "Unknown device code." }); }
+            if (!d.answer) { return json(400, { error: "authorization_pending", error_description: "The user hasn't confirmed the code yet." }); }
+            devices.delete(form.get("device_code"));
+            if (d.answer === "deny") { return json(400, { error: "access_denied", error_description: "The user denied the request." }); }
+            if (d.answer === "expire") { return json(400, { error: "expired_token", error_description: "The device code has expired." }); }
+            return json(200, grokTokens(true));
+        }
+        if (grant === "refresh_token") {
+            const r = grok().refresh || "ok";
+            log(`network: the Grok sign-in renewed (${r})`);
+            if (r === "ok") { return json(200, grokTokens(false)); }
+            const errors = {
+                reused: [400, { error: "invalid_grant", error_description: "The refresh token is invalid or was already used." }],
+                tier: [403, { error: "access_denied", error_description: "This account's subscription doesn't include this service." }],
+                down: [503, { error: "temporarily_unavailable", error_description: "The service is temporarily unavailable." }],
+            };
+            const [status, body] = errors[r] || errors.reused;
+            return json(status, body);
+        }
+        return json(400, { error: "unsupported_grant_type" });
+    }
+
+    /** The writer's answer on xAI's page for the code (the bench's stand-in for it): the next poll hears it. */
+    function answerDevice(url, answer) {
+        const user = new URL(url).searchParams.get("user_code");
+        for (const d of devices.values()) { if (d.user === user) { d.answer = answer; } }
+    }
+
+    // ---------- xAI's service for Grok plans ----------
+
+    /** What the service checks before anything else: a sign-in of xAI's, as a coding agent's, at a version it takes; the plan. */
+    function grokGate(headers) {
+        const auth = headers.get("authorization") || "";
+        const g = grok();
+        if (!auth.startsWith("Bearer grok-access-") || headers.get("x-xai-token-auth") !== "xai-grok-cli" || g.rejected) {
+            const why = auth ? "upstream=Unauthenticated, reason=token rejected" : "upstream=Unauthenticated, reason=no auth context";
+            return json(401, { error: `Invalid or expired credentials (auth_kind=${auth ? "bearer" : "none"}, x_xai_token_auth=xai-grok-cli, ${why})` }, { "www-authenticate": 'Bearer error="invalid_token"' });
+        }
+        const sent = headers.get("x-grok-client-version");
+        const floor = g.floor || GROK_FLOOR;
+        if (!sent || older(sent, floor)) { return json(426, { error: `Your Grok CLI version (${sent || "none"}) is outdated. Please update to version ${floor} or later.` }); }
+        if (g.tier === false) { return json(403, { error: "This account's subscription doesn't include access to this service." }); }
+        return null;
+    }
+
+    /** Whether version `a` comes before `b` (1.0.9 before 1.0.13). */
+    function older(a, b) {
+        const x = a.split(".").map((n) => Number(n) || 0), y = b.split(".").map((n) => Number(n) || 0);
+        for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) { return (x[i] || 0) < (y[i] || 0); } }
+        return false;
+    }
+
+    function grokCatalog() {
+        const m = grok().models;
+        if (m && m.status) { return json(m.status, m.body || { error: "Internal error" }); }
+        return json(200, { object: "list", data: Array.isArray(m) ? m : GROK_MODELS });
+    }
+
     // ---------- the mind's turns, as an API ----------
 
     // The SDK tries a request again on its own (a 429, a 5xx, no network): the same request gets the
@@ -121,7 +221,7 @@ function createNetwork(world, router, log) {
     }
 
     async function responses(req, body, auth, bodyText) {
-        const onPlan = auth.startsWith("Bearer plan-");
+        const onPlan = auth.startsWith("Bearer plan-") || auth.startsWith("Bearer grok-");
         const fail = net.responses?.error;
         if (fail) { return errorResponse(fail); }
         const text = inputText(body.input);
@@ -142,7 +242,7 @@ function createNetwork(world, router, log) {
         const events = [
             { type: "response.created", response: { id, status: "in_progress", model: body.model, output: [] } },
             { type: "response.output_item.done", output_index: 0, item: message },
-            { type: "response.completed", response: { ...response, output: onPlan ? [] : response.output } },
+            { type: "response.completed", response: { ...response, output: auth.startsWith("Bearer plan-") ? [] : response.output } },
         ];
         if (reply.cutStream) { events.pop(); }
         if (reply.streamFail) { events.splice(1, 2, { type: "response.failed", response: { status: "failed", error: { code: "server_error" } } }); }
@@ -211,9 +311,10 @@ function createNetwork(world, router, log) {
         return { message: { role: "assistant", content: out }, finish: "stop" };
     }
 
-    /** An API error: { status, code, type, message, param } (an OpenAI-style body), in a stream when asked. */
+    /** An API error: { status, code, type, message, param } (an OpenAI-style body), in a stream when asked; or `body`, as it is (xAI's service: `{ error: "…" }`). */
     function errorResponse(e, stream) {
         const err = typeof e === "string" ? { status: 500, message: e } : e;
+        if (err.body) { return json(err.status || 500, err.body); }
         if (stream && err.inStream) {
             return sse([{ type: "response.failed", response: { status: "failed", error: { code: err.code, message: err.message } } }]);
         }
@@ -289,10 +390,22 @@ function createNetwork(world, router, log) {
         const local = /^(localhost|127\.0\.0\.1)$/.test(url.hostname);
         if (local && net.offline?.includes(url.host)) { throw new TypeError("fetch failed", { cause: Object.assign(new Error(`connect ECONNREFUSED ${url.hostname === "localhost" ? "::1" : url.hostname}:${url.port}`), { code: "ECONNREFUSED" }) }); }
         if (net.unreachable?.includes(url.host)) { throw new TypeError("fetch failed", { cause: Object.assign(new Error(`getaddrinfo ENOTFOUND ${url.hostname}`), { code: "ENOTFOUND" }) }); }
+        if (where === `${XAI_AUTH}/oauth2/device/code` && method === "POST") { return xaiDevice(); }
+        if (where === `${XAI_AUTH}/oauth2/token` && method === "POST") { return xaiToken(new URLSearchParams(bodyText)); }
+        if (where === `${XAI_AUTH}/oauth2/revoke` && method === "POST") {
+            if (grok().revoke === "fail") { return json(500, { error: "server_error" }); }
+            if (grok().revoke === "offline") { throw new TypeError("fetch failed"); }
+            return json(200, {});
+        }
         // (hold: an API request waits there until the scenario lets it go, t.release("network"), so
         // a screen can show what Euterpe shows meanwhile)
         if ((world.spec.network || {}).hold?.some((h) => url.pathname.endsWith(h))) {
             await new Promise((resolve) => { const tick = setInterval(() => { if (world.gates?.network) { clearInterval(tick); resolve(); } }, 100); });
+        }
+        if (url.origin === GROK_SERVICE) {
+            const refused = grokGate(headers);
+            if (refused) { return refused; }
+            if (url.pathname === "/v1/models-v2" && method === "GET") { return grokCatalog(); }
         }
         if (/\/models$/.test(url.pathname) && method === "GET") { return models(req, url, auth); }
         if (/\/responses$/.test(url.pathname) && method === "POST") { return responses(req, JSON.parse(bodyText || "{}"), auth, bodyText); }
@@ -301,7 +414,7 @@ function createNetwork(world, router, log) {
         throw new TypeError("fetch failed", { cause: Object.assign(new Error(`getaddrinfo ENOTFOUND ${url.hostname}`), { code: "ENOTFOUND" }) });
     }
 
-    return { fetch, realFetch, authorize, chatTurn, PLAN_MODELS, idToken };
+    return { fetch, realFetch, authorize, answerDevice, chatTurn, PLAN_MODELS, idToken };
 }
 
-module.exports = { createNetwork, PLAN_MODELS, API_MODELS };
+module.exports = { createNetwork, PLAN_MODELS, API_MODELS, GROK_MODELS };

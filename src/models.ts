@@ -25,7 +25,7 @@ export const CLAUDE_DEFAULT_MODEL = "sonnet";
 
 /**
  * The picks for a provider: Claude's. Every other provider's are the ones it offers, listed then (a
- * ChatGPT plan's, an API's, GitHub Copilot's, Antigravity's): new models come out too often for a
+ * plan's, ChatGPT's or Grok's, an API's, GitHub Copilot's, Antigravity's): new models come out too often for a
  * list kept here.
  */
 export function modelsFor(provider: Provider): readonly ModelChoice[] {
@@ -46,21 +46,21 @@ export function chatModels(listed: readonly { id: string; created?: number }[]):
         .map((m) => m.id);
 }
 
-export type ModelSetting = "model" | "openaiModel" | "copilotModel" | "agyModel";
+export type ModelSetting = "model" | "openaiModel" | "copilotModel" | "agyModel" | "grokModel";
 
 /** The setting that holds a provider's model. */
 export function modelSetting(provider: Provider): ModelSetting {
-    return ({ claude: "model", openai: "openaiModel", copilot: "copilotModel", antigravity: "agyModel" } as const)[provider];
+    return ({ claude: "model", openai: "openaiModel", copilot: "copilotModel", antigravity: "agyModel", grok: "grokModel" } as const)[provider];
 }
 
 /** The provider whose model a setting holds. */
 export function settingProvider(key: ModelSetting): Provider {
-    return ({ model: "claude", openaiModel: "openai", copilotModel: "copilot", agyModel: "antigravity" } as const)[key];
+    return ({ model: "claude", openaiModel: "openai", copilotModel: "copilot", agyModel: "antigravity", grokModel: "grok" } as const)[key];
 }
 
 /**
  * The model a session starts on when the setting is empty: Euterpe's default on Claude. On an API,
- * OpenAI's or another, none: the writer names one. (On a ChatGPT plan or GitHub Copilot, Euterpe
+ * OpenAI's or another, none: the writer names one. (On a plan, ChatGPT's or Grok's, or GitHub Copilot, Euterpe
  * picks among the models it offers: planDefault, copilotDefault. On Antigravity, "" is the model the
  * writer chose in Antigravity.)
  */
@@ -71,11 +71,13 @@ export function defaultModel(provider: Provider): string {
 /** What Antigravity's "" is, to the writer. */
 export const AGY_DEFAULT_NAME = "Antigravity's default";
 
-/** The models GitHub Copilot and Antigravity offer, by id, as they named them when they last listed them. */
-const listedNames: Record<"copilot" | "antigravity", Map<string, string>> = { copilot: new Map(), antigravity: new Map() };
+/** The models GitHub Copilot, Antigravity and a Grok plan offer, by id, as they named them when they last listed them. */
+type Listing = "copilot" | "antigravity" | "grok";
+const listedNames: Record<Listing, Map<string, string>> = { copilot: new Map(), antigravity: new Map(), grok: new Map() };
+const listing = (provider: Provider): provider is Listing => provider === "copilot" || provider === "antigravity" || provider === "grok";
 
-/** What GitHub Copilot or Antigravity calls its models (copilot.ts, agyCli.ts list them): for the names shown later. */
-export function rememberModels(provider: "copilot" | "antigravity", models: readonly { id: string; name: string }[]): void {
+/** What GitHub Copilot, Antigravity or xAI calls its models (copilot.ts, agyCli.ts, grok.ts list them): for the names shown later. */
+export function rememberModels(provider: Listing, models: readonly { id: string; name: string }[]): void {
     for (const m of models) { listedNames[provider].set(m.id.toLowerCase(), m.name); }
 }
 
@@ -93,8 +95,8 @@ export function sameModel(a: string, b: string): boolean {
 /** A model as the writer knows it: "Sonnet", Euterpe's default for "" on Claude, else its name for the API. */
 export function modelName(id: string, provider: Provider = "claude"): string {
     if (!id.trim()) {
-        return provider === "claude" ? modelName(CLAUDE_DEFAULT_MODEL) : provider === "copilot" ? "Euterpe's pick" : provider === "antigravity" ? AGY_DEFAULT_NAME : "no model yet";
+        return provider === "claude" ? modelName(CLAUDE_DEFAULT_MODEL) : provider === "copilot" || provider === "grok" ? "Euterpe's pick" : provider === "antigravity" ? AGY_DEFAULT_NAME : "no model yet";
     }
-    if (provider === "copilot" || provider === "antigravity") { return listedNames[provider].get(id.trim().toLowerCase()) ?? id.trim(); }
+    if (listing(provider)) { return listedNames[provider].get(id.trim().toLowerCase()) ?? id.trim(); }
     return modelsFor(provider).find((m) => sameModel(m.id, id))?.name ?? id.trim();
 }

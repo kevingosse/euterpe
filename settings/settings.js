@@ -39,6 +39,7 @@
         ["openai", "OpenAI & others", "Your ChatGPT plan, OpenAI's API, or any OpenAI-compatible one (OpenRouter, a local Ollama or LM Studio…)."],
         ["copilot", "GitHub Copilot", "Your GitHub Copilot plan: the models Copilot offers you in VS Code."],
         ["antigravity", "Antigravity", "Gemini, through the Antigravity CLI, on your Antigravity sign-in."],
+        ["grok", "Grok", "Your Grok plan (SuperGrok or X Premium): the models xAI offers you."],
     ];
     // One click to a provider (src/providers.ts PRESETS); any other OpenAI-compatible address works too.
     // The ChatGPT plan is the setting's default (""): it's OpenAI's API too, signed in rather than keyed.
@@ -87,7 +88,7 @@
         if (!state) return;
         const focus = focused();
         stashPuppets();
-        for (const p of ["openai", "copilot", "antigravity"]) document.body.classList.toggle(`provider-${p}`, state.provider === p);   // (the provider's colour)
+        for (const p of ["openai", "copilot", "antigravity", "grok"]) document.body.classList.toggle(`provider-${p}`, state.provider === p);   // (the provider's colour)
         app.innerHTML = piece(h`
             ${header()}
             ${runtimeBanner()}
@@ -115,7 +116,7 @@
 
     function header() {
         return h`<header class="top">
-            <img class="mark" src="${claude() ? app.dataset.iconClaude : onCopilot() ? app.dataset.iconCopilot : onAgy() ? app.dataset.iconAntigravity : app.dataset.iconOpenai}" alt="" width="44" height="44">
+            <img class="mark" src="${claude() ? app.dataset.iconClaude : onCopilot() ? app.dataset.iconCopilot : onAgy() ? app.dataset.iconAntigravity : onGrok() ? app.dataset.iconGrok : app.dataset.iconOpenai}" alt="" width="44" height="44">
             <h1>Euterpe</h1>
         </header>`;
     }
@@ -151,13 +152,13 @@
 
     /**
      * What the mind runs on: everything below follows it, colours included. Right under it, what it
-     * takes: the API and its key, the ChatGPT sign-in, Copilot in VS Code, Claude Code or the Antigravity CLI (which have their own sign-ins).
+     * takes: the API and its key, the sign-in to a plan (ChatGPT's, Grok's), Copilot in VS Code, Claude Code or the Antigravity CLI (which have their own sign-ins).
      */
     function providerSwitch() {
         const p = PROVIDERS.find(([v]) => v === state.provider) || PROVIDERS[0];
         const other = state.session === "active" && state.liveProvider && state.liveProvider !== state.provider;
         const liveName = other ? (PROVIDERS.find(([v]) => v === state.liveProvider) || PROVIDERS[0])[1] : "";
-        const access = state.provider === "openai" ? apiFields() : onCopilot() ? copilotField() : onAgy() ? agyField() : claudeField();
+        const access = state.provider === "openai" ? apiFields() : onGrok() ? accountField() : onCopilot() ? copilotField() : onAgy() ? agyField() : claudeField();
         return h`<div id="provider" class="provider-block">
             <div class="provider" role="group" aria-labelledby="provider-label">
                 <span class="provider-label" id="provider-label">Mind</span>
@@ -284,8 +285,12 @@
     const claude = () => state.provider === "claude";
     const onCopilot = () => state.provider === "copilot";
     const onAgy = () => state.provider === "antigravity";
-    const modelKey = () => (claude() ? "model" : onCopilot() ? "copilotModel" : onAgy() ? "agyModel" : "openaiModel");
-    const onPlan = () => state.provider === "openai" && !!(state.api.endpoint && state.api.endpoint.chatgpt);
+    const onGrok = () => state.provider === "grok";
+    const modelKey = () => (claude() ? "model" : onCopilot() ? "copilotModel" : onAgy() ? "agyModel" : onGrok() ? "grokModel" : "openaiModel");
+    /** On a plan: Grok's, or ChatGPT's on OpenAI & others (state.api is then the plan's, with its sign-in). */
+    const onPlan = () => onGrok() || (state.provider === "openai" && !!(state.api.endpoint && state.api.endpoint.plan));
+    /** The plan, as the writer knows it (src/providers.ts planName). */
+    const planName = () => (onGrok() ? "Grok" : "ChatGPT");
     /** The model the next turn runs on: the live one, else the setting (empty: the provider's default, if it has one). */
     function currentModel() {
         if (state.liveModel !== undefined) return state.liveModel;
@@ -317,9 +322,9 @@
                 ${state.modelProblem ? need(state.modelProblem) : ""}
                 ${models.length ? h`<div class="grid grid-choices">${models}</div>` : ""}
                 ${copilotProblem ? h`<p class="muted small">Copilot's models appear here once you're signed in.</p>` : ""}
-                ${state.modelsPending ? h`<p class="muted small">${onCopilot() ? "Copilot's models appear here once it answers." : onAgy() ? "Antigravity's models appear here once its CLI lists them." : "Your plan's models appear here once ChatGPT answers."}</p>` : ""}
+                ${state.modelsPending ? h`<p class="muted small">${onCopilot() ? "Copilot's models appear here once it answers." : onAgy() ? "Antigravity's models appear here once its CLI lists them." : `Your plan's models appear here once ${planName()} answers.`}</p>` : ""}
                 ${agyProblem ? h`<p class="muted small">Antigravity's models appear here once its CLI lists them.</p>` : ""}
-                ${onCopilot() || onAgy() ? "" : signedOut ? h`<p class="muted small">Sign in with ChatGPT to see the models your plan offers.</p>` : h`<form class="other-model" data-form="model">
+                ${onCopilot() || onAgy() ? "" : signedOut ? h`<p class="muted small">Sign in with ${planName()} to see the models your plan offers.</p>` : h`<form class="other-model" data-form="model">
                     <label for="other-model">${another}</label>
                     <input id="other-model" type="text" spellcheck="false" autocomplete="off" placeholder="${claude() ? "model name" : "model id"}" data-focus="other-model"${ids ? raw(' list="api-models"') : ""}>
                     <button class="btn" type="submit">Use It</button>
@@ -341,7 +346,8 @@
     /** Where the API is, and its key (kept by VS Code, never shown here). */
     function apiFields() {
         const api = state.api, ep = api.endpoint;
-        const presetOn = (url) => !!ep && (url ? !ep.chatgpt && new URL(url).origin === ep.origin : ep.chatgpt);
+        // (the ChatGPT plan has OpenAI's API's origin: only the ChatGPT card lights up for it)
+        const presetOn = (url) => !!ep && (url ? ep.plan !== "chatgpt" && new URL(url).origin === ep.origin : ep.plan === "chatgpt");
         const custom = otherUrl || !!api.problem || (!!ep && !PRESETS.some(([url]) => presetOn(url)));
         const presets = PRESETS.map(([url, name, detail]) => {
             const on = !custom && presetOn(url);
@@ -364,7 +370,7 @@
                 <button class="link" data-run="setApiKey">Change…</button> <button class="link" data-run="removeApiKey">Forget it</button></p>`
             : ep ? need(`No key yet for ${where}.`, h`<button class="btn btn-primary" data-run="setApiKey">Set API Key…</button>`)
             : h`<p class="key-line"><span class="key-dot key-missing" aria-hidden="true"></span>Set a valid address first.</p>`;   // (the address is the problem: called out above)
-        const plan = !!ep && ep.chatgpt;
+        const plan = !!ep && !!ep.plan;
         const how = !ep ? "" : plan ? " · the Responses API, on your ChatGPT plan, with web search" : ep.openai ? " · the Responses API, with web search" : " · Chat Completions";
         return h`<div class="field">
                 <div class="field-label">Provider</div>
@@ -433,16 +439,18 @@
             </div>`;
     }
 
-    /** The ChatGPT plan: who's signed in (the tokens stay in VS Code's secret storage). */
+    /** A plan (ChatGPT's on OpenAI & others, Grok's on Grok): who's signed in (the tokens stay in VS Code's secret storage). */
     function accountField() {
-        const api = state.api, a = api.account;
+        const api = state.api, a = api.account, name = planName();
+        // (a ChatGPT plan's usage, and the limit set for Euterpe, are in ChatGPT's settings)
+        const usage = api.endpoint.plan === "chatgpt" ? h`<button class="link" data-run="manageUsage">Manage usage</button> ` : "";
         const line = api.signingIn ? h`<p class="key-line"><span class="key-dot key-missing" aria-hidden="true"></span>Waiting for you to sign in, in your browser…
                 <button class="link" data-run="cancelSignIn">Cancel</button></p>`
-            : a ? h`<p class="key-line"><span class="key-dot key-set" aria-hidden="true"></span><span>Signed in${a.email ? h` as <strong>${a.email}</strong>` : ""}. Using ChatGPT plan.</span>
-                <button class="link" data-run="manageUsage">Manage usage</button> <button class="link" data-run="signOut">Sign out</button></p>`
-            : need(api.ended || "Not signed in yet.", h`<button class="btn btn-primary" data-run="signIn">Continue with ChatGPT…</button>`);
+            : a ? h`<p class="key-line"><span class="key-dot key-set" aria-hidden="true"></span><span>Signed in${a.email ? h` as <strong>${a.email}</strong>` : ""}. Using ${name} plan.</span>
+                ${usage}<button class="link" data-run="signOut">Sign out</button></p>`
+            : need(api.ended || "Not signed in yet.", h`<button class="btn btn-primary" data-run="signIn">Continue with ${name}…</button>`);
         return h`<div class="field">
-                <div class="field-label">ChatGPT account</div>
+                <div class="field-label">${name} account</div>
                 ${line}
             </div>`;
     }
@@ -451,7 +459,7 @@
     function isCurrent(key, value) {
         if (key === "persona") return value === state.persona;
         if (key === "mascot") return value === state.mascot;
-        if (key === "model" || key === "openaiModel" || key === "copilotModel" || key === "agyModel") return sameModel(value, currentModel());
+        if (key === "model" || key === "openaiModel" || key === "copilotModel" || key === "agyModel" || key === "grokModel") return sameModel(value, currentModel());
         if (key === "openaiBaseUrl") return !otherUrl && value === state.values.openaiBaseUrl;
         return value === state.values[key];
     }

@@ -45,8 +45,8 @@ let scale = Math.max(1, Math.min(6, Math.round(Number(argValue("euterpe-scale"))
 // fallback, the default mascot, stands in for a pack that can't be read or drawn, whatever the mind.
 const fallbackMascot = readMascot(argValue("euterpe-fallback-mascot"));
 const initialMascot = argValue("euterpe-mascot") ? readMascot(argValue("euterpe-mascot")) || fallbackMascot : null;
-// The chat's colours: Claude's clay, "openai" (periwinkle), "copilot" (purple) or "antigravity" (azure).
-const theme = ["openai", "copilot", "antigravity"].includes(argValue("euterpe-theme")) ? argValue("euterpe-theme") : "";
+// The chat's colours: Claude's clay, "openai" (periwinkle), "copilot" (purple), "antigravity" (azure) or "grok" (graphite).
+const theme = ["openai", "copilot", "antigravity", "grok"].includes(argValue("euterpe-theme")) ? argValue("euterpe-theme") : "";
 const screenshotPath = argValue("screenshot");
 const screenshotDelay = Number(argValue("screenshot-delay")) || 7000;
 const demo = process.argv.includes("--demo") || !!screenshotPath;

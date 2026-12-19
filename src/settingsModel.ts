@@ -6,7 +6,7 @@ import type { RuntimeStatus } from "./avatarRuntime";
 import { isMascotId, Mascot } from "./mascots";
 import { modelName, modelsFor, sameModel } from "./models";
 import { isPersonaId, Persona } from "./personas";
-import { Endpoint, PROVIDERS, Provider } from "./providers";
+import { Endpoint, planName, PROVIDERS, Provider } from "./providers";
 import { isContextSize } from "./reading";
 import type { StartedWith } from "./session";
 
@@ -56,6 +56,7 @@ export const SETTINGS = {
     openaiBaseUrl: urlValue,
     copilotModel: modelValue,
     agyModel: modelValue,
+    grokModel: modelValue,
     effort: oneOf(EFFORTS as readonly string[]),
     // ("default": none set, so the size follows the model)
     contextSize: (v: unknown) => (isContextSize(v) || v === "default" ? v : null),
@@ -114,20 +115,20 @@ export interface ModelView {
     longContext?: { from: number; times: number };
 }
 
-/** The OpenAI-compatible API a mind on "openai" uses, as the window shows it. */
+/** The OpenAI-compatible API a mind on "openai" uses (or the Grok mind's, xAI's service), as the window shows it. */
 export interface ApiView {
-    /** euterpe.openaiBaseUrl as written ("" = the ChatGPT plan). */
+    /** euterpe.openaiBaseUrl as written ("" = the ChatGPT plan); "" on Grok. */
     value: string;
     /** What it comes to; null when it isn't a web address (`problem` says why). */
     endpoint: Endpoint | null;
     problem?: string;
     /** Its key, in VS Code's secret storage: set, missing, or not needed (a server on this computer). */
     key: "set" | "missing" | "local";
-    /** On the ChatGPT plan: who's signed in (null: nobody yet). */
+    /** On a plan (ChatGPT's, Grok's): who's signed in (null: nobody yet). */
     account?: { email?: string } | null;
-    /** Why the last ChatGPT sign-in ended, when it did (OpenAI wouldn't renew it) and nobody signed in since. */
+    /** Why the plan's last sign-in ended, when it did (it wouldn't be renewed) and nobody signed in since. */
     ended?: string;
-    /** A ChatGPT sign-in is waiting for the writer in their browser. */
+    /** A sign-in to the plan is waiting for the writer in their browser. */
     signingIn?: boolean;
     /** Why the plan's models couldn't be listed. */
     modelsProblem?: string;
@@ -194,9 +195,9 @@ export interface SettingsState {
     /** The provider's default body: what a pack that doesn't hold up leaves on stage. */
     defaultMascot: string;
     models: ModelView[];
-    /** The models GitHub Copilot, Antigravity or a ChatGPT plan offers are on the way: the window shows them when they come. */
+    /** The models GitHub Copilot, Antigravity or a plan (ChatGPT's, Grok's) offers are on the way: the window shows them when they come. */
     modelsPending?: boolean;
-    /** What an empty model setting means: Euterpe's default on Claude and on OpenAI's API, its pick on a ChatGPT plan or GitHub Copilot, none elsewhere. */
+    /** What an empty model setting means: Euterpe's default on Claude and on OpenAI's API, its pick on a plan (ChatGPT's, Grok's) or GitHub Copilot, none elsewhere. */
     modelDefault: string;
     /** Why no session could start on the model as set: none named where there's no default, one GitHub Copilot doesn't offer, a plan that offers none. */
     modelProblem?: string;
@@ -224,16 +225,16 @@ export function modelProblem(provider: Provider, chosen: string, api: ApiView, l
         const who = provider === "copilot" ? "GitHub Copilot" : "Antigravity";
         return listed?.length && model && !listed.some((m) => sameModel(m.id, model)) ? `${who} doesn't offer the model ${model} here: choose another.` : undefined;
     }
-    if (provider !== "openai" || !api.endpoint) { return undefined; }
-    if (api.endpoint.chatgpt) {
+    if ((provider !== "openai" && provider !== "grok") || !api.endpoint) { return undefined; }
+    if (api.endpoint.plan) {
         // (signed in, and the plan answered: a list that failed says so itself)
-        return api.account && listed && !listed.length && !api.modelsProblem ? "Your ChatGPT plan offers Euterpe no models." : undefined;
+        return api.account && listed && !listed.length && !api.modelsProblem ? `Your ${planName(api.endpoint.plan)} plan offers Euterpe no models.` : undefined;
     }
     return model ? undefined : `Name the model Euterpe should think with: ${api.endpoint.name} has no default.`;
 }
 
 /**
- * The models to choose from: Euterpe's picks on Claude, or the ones a ChatGPT plan, GitHub Copilot or
+ * The models to choose from: Euterpe's picks on Claude, or the ones a plan, GitHub Copilot or
  * Antigravity offers (`listed`), and the current one if it's none of them. On an API, only the one
  * named: its list is for the field that names one.
  */

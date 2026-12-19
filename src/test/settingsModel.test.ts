@@ -2,7 +2,7 @@ import * as assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
-import { endpointFor } from "../providers";
+import { endpointFor, GROK_ENDPOINT } from "../providers";
 import { CONTEXT_MAX, CONTEXT_MIN } from "../reading";
 import { ApiView, AVATAR_SCALES, checkSetting, EFFORTS, MACHINE_SETTINGS, modelProblem, modelViews, OUTSIDE_WINDOW, SETTINGS } from "../settingsModel";
 
@@ -118,6 +118,12 @@ test("on GitHub Copilot: the models it offers, and the one named if it's none of
     assert.equal(modelViews("claude-sonnet-4.5", "copilot").at(-1)?.detail, "", "its models not listed yet: no word on whether it offers it");
 });
 
+test("Grok is a mind of its own, with a model setting of its own", () => {
+    assert.deepEqual(checkSetting("provider", "grok"), { key: "provider", value: "grok" });
+    assert.deepEqual(checkSetting("grokModel", " grok-test "), { key: "grokModel", value: "grok-test" });
+    assert.deepEqual(checkSetting("grokModel", ""), { key: "grokModel", value: "" });
+});
+
 test("on Antigravity: its default, the models it offers, and the one named if it's none of them", () => {
     assert.deepEqual(checkSetting("provider", "antigravity"), { key: "provider", value: "antigravity" });
     assert.deepEqual(checkSetting("agyModel", "gemini-4-neon"), { key: "agyModel", value: "gemini-4-neon" });
@@ -149,6 +155,11 @@ test("what keeps a session from starting on the model as set, for the window to 
     assert.match(modelProblem("openai", "", view("", { account: { email: "w@example.com" } }), []) ?? "", /offers Euterpe no models/);
     assert.equal(modelProblem("openai", "", view("", { account: null }), undefined), undefined);
     assert.equal(modelProblem("openai", "", view("", { account: {}, modelsProblem: "OpenAI didn't answer." }), []), undefined);
+    // On Grok, its plan the same, in its own name; an empty setting is Euterpe's pick there too.
+    const grok = (more: Partial<ApiView>): ApiView => ({ value: "", endpoint: GROK_ENDPOINT, key: "missing", ...more });
+    assert.equal(modelProblem("grok", "", grok({ account: { email: "w@example.com" } }), []), "Your Grok plan offers Euterpe no models.");
+    assert.equal(modelProblem("grok", "", grok({ account: null }), undefined), undefined);
+    assert.equal(modelProblem("grok", "", grok({ account: {} }), [{ id: "grok-test", name: "Grok Test", detail: "" }]), undefined);
     // Claude: Claude Code knows its models.
     assert.equal(modelProblem("claude", "", view("")), undefined);
 });

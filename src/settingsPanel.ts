@@ -10,7 +10,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import { AGY_SETUP_URL, agyChoices, AgyStatus } from "./agyCli";
-import { ChatGptLogin, EndedLogin, MANAGE_USAGE_URL, planDefault, PlanModel, SIGN_IN_EXPIRED } from "./chatgpt";
+import { MANAGE_USAGE_URL, planDefault, PlanModel } from "./chatgpt";
 import type { RuntimeStatus } from "./avatarRuntime";
 import { CLAUDE_SETUP_URL, ClaudeNotFound, resolveClaude } from "./claudeCli";
 import { chosenContextSize, UnknownSettingError, updateSetting } from "./config";
@@ -24,7 +24,7 @@ import { ModelHost, useModel } from "./modelCommands";
 import { defaultModel, modelSetting, settingProvider } from "./models";
 import { editPersona, importPersona, newPersona, openPersonasFolder, PersonaHost, personaDirs, usePersona } from "./personaCommands";
 import { choosePersona, listPersonas } from "./personas";
-import { Endpoint, endpointFor, Provider, providerFor } from "./providers";
+import { Endpoint, endpointFor, GROK_ENDPOINT, Plan, PlanLogin, Provider, providerFor, signInExpired } from "./providers";
 import { isContextSize } from "./reading";
 import { expandHome, memoryDir, resolveConfigDir } from "./session";
 import {
@@ -44,17 +44,18 @@ export interface SettingsHost extends MascotHost, PersonaHost, ModelHost {
     apiKey(e: Endpoint): Promise<string | undefined>;
     setApiKey(e: Endpoint): Promise<string | undefined>;
     removeApiKey(e: Endpoint): Promise<void>;
-    /** The ChatGPT sign-in, if there's one. */
-    chatgptLogin(): Promise<ChatGptLogin | undefined>;
-    /** The ChatGPT sign-in that ended (OpenAI wouldn't renew it), if nobody signed in since. */
-    chatgptEnded(): Promise<EndedLogin | undefined>;
-    /** A ChatGPT sign-in is waiting for the writer in their browser. */
-    signingIn(): boolean;
-    signIn(): Promise<ChatGptLogin | undefined>;
-    cancelSignIn(): void;
-    signOut(): Promise<void>;
-    /** The models the writer's ChatGPT plan offers. */
-    planModels(): Promise<PlanModel[]>;
+    /** Who's signed in to a plan (ChatGPT's, Grok's), if anyone. */
+    planLogin(plan: Plan): Promise<PlanLogin | undefined>;
+    /** Why the plan's last sign-in ended (it wouldn't be renewed), if nobody signed in since. */
+    planEnded(plan: Plan): Promise<string | undefined>;
+    /** A sign-in to the plan is waiting for the writer in their browser. */
+    signingIn(plan: Plan): boolean;
+    /** True once signed in. */
+    signIn(plan: Plan): Promise<boolean>;
+    cancelSignIn(plan: Plan): void;
+    signOut(plan: Plan): Promise<void>;
+    /** The models the writer's plan offers. */
+    planModels(plan: Plan): Promise<PlanModel[]>;
     /** The models the API lists that Euterpe can talk with (throws what stands in the way: no key, no answer). */
     apiModels(): Promise<string[]>;
     /** The Antigravity CLI as a session would find it, and the models it offers. */
@@ -108,7 +109,7 @@ export class SettingsPanel implements vscode.Disposable {
     private pendingSection: string | undefined;
     /** Claude Code as found, for the choice of mind and the Setup section: once per setting (`found`, once it's known). */
     private detected: { key: string; result: Promise<ClaudeFound>; found?: ClaudeFound } | undefined;
-    /** The models the ChatGPT plan offers, as last listed for its account. */
+    /** The models the plan offers, as last listed for its account. */
     private plan: { account: string; at: number; models: Promise<PlanModel[]> } | undefined;
     /** What each listing answered last (by what it lists): shown while it's asked again. */
     private readonly answers = new Map<string, Answer<unknown>>();
@@ -239,11 +240,11 @@ export class SettingsPanel implements vscode.Disposable {
             const { bundled, mine } = mascotDirs(host);
             const m = listMascots(bundled, mine, this.provider()).find((x) => x.id === value);
             if (m) { await wearMascot(host, m); }
-        } else if (key === "model" || key === "openaiModel" || key === "copilotModel" || key === "agyModel") {
+        } else if (key === "model" || key === "openaiModel" || key === "copilotModel" || key === "agyModel" || key === "grokModel") {
             await useModel(host, value as string, settingProvider(key));
         } else if (key === "openaiBaseUrl") {
-            // (the plan is OpenAI's API too, with its own models)
-            const which = () => { const e = this.endpoint(); return e?.chatgpt ? "chatgpt" : e?.origin; };
+            // (the ChatGPT plan is OpenAI's API too, with its own models; a plan is told apart by its name)
+            const which = () => { const e = this.endpoint(); return e?.plan ?? e?.origin; };
             const before = which();
             await updateSetting(key, value);
             // Model names don't travel between providers: another one starts on its own default.
@@ -285,10 +286,10 @@ export class SettingsPanel implements vscode.Disposable {
             case "setApiKey": { const e = this.endpoint(); if (e) { await host.setApiKey(e); } break; }
             case "removeApiKey": { const e = this.endpoint(); if (e) { await host.removeApiKey(e); } break; }
             // (not awaited: the window shows the wait meanwhile, with a way to cancel it)
-            case "signIn": this.plan = undefined; void host.signIn(); break;
+            case "signIn": { const plan = this.planNow(); if (plan) { this.plan = undefined; void host.signIn(plan); } break; }
             case "manageUsage": await vscode.env.openExternal(vscode.Uri.parse(MANAGE_USAGE_URL)); break;
-            case "cancelSignIn": host.cancelSignIn(); break;
-            case "signOut": await host.signOut(); this.plan = undefined; break;
+            case "cancelSignIn": { const plan = this.planNow(); if (plan) { host.cancelSignIn(plan); } break; }
+            case "signOut": { const plan = this.planNow(); if (plan) { await host.signOut(plan); this.plan = undefined; } break; }
             case "listModels": void this.listModels(); break;
             case "setUpCopilot": await host.setUpCopilot(); break;
             case "installClaude": await vscode.env.openExternal(vscode.Uri.parse(CLAUDE_SETUP_URL)); break;
@@ -313,6 +314,12 @@ export class SettingsPanel implements vscode.Disposable {
     /** The OpenAI-compatible API in the settings, or undefined when its address isn't one. */
     private endpoint(): Endpoint | undefined {
         try { return endpointFor(vscode.workspace.getConfiguration("euterpe").get<string>("openaiBaseUrl")); } catch { return undefined; }
+    }
+
+    /** The plan the window is set up for, if any: Grok's on Grok, ChatGPT's on OpenAI & others when it's chosen there. */
+    private planNow(): Plan | null {
+        const provider = this.provider();
+        return provider === "grok" ? "grok" : provider === "openai" ? this.endpoint()?.plan ?? null : null;
     }
 
     /** The models the API lists (GET /models), for the window's model field. */
@@ -380,7 +387,8 @@ export class SettingsPanel implements vscode.Disposable {
         const values = Object.fromEntries(keys.map((k) => [k, cfg.get(k)])) as Record<SettingKey, SettingValue>;
         const workspace = keys.filter((k) => cfg.inspect(k)?.workspaceValue !== undefined && !(MACHINE_SETTINGS as readonly string[]).includes(k));
         const provider = providerFor(values.provider);
-        const api = await this.api(String(values.openaiBaseUrl ?? ""));
+        // (on Grok, xAI's service and the sign-in to it)
+        const api = provider === "grok" ? await this.planView("", GROK_ENDPOINT) : await this.api(String(values.openaiBaseUrl ?? ""));
 
         const pd = personaDirs(host);
         const personas = listPersonas(pd.bundled, pd.mine);
@@ -394,7 +402,7 @@ export class SettingsPanel implements vscode.Disposable {
         const live = active?.provider === provider ? active : null;
         const liveModel = live?.model;
         const modelKey = modelSetting(provider);
-        // On a ChatGPT plan or GitHub Copilot, the models it offers (Euterpe picks one for an empty setting).
+        // On a plan or GitHub Copilot, the models it offers (Euterpe picks one for an empty setting).
         // (undefined while they're on the way)
         let listed: ModelView[] | undefined;
         let copilot: SettingsState["copilot"];
@@ -413,8 +421,9 @@ export class SettingsPanel implements vscode.Disposable {
                 listed = [];
                 antigravity = { ok: false, text: got.error };
             }
-        } else if (provider === "openai" && api.endpoint?.chatgpt && api.account) {
-            const got = await this.listing(`plan:${api.account.email ?? ""}`, () => this.planModels());
+        } else if ((provider === "openai" || provider === "grok") && api.endpoint?.plan && api.account) {
+            const plan = api.endpoint.plan;
+            const got = await this.listing(`plan:${plan}:${api.account.email ?? ""}`, () => this.planModels(plan));
             pending = !got;
             if (got && !got.ok) { api.modelsProblem = got.error; }
             listed = !got ? undefined : got.ok ? got.value?.map((m) => ({ id: m.id, name: m.name, detail: m.detail, ...(m.context ? { context: m.context } : {}) })) ?? [] : [];
@@ -466,7 +475,7 @@ export class SettingsPanel implements vscode.Disposable {
         };
     }
 
-    /** The OpenAI-compatible API as set, and whether Euterpe has its key (or, on a ChatGPT plan, who's signed in). */
+    /** The OpenAI-compatible API as set, and whether Euterpe has its key (or, on a plan, who's signed in). */
     private async api(value: string): Promise<ApiView> {
         let endpoint: Endpoint;
         try {
@@ -474,26 +483,31 @@ export class SettingsPanel implements vscode.Disposable {
         } catch (err) {
             return { value, endpoint: null, problem: (err as Error).message, key: "missing" };
         }
-        if (endpoint.chatgpt) {
-            const login = await this.host.chatgptLogin();
-            const ended = login ? undefined : (await this.host.chatgptEnded())?.ended;
-            return { value, endpoint, key: "missing", account: login ? { email: login.email } : null, ...(ended ? { ended: SIGN_IN_EXPIRED } : {}), signingIn: this.host.signingIn() };
-        }
+        if (endpoint.plan) { return this.planView(value, endpoint); }
         const key = endpoint.local ? "local" : (await this.host.apiKey(endpoint)) ? "set" : "missing";
         return { value, endpoint, key };
     }
 
+    /** A plan's API (`endpoint`), as the window shows it: who's signed in, else why the last sign-in ended, and whether one is on its way. */
+    private async planView(value: string, endpoint: Endpoint): Promise<ApiView> {
+        const plan = endpoint.plan!;
+        const login = await this.host.planLogin(plan);
+        const ended = login ? undefined : await this.host.planEnded(plan);
+        return { value, endpoint, key: "missing", account: login ? { email: login.email } : null, ...(ended ? { ended: signInExpired(plan) } : {}), signingIn: this.host.signingIn(plan) };
+    }
+
     /**
-     * The models the ChatGPT plan offers, listed once in a while for the account signed in; undefined
-     * when nobody is signed in. Throws why they couldn't be listed.
+     * The models the plan offers, listed once in a while for the account signed in; undefined when
+     * nobody is signed in. Throws why they couldn't be listed.
      */
-    private async planModels(): Promise<PlanModel[] | undefined> {
-        const login = await this.host.chatgptLogin();
+    private async planModels(which: Plan): Promise<PlanModel[] | undefined> {
+        const login = await this.host.planLogin(which);
         if (!login) { return undefined; }
+        const account = `${which}:${login.account}`;
         let plan = this.plan;
-        if (plan?.account !== login.clientId || Date.now() - plan.at > PLAN_MODELS_TTL_MS) {
-            const models = this.host.planModels();
-            plan = this.plan = { account: login.clientId, at: Date.now(), models };
+        if (plan?.account !== account || Date.now() - plan.at > PLAN_MODELS_TTL_MS) {
+            const models = this.host.planModels(which);
+            plan = this.plan = { account, at: Date.now(), models };
             // A failure is shown once, then listed again at the next look.
             models.catch(() => { if (this.plan?.models === models) { this.plan = undefined; } });
         }
@@ -569,7 +583,7 @@ export class SettingsPanel implements vscode.Disposable {
     <title>Euterpe Settings</title>
 </head>
 <body>
-    <main id="app" data-icon-claude="${uri("media", "icon-claude.png")}" data-icon-openai="${uri("media", "icon-openai.png")}" data-icon-copilot="${uri("media", "icon-copilot.png")}" data-icon-antigravity="${uri("media", "icon-antigravity.png")}" aria-busy="true"></main>
+    <main id="app" data-icon-claude="${uri("media", "icon-claude.png")}" data-icon-openai="${uri("media", "icon-openai.png")}" data-icon-copilot="${uri("media", "icon-copilot.png")}" data-icon-antigravity="${uri("media", "icon-antigravity.png")}" data-icon-grok="${uri("media", "icon-grok.png")}" aria-busy="true"></main>
 ${scripts.map((s) => `    <script nonce="${nonce}" src="${s}"></script>`).join("\n")}
 </body>
 </html>`;

@@ -4,6 +4,7 @@ import { APIError } from "openai";
 import { McpTool } from "../mcpServer";
 import { SignInNeeded } from "../chatgpt";
 import { betterEffort, describeApiFailure, finalResponse, ModelApi, OpenAIMind, PlanAuth, REPLY_SCHEMA } from "../openaiMind";
+import { Plan } from "../providers";
 import { DocSnapshot, PerceptionWriter, SensorState } from "../perception";
 import { ACTIONS, EXPRESSIONS } from "../protocol";
 
@@ -63,7 +64,7 @@ const chatText = (text: string, prompt_tokens = 1000) => ({ choices: [{ message:
 const chatCall = (name: string, args: object, id = "t1") =>
     ({ choices: [{ message: { role: "assistant", content: null, tool_calls: [{ id, type: "function", function: { name, arguments: JSON.stringify(args) } }] }, finish_reason: "tool_calls" }], usage: { prompt_tokens: 900, completion_tokens: 30 } });
 
-function harness(o: { api?: "responses" | "chat"; openai?: boolean; tools?: McpTool[]; model?: string; effort?: string; compactWindow?: number; webSearch?: boolean; chatgpt?: PlanAuth; log?: (m: string) => void } = {}) {
+function harness(o: { api?: "responses" | "chat"; openai?: boolean; tools?: McpTool[]; model?: string; effort?: string; compactWindow?: number; webSearch?: boolean; plan?: PlanAuth; planId?: Plan; log?: (m: string) => void } = {}) {
     const api = new FakeApi();
     let lines = ["Hello.", "", "Second paragraph."];
     const writer = new PerceptionWriter({ largeChangeRatio: 1 });
@@ -84,7 +85,7 @@ function harness(o: { api?: "responses" | "chat"; openai?: boolean; tools?: McpT
     const mind = new OpenAIMind({
         baseURL: "https://api.example/v1", apiKey: "k", model: o.model ?? "gpt-test", effort: o.effort ?? "",
         api: o.api ?? "responses", instructions: "You are Euterpe.", tools, webSearch: o.webSearch ?? false, openaiExtras: o.openai ?? true,
-        compactWindow: o.compactWindow ?? 1_000_000, debug: false, log: o.log ?? quiet, client: api, chatgpt: o.chatgpt,
+        compactWindow: o.compactWindow ?? 1_000_000, debug: false, log: o.log ?? quiet, client: api, plan: o.plan ? { id: o.planId ?? "chatgpt", auth: o.plan } : undefined,
         perceive: (reason) => writer.render(reason, snapshot(), state()),
         invalidate: () => writer.invalidate(),
     });
@@ -128,7 +129,7 @@ test("on a ChatGPT plan: streamed, with the sign-in's headers, and a refused tok
     const asked: boolean[] = [];
     const plan: PlanAuth = { headers: async (force = false) => { asked.push(force); return { Authorization: force ? "Bearer new" : "Bearer old", "ChatGPT-Account-ID": "acc-1" }; } };
     const logged: string[] = [];
-    const h = harness({ chatgpt: plan, webSearch: true, log: (m) => logged.push(m) });
+    const h = harness({ plan, webSearch: true, log: (m) => logged.push(m) });
     h.mind.start();
     h.api.then(() => { throw apiError(401, { message: "Token expired", type: "invalid_request_error" }); })
         .then(respText('{"expression":"happy","say":"Hi!","notes":0,"action":null}'));
@@ -145,7 +146,7 @@ test("on a ChatGPT plan: streamed, with the sign-in's headers, and a refused tok
 test("on a plan, a token refused even renewed holds the turns until the writer signs in again", async () => {
     let token = "x";
     const plan: PlanAuth = { headers: async () => ({ Authorization: `Bearer ${token}` }) };
-    const h = harness({ chatgpt: plan });
+    const h = harness({ plan });
     h.mind.start();
     h.api.then(() => { throw apiError(401, { message: "Nope" }); }).then(() => { throw apiError(401, { message: "Still nope" }); });
     const look = h.mind.requestPerception("session_start");
@@ -174,7 +175,7 @@ test("on a plan, a sign-in that ended holds the look; signed in again, the look 
             return { Authorization: "Bearer fresh" };
         },
     };
-    const h = harness({ chatgpt: plan });
+    const h = harness({ plan });
     h.mind.start();
     const look = h.mind.requestPerception("session_start");
     await until(() => h.mind.waitingForSignIn);
@@ -208,28 +209,28 @@ test("a stream's last word is the response; a failure in it is the API's error",
     const failed = await finalResponse(stream([{ type: "response.failed", response: { error: { code: "context_length_exceeded", message: "Your input exceeds the context window of this model." } } }])).catch((e) => e);
     assert.ok(failed instanceof APIError);
     assert.equal(failed.status, 400);
-    assert.ok(describeApiFailure(failed, "ChatGPT", "gpt-5.6-sol", true).overflow);
+    assert.ok(describeApiFailure(failed, "ChatGPT", "gpt-5.6-sol", "chatgpt").overflow);
     // the SDK's own error for an error event comes with no status: it gets one
     const sdk = await finalResponse((async function* () { yield { type: "response.created" }; throw new APIError(undefined, { code: "server_error", message: "Overloaded" }, undefined, undefined); })()).catch((e) => e);
     assert.equal(sdk.status, 500);
-    assert.match(describeApiFailure(sdk, "ChatGPT", "m", true).why, /ChatGPT had trouble answering \(500\): Overloaded/);
+    assert.match(describeApiFailure(sdk, "ChatGPT", "m", "chatgpt").why, /ChatGPT had trouble answering \(500\): Overloaded/);
 });
 
 test("a plan's errors, in words: its limits (and where to manage them), who can't use it, and what to do", () => {
-    const limit = describeApiFailure(apiError(429, { code: "subscription_sharing_usage_limit_exceeded", message: "Usage limit exceeded" }), "ChatGPT", "gpt-6.1-sol", true);
+    const limit = describeApiFailure(apiError(429, { code: "subscription_sharing_usage_limit_exceeded", message: "Usage limit exceeded" }), "ChatGPT", "gpt-6.1-sol", "chatgpt");
     assert.equal(limit.failure, "other");
     assert.ok(limit.limit);
     assert.match(limit.why, /usage limit on your ChatGPT plan: your plan's own, or the one you set for Euterpe\. Manage it in ChatGPT's settings \(chatgpt\.com\/settings\/usage\)/);
     // the preview's spelling, too
-    assert.ok(describeApiFailure(apiError(429, { code: "subscription_sharing_v2_usage_limit_exceeded", message: "x" }), "ChatGPT", "m", true).limit);
-    const ineligible = describeApiFailure(apiError(403, { code: "subscription_sharing_user_not_eligible", message: "x" }), "ChatGPT", "m", true);
+    assert.ok(describeApiFailure(apiError(429, { code: "subscription_sharing_v2_usage_limit_exceeded", message: "x" }), "ChatGPT", "m", "chatgpt").limit);
+    const ineligible = describeApiFailure(apiError(403, { code: "subscription_sharing_user_not_eligible", message: "x" }), "ChatGPT", "m", "chatgpt");
     assert.equal(ineligible.failure, "sign-in", "every turn would fail");
     assert.match(ineligible.why, /Plus and Pro.*API key/);
-    assert.match(describeApiFailure(apiError(503, { code: "subscription_sharing_usage_unavailable", message: "x" }), "ChatGPT", "m", true).why, /tries again at its next look/);
-    assert.equal(describeApiFailure(apiError(403, { code: "chatpass_v2_scope_not_authorized", message: "x" }), "ChatGPT", "m", true).failure, "sign-in");
+    assert.match(describeApiFailure(apiError(503, { code: "subscription_sharing_usage_unavailable", message: "x" }), "ChatGPT", "m", "chatgpt").why, /tries again at its next look/);
+    assert.equal(describeApiFailure(apiError(403, { code: "chatpass_v2_scope_not_authorized", message: "x" }), "ChatGPT", "m", "chatgpt").failure, "sign-in");
     // a sign-in that ended, or a token refused, waits for the writer to sign in again; a key refused ends the session
-    assert.deepEqual(describeApiFailure(new SignInNeeded("Sign in again."), "ChatGPT", "m", true), { failure: "signed-out", why: "Sign in again." });
-    assert.equal(describeApiFailure(apiError(401, { message: "Token expired" }), "ChatGPT", "m", true).failure, "signed-out");
+    assert.deepEqual(describeApiFailure(new SignInNeeded("Sign in again."), "ChatGPT", "m", "chatgpt"), { failure: "signed-out", why: "Sign in again." });
+    assert.equal(describeApiFailure(apiError(401, { message: "Token expired" }), "ChatGPT", "m", "chatgpt").failure, "signed-out");
     assert.equal(describeApiFailure(apiError(401, { message: "Bad key" }), "api.openai.com", "m").failure, "sign-in");
     // with a key, a 429 about quota is an account out of credit
     assert.match(describeApiFailure(apiError(429, { type: "insufficient_quota", message: "quota" }), "api.openai.com", "m").why, /out of credit/);
@@ -237,7 +238,7 @@ test("a plan's errors, in words: its limits (and where to manage them), who can'
 
 test("on a plan, a usage limit in the stream reaches the session (once per turn), and a refused capability is dropped", async () => {
     const plan: PlanAuth = { headers: async () => ({ Authorization: "Bearer x" }) };
-    const h = harness({ chatgpt: plan, webSearch: true });
+    const h = harness({ plan, webSearch: true });
     const limits: string[] = [];
     h.mind.on("plan-limit", (why: string) => limits.push(why));
     h.mind.start();
@@ -252,6 +253,63 @@ test("on a plan, a usage limit in the stream reaches the session (once per turn)
     const [refused, again] = h.api.bodies.slice(-2);
     assert.ok(refused.tools.some((t: any) => t.type === "web_search"));
     assert.ok(!again.tools.some((t: any) => t.type === "web_search"));
+    h.mind.dispose(true);
+});
+
+test("on a Grok plan: each request's headers are asked for its conversation and model, and the log names the plan", async () => {
+    const asked: ({ conversation: string; model: string } | undefined)[] = [];
+    const plan: PlanAuth = { headers: async (_force, request) => { asked.push(request); return { Authorization: "Bearer g" }; } };
+    const logged: string[] = [];
+    const h = harness({ plan, planId: "grok", model: "grok-test", webSearch: true, log: (m) => logged.push(m) });
+    h.mind.start();
+    h.api.then(respText(QUIET));
+    assert.ok(await h.mind.requestPerception("session_start"));
+    assert.deepEqual(asked, [{ conversation: h.mind.sessionId, model: "grok-test" }]);
+    assert.ok(h.api.bodies[0].stream === true && h.api.bodies[0].store === false);
+    assert.ok(logged.some((l) => /on your Grok plan/.test(l)), logged.join("\n"));
+    h.mind.dispose(true);
+});
+
+test("a Grok plan's errors, in words: a plan xAI turns down, an outdated Euterpe, its limits, a refused sign-in", () => {
+    const tier = describeApiFailure(apiError(403, { message: "The caller does not have permission to execute the specified operation" }), "Grok", "m", "grok");
+    assert.equal(tier.failure, "sign-in", "every turn would fail");
+    assert.match(tier.why, /^xAI didn't let Euterpe use your Grok plan \(The caller does not have permission/);
+    assert.equal(describeApiFailure(apiError(403, { message: "model grok-x is not available on your plan" }), "Grok", "grok-x", "grok").failure, "model");
+    const outdated = describeApiFailure(apiError(426, "Your Grok CLI version (none) is outdated. Please update to version 1.0.13 or later."), "Grok", "m", "grok");
+    assert.equal(outdated.failure, "sign-in");
+    assert.equal(outdated.why, "xAI turned this version of Euterpe away: update Euterpe.");
+    // (xAI's service sends its error as a bare string: in the writer's words without the SDK's quotes)
+    assert.equal(describeApiFailure(apiError(401, "Invalid or expired credentials (reason=no auth context)"), "Grok", "m", "grok").why, "Grok refused Euterpe's sign-in (Invalid or expired credentials (reason=no auth context)).");
+    const limit = describeApiFailure(apiError(429, { message: "Rate limit reached" }), "Grok", "m", "grok");
+    assert.match(limit.why, /^You've reached a usage limit on your Grok plan \(Rate limit reached\)/);
+    assert.ok(!limit.limit, "ChatGPT's settings aren't where a Grok plan's limits are managed");
+    assert.deepEqual(describeApiFailure(apiError(401, { message: "Invalid or expired credentials" }), "Grok", "m", "grok"), { failure: "signed-out", why: "Grok refused Euterpe's sign-in (Invalid or expired credentials)." });
+    // ChatGPT's codes are ChatGPT's alone
+    assert.ok(!describeApiFailure(apiError(429, { code: "subscription_sharing_usage_limit_exceeded", message: "x" }), "Grok", "m", "grok").limit);
+});
+
+test("reasoning a model can't read back (another model's, after a change) is left out, and the call made again", async () => {
+    const logged: string[] = [];
+    const h = harness({ log: (m) => logged.push(m) });
+    h.mind.start();
+    h.api.then(respCall("read_file", { path: "notes.md" })).then(respText(QUIET));
+    assert.ok(await h.mind.requestPerception("session_start"));
+    assert.equal(h.api.bodies[1].input.filter((i: any) => i.type === "reasoning").length, 1);
+    h.api.then(() => { throw apiError(400, { type: "invalid_request_error", message: "Could not decrypt the encrypted_content of a reasoning item." }); })
+        .then(respText(QUIET)).then(respText(QUIET));
+    assert.ok(await h.mind.sendChat("Still there?"));
+    const [refused, again] = h.api.bodies.slice(2);
+    assert.equal(refused.input.filter((i: any) => i.type === "reasoning").length, 1);
+    assert.equal(again.input.filter((i: any) => i.type === "reasoning").length, 0);
+    assert.deepEqual(again.input.filter((i: any) => i.type === "function_call").map((i: any) => i.call_id), ["c1"], "the rest of the conversation stays");
+    assert.ok(logged.some((l) => /wouldn't take back the reasoning carried so far/.test(l)), logged.join("\n"));
+    // and it stays out
+    assert.ok(await h.mind.sendChat("And now?"));
+    assert.equal(h.api.bodies.at(-1).input.filter((i: any) => i.type === "reasoning").length, 0);
+    // an error about it with no reasoning left to drop is the API's error
+    h.api.then(() => { throw apiError(400, { message: "encrypted_content is invalid" }); });
+    assert.equal(await h.mind.sendChat("Hello?"), null);
+    assert.ok(h.events.some((e) => /^turn-error:.*encrypted_content is invalid/.test(e)), h.events.join("\n"));
     h.mind.dispose(true);
 });
 

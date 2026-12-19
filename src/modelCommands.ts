@@ -7,13 +7,13 @@ import { planDefault, PlanModel } from "./chatgpt";
 import { updateSetting } from "./config";
 import { COPILOT_SIGNED_OUT, copilotDefault, copilotDetail, CopilotModel } from "./copilot";
 import { defaultModel, ModelChoice, modelName, modelSetting, modelsFor, sameModel } from "./models";
-import { Endpoint, endpointFor, Provider, providerFor, providerName } from "./providers";
+import { Endpoint, endpointFor, GROK_ENDPOINT, Plan, planName, Provider, providerFor, providerName } from "./providers";
 import { WritingSession } from "./session";
 
 export interface ModelHost {
     session(): WritingSession | null;
-    /** The models the writer's ChatGPT plan offers (throws without a sign-in). */
-    planModels(): Promise<PlanModel[]>;
+    /** The models the writer's plan offers (throws without a sign-in). */
+    planModels(plan: Plan): Promise<PlanModel[]>;
     /** The models the API lists that Euterpe can talk with (throws what stands in the way: no key, no answer). */
     apiModels(): Promise<string[]>;
     /** The models the writer's GitHub Copilot plan offers in VS Code (none without Copilot). */
@@ -41,8 +41,8 @@ export async function chooseModelCommand(host: ModelHost): Promise<void> {
     const cfg = vscode.workspace.getConfiguration("euterpe");
     const provider = providerNow(host);
     const claude = provider === "claude", copilot = provider === "copilot", agy = provider === "antigravity";
-    const endpoint = provider === "openai" ? endpointNow() : null;
-    const openai = !!endpoint?.openai, plan = !!endpoint?.chatgpt;
+    const endpoint = provider === "openai" ? endpointNow() : provider === "grok" ? GROK_ENDPOINT : null;
+    const openai = !!endpoint?.openai, plan = endpoint?.plan ?? null;
     let picks: readonly ModelChoice[] = modelsFor(provider);
     // It opens at once: a list that takes a while to come (GitHub Copilot starting, say) comes into it.
     const qp = vscode.window.createQuickPick<Item>();
@@ -64,7 +64,7 @@ export async function chooseModelCommand(host: ModelHost): Promise<void> {
     };
     if (copilot || agy || endpoint) {
         qp.busy = true;
-        qp.placeholder = `Waiting for ${plan ? "your ChatGPT plan" : endpoint ? endpoint.name : providerName(provider)}…`;
+        qp.placeholder = `Waiting for ${plan ? `your ${planName(plan)} plan` : endpoint ? endpoint.name : providerName(provider)}…`;
         qp.show();
     }
     if (copilot) {
@@ -91,7 +91,7 @@ export async function chooseModelCommand(host: ModelHost): Promise<void> {
         }
     } else if (plan) {
         try {
-            picks = await host.planModels();
+            picks = await host.planModels(plan);
         } catch (err) {
             fail(err);
             return;
@@ -114,7 +114,7 @@ export async function chooseModelCommand(host: ModelHost): Promise<void> {
         items.push({ label: shown, model: shown });
     }
     for (const i of items) { if (sameModel(i.model!, shown)) { i.description = "current"; } }
-    const who = claude ? "Claude Code" : plan ? "your ChatGPT plan" : openai ? "OpenAI's API" : "your provider";
+    const who = claude ? "Claude Code" : plan ? `your ${planName(plan)} plan` : openai ? "OpenAI's API" : "your provider";
     // (Copilot's list and Antigravity's are all they offer)
     if (!copilot && !agy) {
         items.push(

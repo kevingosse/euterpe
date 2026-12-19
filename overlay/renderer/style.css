@@ -12,7 +12,7 @@
     --clay: #D97757;
     --clay-lt: #F2A283;
     --clay-dk: #A84D33;
-    /* The chat's colour: Claude's clay; Codex's periwinkle on OpenAI & others (theme-openai); GitHub's purple on Copilot (theme-copilot); Antigravity's blue on Antigravity (theme-antigravity). */
+    /* The chat's colour: Claude's clay; Codex's periwinkle on OpenAI & others (theme-openai); GitHub's purple on Copilot (theme-copilot); Antigravity's blue on Antigravity (theme-antigravity); graphite on Grok (theme-grok). */
     --accent: var(--clay);
     --accent-lt: var(--clay-lt);
     --accent-dk: var(--clay-dk);
@@ -43,6 +43,13 @@
     --accent-lt: #8AB4F8;
     --accent-dk: #1557B0;
     --accent-user: #1B3A6B;
+}
+
+.theme-grok {
+    --accent: #434A55;          /* graphite: xAI's black and white, soft enough to sit beside the cream */
+    --accent-lt: #A7AFBA;
+    --accent-dk: #2A2F37;
+    --accent-user: #30353D;
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }

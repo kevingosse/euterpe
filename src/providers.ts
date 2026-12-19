@@ -1,14 +1,16 @@
 // Who Euterpe's mind runs on (euterpe.provider): Claude, through Claude Code and the writer's own
 // Claude login; an OpenAI-compatible API: the writer's ChatGPT plan (Sign in with ChatGPT,
 // chatgpt.ts), OpenAI's API, or another provider's, with the writer's own key; the models the
-// writer's GitHub Copilot plan offers in VS Code (copilot.ts); or Antigravity, through its CLI and
-// the writer's own sign-in there (agyMind.ts). Claude Code is how a Claude subscription may be used
-// at all, and the Antigravity CLI how a Google AI plan may; OpenAI lets open-source apps use a
-// ChatGPT plan through its public API, an API needs no program in between, and VS Code lends
-// Copilot's models to extensions, so those minds run in the extension (openaiMind.ts). vscode-free,
-// for the tests.
+// writer's GitHub Copilot plan offers in VS Code (copilot.ts); Antigravity, through its CLI and the
+// writer's own sign-in there (agyMind.ts); or the writer's Grok plan, through xAI's service for
+// coding agents (Sign in with Grok, grok.ts): an OpenAI-compatible API too, but few writers know
+// that, so it's a mind of its own. Claude Code is how a Claude subscription may be used at all, and
+// the Antigravity CLI how a Google AI plan may; OpenAI lets open-source apps use a ChatGPT plan
+// through its public API, and xAI some apps a Grok plan through its service; an API needs no
+// program in between, and VS Code lends Copilot's models to extensions, so those minds run in the
+// extension (openaiMind.ts). vscode-free, for the tests.
 
-export const PROVIDERS = ["claude", "openai", "copilot", "antigravity"] as const;
+export const PROVIDERS = ["claude", "openai", "copilot", "antigravity", "grok"] as const;
 export type Provider = typeof PROVIDERS[number];
 
 /** The setting's provider; anything else is GitHub Copilot, the default. */
@@ -18,12 +20,33 @@ export function providerFor(setting: unknown): Provider {
 
 /** What the writer calls the program or service a provider's mind runs through, in messages. */
 export function providerName(provider: Provider): string {
-    return { claude: "Claude Code", openai: "OpenAI", copilot: "GitHub Copilot", antigravity: "Antigravity" }[provider];
+    return { claude: "Claude Code", openai: "OpenAI", copilot: "GitHub Copilot", antigravity: "Antigravity", grok: "Grok" }[provider];
 }
 
 export const OPENAI_BASE_URL = "https://api.openai.com/v1";
+/** xAI's service for Grok plans (grok.ts GROK_BASE_URL). */
+export const GROK_BASE_URL = "https://cli-chat-proxy.grok.com/v1";
 
-/** An OpenAI-compatible API, as euterpe.openaiBaseUrl names it. */
+/** A subscription the writer signs in to rather than giving a key: their ChatGPT plan, or their Grok plan. */
+export type Plan = "chatgpt" | "grok";
+
+/** Who's signed in to a plan: the account (what its models are listed for), and its address. */
+export interface PlanLogin {
+    account: string;
+    email?: string;
+}
+
+/** What the writer calls a plan, in messages: "ChatGPT", "Grok". */
+export function planName(plan: Plan): string {
+    return plan === "grok" ? "Grok" : "ChatGPT";
+}
+
+/** What the writer hears when a plan's sign-in ends, whatever ended it. */
+export function signInExpired(plan: Plan): string {
+    return `Your ${planName(plan)} sign-in expired: sign in again.`;
+}
+
+/** An OpenAI-compatible API: as euterpe.openaiBaseUrl names it, or xAI's service for Grok plans (GROK_ENDPOINT). */
 export interface Endpoint {
     /** The API's base URL, as the SDK takes it. */
     baseURL: string;
@@ -31,17 +54,24 @@ export interface Endpoint {
     origin: string;
     /** OpenAI's own API, with an API key. */
     openai: boolean;
-    /** The writer's ChatGPT plan: OpenAI's API too, signed in with ChatGPT rather than a key, on the models the plan offers. */
-    chatgpt: boolean;
+    /**
+     * The writer's plan, signed in to rather than with a key, on the models it offers: ChatGPT's
+     * (OpenAI's API too), or Grok's (the Grok mind's). Null: an API, with a key.
+     */
+    plan: Plan | null;
     /** A server on this computer, which needs no key. */
     local: boolean;
-    /** How the writer knows it: "ChatGPT", "OpenAI API", "OpenRouter", "Ollama", or the host. */
+    /** How the writer knows it: "ChatGPT", "OpenAI API", "OpenRouter", "Ollama", or the host; "Grok". */
     name: string;
 }
 
+/** The Grok mind's API: xAI's service for Grok plans, signed in to with the writer's xAI account. */
+export const GROK_ENDPOINT: Endpoint = Object.freeze({ baseURL: GROK_BASE_URL, origin: new URL(GROK_BASE_URL).origin, openai: false, plan: "grok", local: false, name: "Grok" });
+
 /**
  * Providers the settings window offers in one click; any other OpenAI-compatible address works too.
- * The plan is the setting's default (""): it has no address of its own, being OpenAI's API too.
+ * The ChatGPT plan is the setting's default (""): it has no address of its own, being OpenAI's API
+ * too.
  */
 export const PRESETS = [
     { id: "chatgpt", name: "ChatGPT", url: "", detail: "Your ChatGPT plan (Plus or Pro): sign in, no API key" },
@@ -55,7 +85,7 @@ export const PRESETS = [
 export function endpointFor(setting: string | undefined): Endpoint {
     const raw = (setting ?? "").trim();
     if (!raw) {
-        return { baseURL: OPENAI_BASE_URL, origin: new URL(OPENAI_BASE_URL).origin, openai: false, chatgpt: true, local: false, name: "ChatGPT" };
+        return { baseURL: OPENAI_BASE_URL, origin: new URL(OPENAI_BASE_URL).origin, openai: false, plan: "chatgpt", local: false, name: "ChatGPT" };
     }
     let url: URL;
     try {
@@ -70,7 +100,7 @@ export function endpointFor(setting: string | undefined): Endpoint {
     const local = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/i.test(url.hostname);
     const openai = url.origin === "https://api.openai.com";
     const preset = PRESETS.find((p) => p.url && new URL(p.url).origin === url.origin);
-    return { baseURL, origin: url.origin, openai, chatgpt: false, local, name: preset?.name ?? url.host };
+    return { baseURL, origin: url.origin, openai, plan: null, local, name: preset?.name ?? url.host };
 }
 
 /** Where an endpoint's key is kept, in VS Code's secret storage: one key per origin. */
@@ -80,3 +110,10 @@ export function secretName(origin: string): string {
 
 /** Where the ChatGPT sign-in is kept, in VS Code's secret storage. */
 export const CHATGPT_SECRET = "euterpe.chatgpt.login";
+/** Where the Grok sign-in is kept, in VS Code's secret storage. */
+export const GROK_SECRET = "euterpe.grok.login";
+
+/** Where a plan's sign-in is kept. */
+export function planSecret(plan: Plan): string {
+    return plan === "grok" ? GROK_SECRET : CHATGPT_SECRET;
+}

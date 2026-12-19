@@ -7,7 +7,7 @@ import { APIError } from "openai";
 import * as path from "path";
 import * as vscode from "vscode";
 import { agyFamilies, agyOffers, AgyStatus } from "./agyCli";
-import { ChatGptLogin, EndedLogin, planDefault, PlanModel, SignInNeeded } from "./chatgpt";
+import { planDefault, PlanModel, SignInNeeded } from "./chatgpt";
 import { resolveClaude } from "./claudeCli";
 import { buildMindEnv } from "./claudeMind";
 import { COPILOT_SIGNED_OUT, copilotDefault, CopilotModel } from "./copilot";
@@ -16,7 +16,7 @@ import { findElectron } from "./electronRuntime";
 import { modelName, sameModel } from "./models";
 import { apiModels } from "./openaiMind";
 import { choosePersona } from "./personas";
-import { Endpoint, endpointFor, providerFor, providerName } from "./providers";
+import { Endpoint, endpointFor, GROK_ENDPOINT, Plan, PlanLogin, planName, providerFor, providerName } from "./providers";
 import { memoryDir, resolveConfigDir } from "./session";
 
 export interface SetupContext {
@@ -28,10 +28,10 @@ export interface SetupContext {
     runtime(): RuntimeStatus;
     /** The writer's key for an API, if Euterpe has one. */
     apiKey(e: Endpoint): Promise<string | undefined>;
-    /** The ChatGPT sign-in, if there's one (or the one that ended), and the models its plan offers. */
-    chatgptLogin(): Promise<ChatGptLogin | undefined>;
-    chatgptEnded(): Promise<EndedLogin | undefined>;
-    planModels(): Promise<PlanModel[]>;
+    /** Who's signed in to a plan (ChatGPT's, Grok's), if anyone; why its last sign-in ended, if nobody signed in since; the models it offers. */
+    planLogin(plan: Plan): Promise<PlanLogin | undefined>;
+    planEnded(plan: Plan): Promise<string | undefined>;
+    planModels(plan: Plan): Promise<PlanModel[]>;
     /** The models GitHub Copilot offers in VS Code, and whether VS Code lets Euterpe use one (undefined: it hasn't asked yet). */
     copilotModels(): Promise<CopilotModel[]>;
     copilotAccess(id: string): Promise<boolean | undefined>;
@@ -48,7 +48,7 @@ const SLOW_CHECK_MS = 2_000;
 function endpointNamed(cfg: vscode.WorkspaceConfiguration): string | null {
     try {
         const endpoint = endpointFor(cfg.get<string>("openaiBaseUrl"));
-        return endpoint.chatgpt ? "your ChatGPT plan" : endpoint.name;
+        return endpoint.plan ? `your ${planName(endpoint.plan)} plan` : endpoint.name;
     } catch {
         return null;
     }
@@ -76,13 +76,16 @@ export async function checkSetup(ctx: SetupContext): Promise<void> {
             }
 
             const provider = providerFor(cfg.get("provider"));
-            waitingFor = provider === "openai" ? endpointNamed(cfg) : providerName(provider);
+            waitingFor = provider === "openai" ? endpointNamed(cfg) : provider === "grok" ? "your Grok plan" : providerName(provider);
             if (provider === "claude") {
                 await checkClaude(cfg, ctx, add);
             } else if (provider === "copilot") {
                 await checkCopilot(cfg, ctx, add);
             } else if (provider === "antigravity") {
                 await checkAgy(cfg, ctx, add);
+            } else if (provider === "grok") {
+                add(true, `Mind: your Grok plan (${GROK_ENDPOINT.baseURL})`);
+                await checkPlan(cfg, ctx, add, "grok");
             } else {
                 await checkApi(cfg, ctx, add);
             }
@@ -182,9 +185,9 @@ async function checkApi(cfg: vscode.WorkspaceConfiguration, ctx: SetupContext, a
         add(false, (err as Error).message);
         return;
     }
-    add(true, `Mind: ${endpoint.chatgpt ? "your ChatGPT plan" : endpoint.name} (${endpoint.baseURL})`);
-    if (endpoint.chatgpt) {
-        await checkPlan(cfg, ctx, add);
+    add(true, `Mind: ${endpoint.plan ? `your ${planName(endpoint.plan)} plan` : endpoint.name} (${endpoint.baseURL})`);
+    if (endpoint.plan) {
+        await checkPlan(cfg, ctx, add, endpoint.plan);
         return;
     }
     const key = await ctx.apiKey(endpoint);
@@ -209,31 +212,34 @@ async function checkApi(cfg: vscode.WorkspaceConfiguration, ctx: SetupContext, a
     }
 }
 
-/** The ChatGPT plan: the sign-in, and the models it offers. */
-async function checkPlan(cfg: vscode.WorkspaceConfiguration, ctx: SetupContext, add: Add): Promise<void> {
-    const expired = "Your ChatGPT sign-in expired: sign in again in Euterpe's settings (or Euterpe: Sign In with ChatGPT).";
-    const login = await ctx.chatgptLogin();
+/** A plan (ChatGPT's on OpenAI & others, Grok's): the sign-in, and the models it offers. */
+async function checkPlan(cfg: vscode.WorkspaceConfiguration, ctx: SetupContext, add: Add, plan: Plan): Promise<void> {
+    const name = planName(plan);
+    const command = `Euterpe: Sign In with ${name}`;
+    const expired = `Your ${name} sign-in expired: sign in again in Euterpe's settings (or ${command}).`;
+    const login = await ctx.planLogin(plan);
     if (!login) {
-        const ended = await ctx.chatgptEnded();
-        add(false, ended ? expired : "Euterpe isn't signed in to ChatGPT yet: continue with ChatGPT in Euterpe's settings (or Euterpe: Sign In with ChatGPT).");
+        const ended = await ctx.planEnded(plan);
+        add(false, ended ? expired : `Euterpe isn't signed in to ${name} yet: continue with ${name} in Euterpe's settings (or ${command}).`);
         return;
     }
+    const signedIn = `Signed in to ${name}${login.email ? ` as ${login.email}` : ""}, with the use of your plan`;
     let models: PlanModel[];
     try {
-        models = await ctx.planModels();
+        models = await ctx.planModels(plan);
     } catch (err) {
         // The sign-in ended as the check renewed it.
         if (err instanceof SignInNeeded) { add(false, expired); return; }
-        add(true, `Signed in to ChatGPT${login.email ? ` as ${login.email}` : ""}, with the use of your plan`);
+        add(true, signedIn);
         add(false, (err as Error).message);
         return;
     }
-    add(true, `Signed in to ChatGPT${login.email ? ` as ${login.email}` : ""}, with the use of your plan`);
+    add(true, signedIn);
     if (!models.length) {
-        add(false, "Your ChatGPT plan offers Euterpe no models.");
+        add(false, `Your ${name} plan offers Euterpe no models.`);
         return;
     }
-    const chosen = (cfg.get<string>("openaiModel") ?? "").trim();
+    const chosen = (cfg.get<string>(plan === "grok" ? "grokModel" : "openaiModel") ?? "").trim();
     const model = models.find((m) => sameModel(m.id, chosen || planDefault(models) || ""));
     add(!!model, model ? `Model: ${model.name}${chosen ? "" : " (Euterpe's pick on your plan)"}`
         : `Your plan doesn't offer the model ${chosen} (it offers ${models.map((m) => m.id).join(", ")}): choose another in Euterpe's settings.`);

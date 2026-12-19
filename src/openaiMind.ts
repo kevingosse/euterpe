@@ -1,4 +1,4 @@
-// The mind on an OpenAI-compatible API: the writer's ChatGPT plan, OpenAI's API, or any provider
+// The mind on an OpenAI-compatible API: the writer's ChatGPT or Grok plan, OpenAI's API, or any provider
 // that speaks it (OpenRouter, a local Ollama or LM Studio...), with the writer's own key; and GitHub
 // Copilot's models, which copilot.ts lets speak Chat Completions. Unlike the
 // Claude mind there's no agent process: the conversation lives here, and so does the loop that runs
@@ -8,10 +8,12 @@
 
 import OpenAI, { APIError, APIUserAbortError } from "openai";
 import { MANAGE_USAGE_URL, SignInNeeded } from "./chatgpt";
+import { grokRefusal } from "./grok";
 import { McpTool, McpToolResult } from "./mcpServer";
 import { Mind, MindOptions, TurnFailure } from "./mind";
 import { MindEvent } from "./mindConsole";
 import { ACTIONS, EXPRESSIONS } from "./protocol";
+import { Plan, planName } from "./providers";
 
 type RequestOptions = { signal?: AbortSignal; headers?: Record<string, string> };
 
@@ -21,10 +23,10 @@ export interface ModelApi {
     chat: { completions: { create(body: any, options?: RequestOptions): Promise<any> } };
 }
 
-/** A ChatGPT sign-in (chatgpt.ts): the headers each request on the plan carries. */
+/** A plan's sign-in (chatgpt.ts, grok.ts): the headers each request on the plan carries. */
 export interface PlanAuth {
-    /** `force`: the backend refused the last ones, so the token is renewed first. */
-    headers(force?: boolean): Promise<Record<string, string>>;
+    /** `force`: the backend refused the last ones, so the token is renewed first. `request`: the conversation and model they're for. */
+    headers(force?: boolean, request?: { conversation: string; model: string }): Promise<Record<string, string>>;
 }
 
 export interface OpenAIMindOptions extends MindOptions {
@@ -32,10 +34,10 @@ export interface OpenAIMindOptions extends MindOptions {
     baseURL: string;
     /** How the writer knows it, in what the mind says of it ("ChatGPT", "OpenRouter"...): its host by default. */
     name?: string;
-    /** The writer's key ("" for a local server that needs none, or a ChatGPT plan). */
+    /** The writer's key ("" for a local server that needs none, or a plan). */
     apiKey: string;
-    /** On a ChatGPT plan: the sign-in, instead of a key. Its backend only answers in a stream. */
-    chatgpt?: PlanAuth;
+    /** On the writer's plan (ChatGPT's, Grok's): which, and the sign-in, instead of a key. Its backend only answers in a stream. */
+    plan?: { id: Plan; auth: PlanAuth };
     /** Reasoning effort ("" = the model's default). */
     effort: string;
     /** "responses": OpenAI's Responses API; "chat": Chat Completions. */
@@ -68,7 +70,7 @@ export interface ApiFailure {
     why: string;
     /** The conversation is too long for the model: summarized, then the turn again. */
     overflow?: boolean;
-    /** A usage limit on the writer's ChatGPT plan. */
+    /** A usage limit on the writer's ChatGPT plan, which they manage in ChatGPT's settings. */
     limit?: boolean;
 }
 
@@ -153,6 +155,8 @@ interface Dialect {
     mark(): number;
     rollback(mark: number): void;
     reset(): void;
+    /** The reasoning the conversation carries is left out from now on (the model can't read it back): how much there was. */
+    forgetReasoning(): number;
     /** A side question on the conversation as it is (the summary): asked, answered, and left out of it. */
     aside(text: string, model: string, effort: string): Record<string, unknown>;
 }
@@ -179,7 +183,7 @@ export class OpenAIMind extends Mind {
         this.effort = opts.effort;
         this.host = opts.name ?? hostOf(opts.baseURL);
         // On a plan, a refused request isn't tried again blindly: a usage limit would only be hit again.
-        this.client = opts.client ?? (apiClient(opts.baseURL, opts.apiKey, { maxRetries: opts.chatgpt ? 0 : 2 }) as unknown as ModelApi);
+        this.client = opts.client ?? (apiClient(opts.baseURL, opts.apiKey, { maxRetries: opts.plan ? 0 : 2 }) as unknown as ModelApi);
         const tools = opts.tools.map((t) => ({ name: t.name, description: t.description, parameters: t.inputSchema }));
         this.dialect = opts.api === "responses"
             ? new ResponsesDialect(opts.instructions, tools, () => this.useWebSearch, () => this.sessionId, opts.openaiExtras, this.dropped)
@@ -191,7 +195,8 @@ export class OpenAIMind extends Mind {
     }
 
     protected launch(): void {
-        const auth = this.opts.auth ?? (this.opts.chatgpt ? "on your ChatGPT plan" : this.opts.apiKey ? "with your API key" : "with no key");
+        const plan = this.opts.plan;
+        const auth = this.opts.auth ?? (plan ? `on your ${planName(plan.id)} plan` : this.opts.apiKey ? "with your API key" : "with no key");
         this.opts.log(`mind ready: model ${this.currentModel} via ${this.host} (${this.opts.api === "responses" ? "Responses API" : "Chat Completions"}), ${auth}, tools ${this.opts.tools.map((t) => t.name).join(", ")}${this.opts.webSearch ? ", web_search" : ""}`);
         this.opts.onEvent?.({ kind: "ready", text: `model ${this.currentModel} via ${this.host}` });
     }
@@ -321,6 +326,11 @@ export class OpenAIMind extends Mind {
                     this.effort = effort;
                     continue;
                 }
+                // Reasoning another model wrote (before a change of model) that this one can't read back.
+                if (err.status === 400 && /encrypted[_ ]content/i.test(errorText(err)) && this.dialect.forgetReasoning() > 0) {
+                    this.opts.log(`${this.host} wouldn't take back the reasoning carried so far: going on without it (${errorText(err).slice(0, 200)})`);
+                    continue;
+                }
                 const param = refusedParam(err, body);
                 if (!param) { throw err; }
                 this.opts.log(`${this.host} refused ${param}: going on without it (${errorText(err).slice(0, 200)})`);
@@ -330,14 +340,14 @@ export class OpenAIMind extends Mind {
     }
 
     /**
-     * A Responses call. On a ChatGPT plan: streamed (its backend answers no other way) with the
+     * A Responses call. On a plan: streamed (ChatGPT's backend answers no other way) with the
      * sign-in's headers, and once more with a renewed token if the backend refuses the one it got.
      */
     private async respond(body: Record<string, unknown>, signal: AbortSignal): Promise<any> {
-        const plan = this.opts.chatgpt;
+        const plan = this.opts.plan;
         if (!plan) { return this.client.responses.create(body, { signal }); }
         for (let renewed = false; ; renewed = true) {
-            const headers = await plan.headers(renewed);
+            const headers = await plan.auth.headers(renewed, { conversation: this.sessionId, model: String(body.model ?? this.currentModel) });
             try {
                 return await finalResponse(await this.client.responses.create({ ...body, stream: true }, { signal, headers }));
             } catch (err) {
@@ -363,13 +373,13 @@ export class OpenAIMind extends Mind {
             return;
         }
         // A first turn that the API refuses for good (a wrong address or model): every turn would.
-        const fatal = this.okTurns === 0 && f.failure === "other" && err instanceof APIError && [400, 403, 404, 422].includes(err.status ?? 0);
+        const fatal = this.okTurns === 0 && f.failure === "other" && err instanceof APIError && [400, 403, 404, 422, 426].includes(err.status ?? 0);
         if (fatal) { this.die(f.why); return; }
         this.failTurn(f.why, f.failure);
     }
 
     private describe(err: unknown): ApiFailure {
-        return this.opts.describeFailure?.(err, this.currentModel) ?? describeApiFailure(err, this.host, this.currentModel, !!this.opts.chatgpt);
+        return this.opts.describeFailure?.(err, this.currentModel) ?? describeApiFailure(err, this.host, this.currentModel, this.opts.plan?.id);
     }
 
     /**
@@ -412,6 +422,8 @@ export class OpenAIMind extends Mind {
 
 class ResponsesDialect implements Dialect {
     private items: any[] = [];
+    /** Reasoning the API won't take back (another model's): left out of the requests. */
+    private unreadable = new WeakSet<object>();
 
     constructor(
         private readonly instructions: string,
@@ -430,7 +442,7 @@ class ResponsesDialect implements Dialect {
         const body: Record<string, unknown> = {
             model: o.model,
             instructions: this.instructions,
-            input,
+            input: input.filter((i) => !this.unreadable.has(i)),
             tools: [
                 ...this.tools.map((t) => ({ type: "function", name: t.name, description: t.description, parameters: t.parameters, strict: false })),
                 ...(this.webSearch() ? [{ type: "web_search" }] : []),
@@ -483,6 +495,12 @@ class ResponsesDialect implements Dialect {
     mark(): number { return this.items.length; }
     rollback(mark: number): void { this.items.splice(mark); }
     reset(): void { this.items = []; }
+
+    forgetReasoning(): number {
+        const carried = this.items.filter((i) => i?.type === "reasoning" && !this.unreadable.has(i));
+        for (const i of carried) { this.unreadable.add(i); }
+        return carried.length;
+    }
 
     aside(text: string, model: string, effort: string): Record<string, unknown> {
         return this.request({ model, effort, answer: true, structured: false }, [...this.items, { role: "user", content: [{ type: "input_text", text }] }]);
@@ -577,6 +595,7 @@ class ChatDialect implements Dialect {
     mark(): number { return this.messages.length; }
     rollback(mark: number): void { this.messages.splice(mark); }
     reset(): void { this.messages = []; }
+    forgetReasoning(): number { return 0; }
 
     aside(text: string, model: string, effort: string): Record<string, unknown> {
         return this.request({ model, effort, answer: true, structured: false }, [...this.messages, { role: "user", content: text }]);
@@ -602,7 +621,8 @@ export async function finalResponse(stream: AsyncIterable<any>): Promise<any> {
     } catch (err) {
         // The SDK's own word for an error event: no status, as if the API were out of reach.
         if (err instanceof APIError && err.status === undefined && !(err instanceof APIUserAbortError) && err.constructor === APIError) {
-            throw streamError({ ...(err.error ?? {}), message: (err.error as any)?.message ?? err.message });
+            const e: any = err.error;
+            throw streamError(typeof e === "string" ? { message: e } : { ...(e ?? {}), message: e?.message ?? err.message });
         }
         throw err;
     }
@@ -655,7 +675,9 @@ function textOf(res: any, api: "responses" | "chat"): string {
         .join("");
 }
 
+/** An error in words: an API's error sent as a bare string (xAI's service sends `{"error": "…"}`) without the quotes the SDK puts around it. */
 function errorText(err: unknown): string {
+    if (err instanceof APIError && typeof err.error === "string" && err.error) { return `${err.status ?? ""} ${err.error}`.trim(); }
     return err instanceof Error ? err.message : String(err);
 }
 
@@ -698,11 +720,11 @@ export function betterEffort(err: { param?: string | null; message: string }, wa
 }
 
 /**
- * What a failed call means for the session, in words for the writer. `plan`: on a ChatGPT plan,
- * signed in rather than with a key; a sign-in that ended there holds the turns until the writer
- * signs in again ("signed-out").
+ * What a failed call means for the session, in words for the writer. `plan`: on the writer's plan
+ * (ChatGPT's, Grok's), signed in rather than with a key; a sign-in that ended there holds the turns
+ * until the writer signs in again ("signed-out").
  */
-export function describeApiFailure(err: unknown, host: string, model: string, plan = false): ApiFailure {
+export function describeApiFailure(err: unknown, host: string, model: string, plan?: Plan): ApiFailure {
     if (err instanceof SignInNeeded) { return { failure: "signed-out", why: err.message }; }
     const message = errorText(err).replace(/^\d{3}\s+/, "");
     if (!(err instanceof APIError) || err.status === undefined) {
@@ -711,7 +733,7 @@ export function describeApiFailure(err: unknown, host: string, model: string, pl
     const code = String(err.code ?? "");
     const lower = message.toLowerCase();
     const type = err.type ?? (err.error as any)?.type;
-    if (plan) {
+    if (plan === "chatgpt") {
         // The plan's own errors (and their preview spellings, subscription_sharing_v2_*).
         switch (String(err.code ?? (err.error as any)?.code ?? type ?? "").replace("subscription_sharing_v2_", "subscription_sharing_")) {
             case "subscription_sharing_usage_limit_exceeded":
@@ -727,10 +749,16 @@ export function describeApiFailure(err: unknown, host: string, model: string, pl
                 return { failure: "sign-in", why: `ChatGPT didn't accept Euterpe's permission to use your plan (${message.slice(0, 160)}): sign in again in Euterpe's settings, then start the session again.` };
         }
     }
+    if (plan === "grok") {
+        // xAI's service for Grok plans: its check of the plan, its version gate (every turn would fail), its limits.
+        const refused = grokRefusal(err.status, message);
+        if (refused) { return { failure: "sign-in", why: refused }; }
+        if (err.status === 429) { return { failure: "other", why: `You've reached a usage limit on your Grok plan (${message.slice(0, 160)}). A smaller context in Euterpe's settings spends less of it.` }; }
+    }
     switch (err.status) {
         case 401:
             return plan
-                ? { failure: "signed-out", why: `ChatGPT refused Euterpe's sign-in (${message.slice(0, 160)}).` }
+                ? { failure: "signed-out", why: `${planName(plan)} refused Euterpe's sign-in (${message.slice(0, 160)}).` }
                 : { failure: "sign-in", why: `${host} refused Euterpe's API key (${message.slice(0, 200)}). Set the key again in Euterpe's settings, then start the session again.` };
         case 403:
             return /model/.test(lower)
