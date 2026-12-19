@@ -108,7 +108,7 @@ module.exports = {
         {
             id: "settings-accent",
             title: "Euterpe's colour",
-            summary: "One colour on every mind, the writer's to pick: by default the papyrus of Euterpe's icon; then a deep one and a pale one, which Euterpe's chat and the window take at once; then back.",
+            summary: "One colour on every mind, the writer's to pick: by default the papyrus of Euterpe's icon. Euterpe's chat and the window wear a colour as soon as the picker tries it, and keep it once picked: a deep one, a pale one, then back.",
             world: {},
             async run(t) {
                 await startSession(t);
@@ -118,9 +118,16 @@ module.exports = {
                 await open(t, "mascot");
                 await t.webview.do("scroll", "#accent-color", "center");
                 await t.screen("default", "The papyrus", "Under the size: Euterpe's colour, by default its icon's papyrus, the same on every mind. Its chat wears it: the header, the writer's words, the send button.");
+                // (the picker open: each colour it tries comes as an input event, and a change once it's picked)
+                await t.webview.do("type", "#accent-color", "#1f4e9c", false);
+                await t.wait(900);
+                await t.screen("trying", "Trying a colour", "While the picker is open, Euterpe's chat wears the colour it's on, as the window does. Nothing is saved till it's picked (no Reset yet).");
+                await t.webview.do("type", "#accent-color", "#d1b06e", false);
+                await t.wait(900);
+                await t.screen("escaped", "Escape in the picker", "The picker goes back to the colour it had, and so do the window and the chat.");
                 await t.webview.do("type", "#accent-color", "#1f4e9c");
                 await t.wait(900);
-                await t.screen("deep", "A deep colour", "Picked: the window and Euterpe's chat take it at once, in shades that read (cream words on its buttons). Reset brings the papyrus back.");
+                await t.screen("deep", "A deep colour, picked", "Saved: in shades that read (cream words on its buttons). Reset brings the papyrus back.");
                 await t.webview.do("type", "#accent-color", "#f4e9a8");
                 await t.wait(900);
                 await t.screen("pale", "A pale colour", "Ink words on its buttons; deeper where it's words on the editor, or on the chat's cream bubble.");

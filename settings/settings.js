@@ -134,6 +134,17 @@
             else body.style.removeProperty(k);
         }
     }
+    // A colour the picker is trying (before it's picked): Euterpe wears it too, unsaved; at most every
+    // 50 ms, the latest. null: the setting's colour again.
+    const trying = { timer: 0, color: null };
+    function tryAccent(color) {
+        trying.color = color;
+        if (!trying.timer) trying.timer = setTimeout(() => { trying.timer = 0; send({ type: "tryAccent", color: trying.color }); }, 50);
+    }
+    function stopTrying() {
+        clearTimeout(trying.timer);
+        trying.timer = 0;
+    }
     // Another theme in VS Code: the shades for its editor.
     const retint = new MutationObserver(() => { if (state) paintAccent(); });
     retint.observe(document.body, { attributes: true, attributeFilter: ["class"] });
@@ -680,9 +691,10 @@
             else if (v !== state.contextChosen) set("contextSize", v);
         }
         else if (t.id === "accent-color") {
+            stopTrying();
             const v = t.value.toUpperCase();
             if (v !== accentNow()) set("accentColor", v);
-            else paintAccent();
+            else { paintAccent(); send({ type: "tryAccent", color: null }); }
         }
         else if (t.dataset.path && t.value.trim() !== state.values[t.dataset.path]) set(t.dataset.path, t.value.trim());
         else if (t.dataset.url && t.value.trim() !== state.values[t.dataset.url]) {
@@ -704,8 +716,11 @@
     app.addEventListener("input", (e) => {
         if (e.target.id === "other-model" || e.target.id === "api-url") e.target.setCustomValidity("");
         if (e.target.id === "context-size") showContext(e.target);
-        // (a colour being tried in the picker: the page wears it, and the setting waits for the pick)
-        if (e.target.id === "accent-color") paintAccent(e.target.value);
+        // (a colour being tried in the picker: the page and Euterpe wear it, and the setting waits for the pick)
+        if (e.target.id === "accent-color") {
+            paintAccent(e.target.value);
+            tryAccent(e.target.value.toUpperCase() === accentNow() ? null : e.target.value);
+        }
     });
     // The context slider as it moves: it snaps to the model's default near it (the setting is set on release).
     function showContext(input) {

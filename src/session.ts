@@ -210,7 +210,7 @@ export class WritingSession implements vscode.Disposable {
             vscode.workspace.onDidChangeConfiguration((e) => {
                 if (e.affectsConfiguration("euterpe.stayInWindow")) { this.window?.host(hostState()); }
                 if (e.affectsConfiguration("euterpe.avatarScale")) { this.window?.rescale(avatarScale()); }
-                if (e.affectsConfiguration("euterpe.accentColor")) { this.window?.recolor(accentColor()); }
+                if (e.affectsConfiguration("euterpe.accentColor")) { this.recolor(); }
             }),
         );
 
@@ -748,6 +748,11 @@ export class WritingSession implements vscode.Disposable {
     private tookOver(): void {
         if (this.away || this.carrying === "in" || this.ending) { return; }
         this.moved(true);
+    }
+
+    /** Euterpe's colour as it is now (the setting, or one the settings window's picker is trying), in her window. (The panel's page hears of it from PanelHost.) */
+    recolor(): void {
+        this.window?.recolor(accentColor());
     }
 
     /** "Move Out of the Panel": her window takes her where she stands in it (where it was last, if the panel can't tell). */

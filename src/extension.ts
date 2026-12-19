@@ -8,7 +8,7 @@ import {
 import * as grok from "./grok";
 import { agyEnv, agyFamilies, agyOffers, AgyStatus, findAgy } from "./agyCli";
 import { ClaudeInstall, ClaudeNotFound, resolveClaude } from "./claudeCli";
-import { accentColor, avatarScale, chosenContextSize, updateSetting } from "./config";
+import { accentColor, avatarScale, chosenContextSize, tryAccent, updateSetting } from "./config";
 import { COPILOT_VENDOR, copilotApi, copilotDefault, CopilotModel, copilotModelsOf, copilotPricesOf, LongContext } from "./copilot";
 import { AvatarRuntime } from "./avatarRuntime";
 import { bundledElectron, findElectron, sweepStorage, unpackElectron } from "./electronRuntime";
@@ -172,6 +172,9 @@ const host: SettingsHost = {
     sessionState: () => (starting ? "starting" : session ? "active" : "none"),
     startSession: () => startSession(),
     restartSession: () => restartSession(),
+    tryAccent: (color) => {
+        if (tryAccent(color)) { panelHost.recolor(); session?.recolor(); }
+    },
     bundledClaude: () => bundledClaude(),
     apiKey: (e) => apiKey(e),
     setApiKey: (e) => askApiKey(e),

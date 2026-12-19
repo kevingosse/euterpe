@@ -118,8 +118,8 @@ export class PanelHost implements vscode.WebviewViewProvider {
         if (scale !== this.scale && this.post({ type: "scale", scale })) { this.scale = scale; }
     }
 
-    /** Likewise, the colour. */
-    private recolor(): void {
+    /** Likewise, the colour (also one the settings window's picker is trying). */
+    recolor(): void {
         const accent = this.hooks.accent();
         if (accent !== this.accent && this.post({ type: "accent", accent })) { this.accent = accent; }
     }

@@ -36,6 +36,8 @@ export interface SettingsHost extends MascotHost, PersonaHost, ModelHost {
     sessionState(): SettingsState["session"];
     /** The running session, started again: with the settings it doesn't take on while it runs. */
     restartSession(): Promise<void>;
+    /** Euterpe wears a colour the picker is trying, unsaved, in the panel and her window (null: the setting's again). */
+    tryAccent(color: string | null): void;
     /** The avatar's runtime (Electron): there, being unpacked (macOS), or why not (avatarRuntime.ts). */
     runtime(): RuntimeStatus;
     /** Unpack it again, after an unpacking that failed. */
@@ -176,6 +178,8 @@ export class SettingsPanel implements vscode.Disposable {
 
     dispose(): void {
         if (SettingsPanel.current === this) { SettingsPanel.current = undefined; }
+        // (closed while its picker was trying a colour: the setting's again)
+        this.host.tryAccent(null);
         clearTimeout(this.refreshTimer);
         for (const d of this.subscriptions.splice(0)) { d.dispose(); }
         this.panel.dispose();
@@ -207,10 +211,18 @@ export class SettingsPanel implements vscode.Disposable {
                 }
                 return;
             }
+            // (a colour the picker is trying: worn at once, saved only once picked; the page has it already)
+            if (msg?.type === "tryAccent") {
+                this.host.tryAccent(typeof msg.color === "string" ? msg.color : null);
+                return;
+            }
             if (msg?.type === "set") {
                 const change = checkSetting(msg.key, msg.value);
-                if (change) { await this.set(change.key, change.value); }
-                else { this.host.output.appendLine(`settings window: ignored ${JSON.stringify(msg).slice(0, 200)}`); }
+                if (change) {
+                    try { await this.set(change.key, change.value); }
+                    // (picked: the setting has it now, or it couldn't be saved and stays as it was)
+                    finally { if (change.key === "accentColor") { this.host.tryAccent(null); } }
+                } else { this.host.output.appendLine(`settings window: ignored ${JSON.stringify(msg).slice(0, 200)}`); }
             } else if (msg?.type === "run" && typeof msg.action === "string") {
                 await this.run(msg.action, msg.arg);
             } else if (msg?.type === "detect") {
