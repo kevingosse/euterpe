@@ -45,8 +45,8 @@ let scale = Math.max(1, Math.min(6, Math.round(Number(argValue("euterpe-scale"))
 // fallback, the default mascot, stands in for a pack that can't be read or drawn, whatever the mind.
 const fallbackMascot = readMascot(argValue("euterpe-fallback-mascot"));
 const initialMascot = argValue("euterpe-mascot") ? readMascot(argValue("euterpe-mascot")) || fallbackMascot : null;
-// The chat's colours: Claude's clay, "openai" (periwinkle), "copilot" (purple), "antigravity" (azure) or "grok" (graphite).
-const theme = ["openai", "copilot", "antigravity", "grok"].includes(argValue("euterpe-theme")) ? argValue("euterpe-theme") : "";
+// Euterpe's colour (euterpe.accentColor, #RRGGBB): the page takes its shades of it (renderer/accent.js).
+const accent = /^#[0-9a-f]{6}$/i.test(argValue("euterpe-accent") || "") ? argValue("euterpe-accent") : "";
 const screenshotPath = argValue("screenshot");
 const screenshotDelay = Number(argValue("screenshot-delay")) || 7000;
 const demo = process.argv.includes("--demo") || !!screenshotPath;
@@ -560,7 +560,7 @@ function createWindow() {
     win.on("query-session-end", () => { quitting = true; });   // Windows is shutting down: let it
 
     const query = { scale: String(scale) };
-    if (theme) query.theme = theme;
+    if (accent) query.accent = accent;
     if (port) query.port = port;
     if (token) query.token = token;
     if (demo) query.demo = "1";

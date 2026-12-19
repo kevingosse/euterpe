@@ -43,7 +43,7 @@ module.exports = {
                 await t.webview.do("wait", '[data-run="setUpCopilot"]');
                 await t.wait(600);
                 await t.webview.do("top");
-                await t.screen("switch", "GitHub Copilot", "The mind's third choice, in GitHub's purple. Right under it, Copilot as VS Code has it: not signed in yet, and the way to VS Code's Copilot setup.");
+                await t.screen("switch", "GitHub Copilot", "The mind's third choice. Right under it, Copilot as VS Code has it: not signed in yet, and the way to VS Code's Copilot setup.");
                 await t.webview.do("scroll", "#mind");
                 await t.screen("no-models", "No models yet", "Not until the writer signs in.");
                 await t.webview.do("top");
@@ -111,7 +111,7 @@ module.exports = {
                 turn.reply(COPILOT_HELLO);
                 await answered;
                 await t.panel.bubble();
-                await t.screen("session", "A session on Copilot", "In GitHub's purple, in Piper.");
+                await t.screen("session", "A session on Copilot", "Piper, on Copilot.");
                 await chat(t, "Is the opening too long?", {
                     tools: [{ name: "propose_edit", args: { edits: [{ old_text: "Actually, it existed, but not where I thought, and not for the reason I thought.", new_text: "It existed, just not where I thought, or for the reason I thought." }] } }],
                     expression: "proud", say: "One sentence could go faster. In the diff.", notes: 0, action: null,

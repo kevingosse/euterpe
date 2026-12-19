@@ -37,6 +37,13 @@ const modelValue = (v: unknown): string | null => {
     const s = v.trim();
     return s.length <= 200 && !/[\s\u0000-\u001f]/.test(s) ? s : null;
 };
+/** Euterpe's colour when none is set: her icon's papyrus (as package.json and overlay/renderer/accent.js have it). */
+export const ACCENT_DEFAULT = "#D1B06E";
+/** A colour, #RRGGBB, kept in capitals (the default's spelling: a default isn't written to the settings). */
+export const colorValue = (v: unknown): string | null => {
+    const s = typeof v === "string" ? v.trim() : "";
+    return /^#[0-9a-f]{6}$/i.test(s) ? s.toUpperCase() : null;
+};
 /** An API's base URL: http(s), one line ("" = OpenAI's). */
 const urlValue = (v: unknown): string | null => {
     const s = pathValue(v);
@@ -49,6 +56,7 @@ export const SETTINGS = {
     persona: (v: unknown) => (typeof v === "string" && isPersonaId(v) ? v : null),
     mascot: (v: unknown) => (typeof v === "string" && isMascotId(v) ? v : null),
     avatarScale: oneOf(AVATAR_SCALES as readonly number[]),
+    accentColor: colorValue,
     stayInWindow: bool,
     provider: oneOf(PROVIDERS as readonly string[]),
     model: modelValue,

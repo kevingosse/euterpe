@@ -1,12 +1,15 @@
 /* Euterpe's settings window. VS Code's own colours and type, so it sits in any theme; Euterpe's
-   clay and notched pixel frames (the overlay's, see overlay/renderer/style.css) mark what's
+   colour and notched pixel frames (the overlay's, see overlay/renderer/style.css) mark what's
    chosen, and the mascots get a little stage of their own. */
 
 :root {
-    --accent: #D97757;                 /* Euterpe's clay */
-    --accent-text: #E08A6C;            /* clay as small text: readable on a dark editor */
-    --accent-strong: #A84D33;          /* behind light text: 5:1 against cream */
-    --on-accent: #FFF5E2;
+    /* Euterpe's colour (euterpe.accentColor) and its shades for the editor's background: settings.js
+       sets them on the body, from the overlay's accent.js. Till then, those of the default, her
+       icon's papyrus, on a dark editor. */
+    --accent: #D1B06E;                 /* frames and marks: 3:1 against the editor */
+    --accent-text: #D1B06E;            /* small words: 4.5:1 */
+    --accent-strong: #D1B06E;          /* behind words (--on-accent): 4.5:1 */
+    --on-accent: #2B2233;
     --fg: var(--vscode-foreground);
     --muted: var(--vscode-descriptionForeground);
     --bg: var(--vscode-editor-background);
@@ -18,35 +21,7 @@
     --warn: var(--vscode-editorWarning-foreground, #cca700);
 }
 
-body.vscode-light { --accent-text: #A84D33; }
-
-/* A mind that isn't on Claude wears its provider's colour, not Claude's clay: Codex's periwinkle
-   on OpenAI & others, GitHub's purple on Copilot, Antigravity's blue (its logo's) on Antigravity,
-   graphite on Grok (xAI's black and white, lighter on a dark editor, darker on a light one). */
-body.provider-openai {
-    --accent: #7C7EE3;
-    --accent-text: #9A9CEA;
-    --accent-strong: #4548D7;          /* 6:1 against cream */
-}
-body.vscode-light.provider-openai { --accent-text: #4548D7; }
-body.provider-copilot {
-    --accent: #8250DF;
-    --accent-text: #A983F2;
-    --accent-strong: #6639BA;          /* 7:1 against cream */
-}
-body.vscode-light.provider-copilot { --accent-text: #6639BA; }
-body.provider-antigravity {
-    --accent: #3186FF;
-    --accent-text: #8AB4F8;
-    --accent-strong: #1557B0;          /* 6:1 against cream */
-}
-body.vscode-light.provider-antigravity { --accent-text: #1557B0; }
-body.provider-grok {
-    --accent: #9AA3AF;
-    --accent-text: #C5CBD3;
-    --accent-strong: #3A4049;          /* 9.7:1 against cream */
-}
-body.vscode-light.provider-grok { --accent: #5B6470; --accent-text: #3A4049; }
+body.vscode-light { --accent: #AD915B; --accent-text: #897448; }
 
 body.vscode-high-contrast, body.vscode-high-contrast-light {
     --accent-text: var(--vscode-contrastActiveBorder, var(--vscode-foreground));
@@ -61,7 +36,7 @@ body.vscode-high-contrast, body.vscode-high-contrast-light {
 * { box-sizing: border-box; }
 
 body {
-    /* mixed here, not at :root: the provider's accent is the body's */
+    /* mixed here, not at :root: the accent is the body's (settings.js sets it there) */
     --chosen: color-mix(in srgb, var(--accent) 13%, transparent);
     --stage: color-mix(in srgb, var(--vscode-editor-background) 90%, var(--accent) 10%);
     margin: 0;
@@ -590,6 +565,19 @@ input::placeholder { color: var(--vscode-input-placeholderForeground); }
 }
 .stage-info > p + p { margin-top: 6px; }
 .stage-info .field { margin: 18px 0 14px; }
+/* Euterpe's colour: a swatch that opens the system's picker */
+.accent-row { display: flex; align-items: center; gap: 10px; margin-bottom: 2px; }
+.accent-row input[type="color"] {
+    width: 56px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid var(--line);
+    background: transparent;
+    cursor: pointer;
+}
+.accent-row input[type="color"]::-webkit-color-swatch-wrapper { padding: 3px; }
+.accent-row input[type="color"]::-webkit-color-swatch { border: none; }
+.accent-row input[type="color"]:focus-visible { outline: 1px solid var(--focus); outline-offset: 1px; }
 
 /* ---------- mind ---------- */
 

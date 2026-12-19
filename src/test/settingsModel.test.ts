@@ -55,6 +55,11 @@ test("choices are checked before they become settings", () => {
     assert.deepEqual(checkSetting("contextSize", "default"), { key: "contextSize", value: "default" }, "none set: the model's default");
     assert.equal(checkSetting("followActiveEditor", "true"), null);
     assert.deepEqual(checkSetting("debugMind", false), { key: "debugMind", value: false });
+    // (a colour in capitals, as the default is spelled: the default isn't written to the settings)
+    assert.deepEqual(checkSetting("accentColor", "#5b9bd5"), { key: "accentColor", value: "#5B9BD5" });
+    assert.equal(checkSetting("accentColor", "5b9bd5"), null);
+    assert.equal(checkSetting("accentColor", "#5b9"), null);
+    assert.equal(checkSetting("accentColor", "blue"), null);
 });
 
 test("a model is one word Claude Code resolves", () => {

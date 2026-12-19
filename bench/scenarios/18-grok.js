@@ -41,7 +41,7 @@ module.exports = {
                 await t.webview.do("wait", '[data-run="signIn"]');
                 await t.wait(600);
                 await t.webview.do("top");
-                await t.screen("switch", "Grok", "The mind's fifth choice, in graphite (xAI's black and white). Right under it, the sign-in to the writer's Grok plan.");
+                await t.screen("switch", "Grok", "The mind's fifth choice. Right under it, the sign-in to the writer's Grok plan.");
                 await t.webview.do("scroll", "#mind");
                 await t.screen("no-models", "No models yet", "Not until the writer signs in.");
             },
@@ -70,7 +70,7 @@ module.exports = {
                 turn.reply(GROK_HELLO);
                 await answered;
                 await t.panel.bubble();
-                await t.screen("session", "A session on the plan", "In Grok's graphite. With no model chosen, Euterpe's pick: the first the plan lists.");
+                await t.screen("session", "A session on the plan", "With no model chosen, Euterpe's pick: the first the plan lists.");
             },
         },
         {

@@ -8,7 +8,7 @@ import { Scene } from "../presence";
 // The overlay's own page, as the panel shows it.
 const PAGE = fs.readFileSync(path.join(__dirname, "..", "..", "overlay", "renderer", "index.html"), "utf8");
 const uri = (f: string) => `https://webview.test/renderer/${f}`;
-const INIT: PanelInit = { params: "scale=3&theme=claude", mascot: null, fallback: null, spot: { fx: 0.25, fy: 1 } };
+const INIT: PanelInit = { params: "scale=3&accent=%23D1B06E", mascot: null, fallback: null, spot: { fx: 0.25, fy: 1 } };
 const scripts = (html: string) => [...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)].map((m) => ({ attrs: m[1], body: m[2] }));
 
 test("the panel's page loads its files from the webview's addresses, under the webview's policy", () => {

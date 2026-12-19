@@ -12,7 +12,6 @@ import * as vscode from "vscode";
 import { panelHtml } from "./panelPage";
 import { Presence, Scene } from "./presence";
 import { ArrivalAt, FromOverlay, FromPanel, HomeState, PanelMode, PanelRect, ToOverlay, ToPanel } from "./protocol";
-import type { Provider } from "./providers";
 
 /** The view (package.json). */
 export const PANEL_VIEW = "euterpe.panel";
@@ -24,11 +23,10 @@ const STALE_DROP_MS = 5_000;
 type Spot = { fx: number; fy: number };
 type Worn = { id: string; pack: object | null };
 
-/** What the page wears when it's made: the page, its colours, its body. (Its size is the writer's at any time: HomeHooks.scale.) */
+/** What the page wears when it's made: the page, its body. (Its size and colour are the writer's at any time: HomeHooks.scale, accent.) */
 export interface Look {
     /** overlay/renderer: the page and its files. */
     pageDir: string;
-    theme: Provider;
     mascot: Worn | null;
     fallback: Worn | null;
 }
@@ -39,6 +37,8 @@ export interface HomeHooks {
     look(): Look;
     /** Avatar pixel scale (1..6, euterpe.avatarScale): his size where the panel has room for it, during a session too. */
     scale(): number;
+    /** Euterpe's colour (euterpe.accentColor, #RRGGBB), during a session too. */
+    accent(): string;
     wake(): void;
     /** The button of what stands in the way. */
     fix(): void;
@@ -53,7 +53,7 @@ export interface HomeHooks {
     log(msg: string): void;
 }
 
-const lookKey = (l: Look) => JSON.stringify([l.pageDir, l.theme, l.mascot?.id ?? null, l.fallback?.id ?? null]);
+const lookKey = (l: Look) => JSON.stringify([l.pageDir, l.mascot?.id ?? null, l.fallback?.id ?? null]);
 
 /**
  * VS Code's side: the view, for as long as VS Code keeps it, its page, and the session's
@@ -68,6 +68,8 @@ export class PanelHost implements vscode.WebviewViewProvider {
     private worn = "";
     /** The size the page has: the one it was made with, or was told since. */
     private scale = 0;
+    /** Likewise, its colour. */
+    private accent = "";
     private home: HomeState = { state: "asleep", problem: null };
     /** Where the page is on the screen, as it last said. */
     rect: PanelRect | null = null;
@@ -102,18 +104,24 @@ export class PanelHost implements vscode.WebviewViewProvider {
         void this.state.update(SPOT, { fx: clamp(fx), fy: clamp(fy) });
     }
 
-    /** The page wears what's set now: the size at once, and between sessions the rest (the writer changed the mascot, the mind…). */
+    /** The page wears what's set now: the size and colour at once, and between sessions the rest (the writer changed the mascot, the mind…). */
     refreshLook(): void {
         if (!this.view) { return; }
         const look = this.bridge ? null : this.hooks.look();
         if (look && lookKey(look) !== this.worn) { this.render(look); }
-        else { this.rescale(); }
+        else { this.rescale(); this.recolor(); }
     }
 
     /** The size set now, in the page as it is (a page still loading gets it once it's up). */
     private rescale(): void {
         const scale = this.hooks.scale();
         if (scale !== this.scale && this.post({ type: "scale", scale })) { this.scale = scale; }
+    }
+
+    /** Likewise, the colour. */
+    private recolor(): void {
+        const accent = this.hooks.accent();
+        if (accent !== this.accent && this.post({ type: "accent", accent })) { this.accent = accent; }
     }
 
     /** What the panel says of the session to come, or of what stands in the way of this one. */
@@ -182,11 +190,11 @@ export class PanelHost implements vscode.WebviewViewProvider {
         this.ready = false;
         this.worn = lookKey(look);
         this.scale = this.hooks.scale();
+        this.accent = this.hooks.accent();
         const dir = vscode.Uri.file(look.pageDir);
         view.webview.options = { enableScripts: true, localResourceRoots: [dir] };
         const page = fs.readFileSync(path.join(look.pageDir, "index.html"), "utf8");
-        const params = new URLSearchParams({ scale: String(this.scale) });
-        if (look.theme !== "claude") { params.set("theme", look.theme); }
+        const params = new URLSearchParams({ scale: String(this.scale), accent: this.accent });
         const worn = (m: Worn | null) => (m?.pack ? { id: m.id, pack: m.pack } : null);
         view.webview.html = panelHtml(page, (f) => view.webview.asWebviewUri(vscode.Uri.joinPath(dir, ...f.split("/"))).toString(), view.webview.cspSource, {
             params: params.toString(), mascot: worn(look.mascot), fallback: worn(look.fallback), spot: this.spot,
@@ -199,6 +207,7 @@ export class PanelHost implements vscode.WebviewViewProvider {
                 this.ready = true;
                 this.post({ type: "home", home: this.home });
                 this.rescale();
+                this.recolor();
                 this.bridge?.opened();
                 return;
             case "spot": this.saveSpot(msg.fx, msg.fy); return;

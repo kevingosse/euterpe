@@ -574,6 +574,7 @@ export class SettingsPanel implements vscode.Disposable {
         const scripts = [
             ...ENGINE.map((f) => uri("overlay", "renderer", "clawd", f)),
             uri("overlay", "renderer", "markdown.js"),
+            uri("overlay", "renderer", "accent.js"),
             uri("settings", "settings.js"),
         ];
         return `<!DOCTYPE html>
@@ -586,7 +587,7 @@ export class SettingsPanel implements vscode.Disposable {
     <title>Euterpe Settings</title>
 </head>
 <body>
-    <main id="app" data-icon-claude="${uri("media", "icon-claude.png")}" data-icon-openai="${uri("media", "icon-openai.png")}" data-icon-copilot="${uri("media", "icon-copilot.png")}" data-icon-antigravity="${uri("media", "icon-antigravity.png")}" data-icon-grok="${uri("media", "icon-grok.png")}" aria-busy="true"></main>
+    <main id="app" data-icon="${uri("media", "icon.png")}" aria-busy="true"></main>
 ${scripts.map((s) => `    <script nonce="${nonce}" src="${s}"></script>`).join("\n")}
 </body>
 </html>`;

@@ -2,7 +2,7 @@
 // from the mind.
 
 import * as vscode from "vscode";
-import { MACHINE_SETTINGS } from "./settingsModel";
+import { ACCENT_DEFAULT, colorValue, MACHINE_SETTINGS } from "./settingsModel";
 
 /**
  * A setting VS Code doesn't know yet: it read Euterpe's settings from an older version (one
@@ -38,6 +38,11 @@ export async function updateSetting(key: string, value: unknown, keepDefault = f
 export function avatarScale(): number {
     const v = Math.round(Number(vscode.workspace.getConfiguration("euterpe").get<number>("avatarScale") ?? 3));
     return Number.isFinite(v) ? Math.min(6, Math.max(1, v)) : 3;
+}
+
+/** euterpe.accentColor: Euterpe's colour, #RRGGBB (her icon's papyrus when it isn't one). */
+export function accentColor(): string {
+    return colorValue(vscode.workspace.getConfiguration("euterpe").get<string>("accentColor")) ?? ACCENT_DEFAULT;
 }
 
 /** euterpe.contextSize as the writer or this workspace set it: undefined when neither did, and the model's default applies (reading.ts). */

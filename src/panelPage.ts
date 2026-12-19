@@ -2,7 +2,7 @@
 
 /** What the page in the panel knows when it opens (overlay/renderer/panel.js). */
 export interface PanelInit {
-    /** What a window's page has in its address: the scale, the theme. */
+    /** What a window's page has in its address: the scale, the colour. */
     params: string;
     /** The body it wears (null: Clawd), and the one a pack that doesn't hold up leaves on stage. */
     mascot: { id: string; pack: object } | null;

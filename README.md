@@ -82,6 +82,7 @@ You can pick the model and effort level you want to use for Euterpe. Resist the 
 | `euterpe.persona` | `cheeky` | Who Euterpe is: `cheeky`, `warm`, `editor`, `coach`, `drill-sergeant`, `fan`, or one of yours in `~/.euterpe/personas/` (**Choose Persona**). |
 | `euterpe.mascot` | `piper` | Euterpe's body: `piper`, `boo`, `mochi`, `inky`, `clippy`, `clawd` (on Claude only), or one of yours in `~/.euterpe/mascots/` (**Choose Mascot**). |
 | `euterpe.avatarScale` | `3` | On-screen size of Euterpe's pixels (1–6). |
+| `euterpe.accentColor` | `#D1B06E` | Euterpe's color, as `#RRGGBB`: its chat and settings window wear it, in shades that stay readable. The default is the papyrus of its icon. |
 | `euterpe.stayInWindow` | `true` | Out of the panel, keep Euterpe in VS Code's window: it moves with it, and other windows cover it as they cover VS Code. Off: always on top, anywhere on your screens. Not when VS Code runs on Wayland itself (Linux): there Euterpe floats freely. |
 | `euterpe.followActiveEditor` | `true` | Follow you to whatever document you switch to. When off, Euterpe stays with the document the session started on. |
 | `euterpe.claudeConfigDir` | *(inherited)* | Claude Code config folder for the mind (`CLAUDE_CONFIG_DIR`): which login pays, which settings it reads. Useful if you keep several Claude Code setups, say a personal subscription and a work API key. |

@@ -116,6 +116,8 @@ export type ToOverlay =
     | { type: "mascot"; id: string; pack: object | null }
     /** Another size (euterpe.avatarScale), at once: each pixel of the art becomes `scale` × `scale` pixels. */
     | { type: "scale"; scale: number }
+    /** Another colour (euterpe.accentColor, #RRGGBB), at once: the page takes its shades of it (renderer/accent.js). */
+    | { type: "accent"; accent: string }
     /** A new window, or panel page, for the session: what the old one showed, without acting it out again. */
     | { type: "history"; rows: HistoryRow[]; notes: number; expression: Expression | null; thinking: boolean; asleep?: { waiting?: string } }
     /** Session over: play the exit animation, then quit (instant: no exit, another body took over). The extension kills the process if it lingers. */

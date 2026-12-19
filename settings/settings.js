@@ -5,7 +5,7 @@
 // writer sees here is the body Euterpe will wear, moving as it will.
 (function () {
     "use strict";
-    const C = window.Clawd, MD = window.Markdown;
+    const C = window.Clawd, MD = window.Markdown, A = window.Accent;
     const vscode = acquireVsCodeApi();
     const app = document.getElementById("app");
 
@@ -88,7 +88,7 @@
         if (!state) return;
         const focus = focused();
         stashPuppets();
-        for (const p of ["openai", "copilot", "antigravity", "grok"]) document.body.classList.toggle(`provider-${p}`, state.provider === p);   // (the provider's colour)
+        paintAccent();
         app.innerHTML = piece(h`
             ${header()}
             ${runtimeBanner()}
@@ -116,10 +116,28 @@
 
     function header() {
         return h`<header class="top">
-            <img class="mark" src="${claude() ? app.dataset.iconClaude : onCopilot() ? app.dataset.iconCopilot : onAgy() ? app.dataset.iconAntigravity : onGrok() ? app.dataset.iconGrok : app.dataset.iconOpenai}" alt="" width="44" height="44">
+            <img class="mark" src="${app.dataset.icon}" alt="" width="44" height="44">
             <h1>Euterpe</h1>
         </header>`;
     }
+
+    // ---------- Euterpe's colour ----------
+    /** The colour set (euterpe.accentColor), or the default when it isn't one. */
+    const accentNow = () => (A.parse(state.values.accentColor) ? String(state.values.accentColor).trim().toUpperCase() : A.DEFAULT);
+    /** The page in Euterpe's colour (`color`: one being tried in the picker), in shades that read on this editor; a high contrast theme keeps its own. */
+    function paintAccent(color = accentNow()) {
+        const body = document.body;
+        const hc = body.classList.contains("vscode-high-contrast") || body.classList.contains("vscode-high-contrast-light");
+        const shades = hc ? {} : A.page(color, getComputedStyle(body).backgroundColor);
+        for (const k of ["--accent", "--accent-text", "--accent-strong", "--on-accent"]) {
+            if (shades[k]) body.style.setProperty(k, shades[k]);
+            else body.style.removeProperty(k);
+        }
+    }
+    // Another theme in VS Code: the shades for its editor.
+    const retint = new MutationObserver(() => { if (state) paintAccent(); });
+    retint.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    retint.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
 
     /**
      * The avatar's runtime (Electron), until it's there: on macOS, unpacked once in the background
@@ -151,8 +169,8 @@
     }
 
     /**
-     * What the mind runs on: everything below follows it, colours included. Right under it, what it
-     * takes: the API and its key, the sign-in to a plan (ChatGPT's, Grok's), Copilot in VS Code, Claude Code or the Antigravity CLI (which have their own sign-ins).
+     * What the mind runs on: everything below follows it. Right under it, what it takes: the API and
+     * its key, the sign-in to a plan (ChatGPT's, Grok's), Copilot in VS Code, Claude Code or the Antigravity CLI (which have their own sign-ins).
      */
     function providerSwitch() {
         const p = PROVIDERS.find(([v]) => v === state.provider) || PROVIDERS[0];
@@ -262,6 +280,14 @@
                             ${SIZES.map(([v, name]) => h`<button data-set="avatarScale" data-value="${v}" data-type="number" aria-pressed="${String(v === scale)}" data-focus="size:${v}" aria-label="${name} (${v})" title="${name}">${v}</button>`)}
                         </div>
                         <p class="muted small">${(SIZES.find(([v]) => v === scale) || SIZES.find(([v]) => v === 3))[1]}</p>
+                    </div>
+                    <div class="field">
+                        <div class="field-label"><label for="accent-color">Accent color</label> ${ws("accentColor")}</div>
+                        <div class="accent-row">
+                            <input type="color" id="accent-color" value="${accentNow().toLowerCase()}" data-focus="accent-color">
+                            ${accentNow() !== A.DEFAULT ? h`<button class="btn" data-set="accentColor" data-value="${A.DEFAULT}" title="Back to the default: the papyrus of Euterpe's icon">Reset</button>` : ""}
+                        </div>
+                        <p class="muted small">Euterpe's chat and this window wear it.</p>
                     </div>
                     <div class="field">
                         ${toggle("stayInWindow", "Stay in VS Code's window", "Out of the panel, it moves with VS Code's window, and other windows cover it as they cover VS Code. Off: always on top, anywhere on your screens.")}
@@ -472,6 +498,7 @@
         if (key === "mascot") return value === state.mascot;
         if (key === "model" || key === "openaiModel" || key === "copilotModel" || key === "agyModel" || key === "grokModel") return sameModel(value, currentModel());
         if (key === "openaiBaseUrl") return !otherUrl && value === state.values.openaiBaseUrl;
+        if (key === "accentColor") return String(value).toUpperCase() === accentNow();
         return value === state.values[key];
     }
 
@@ -652,6 +679,11 @@
             if (v === +t.dataset.default) { if (state.contextChosen !== undefined) set("contextSize", "default"); }
             else if (v !== state.contextChosen) set("contextSize", v);
         }
+        else if (t.id === "accent-color") {
+            const v = t.value.toUpperCase();
+            if (v !== accentNow()) set("accentColor", v);
+            else paintAccent();
+        }
         else if (t.dataset.path && t.value.trim() !== state.values[t.dataset.path]) set(t.dataset.path, t.value.trim());
         else if (t.dataset.url && t.value.trim() !== state.values[t.dataset.url]) {
             if (t.value.trim() && !/^https?:\/\/\S+$/i.test(t.value.trim())) { t.setCustomValidity("An http or https address, like https://openrouter.ai/api/v1."); t.reportValidity(); return; }
@@ -672,6 +704,8 @@
     app.addEventListener("input", (e) => {
         if (e.target.id === "other-model" || e.target.id === "api-url") e.target.setCustomValidity("");
         if (e.target.id === "context-size") showContext(e.target);
+        // (a colour being tried in the picker: the page wears it, and the setting waits for the pick)
+        if (e.target.id === "accent-color") paintAccent(e.target.value);
     });
     // The context slider as it moves: it snaps to the model's default near it (the setting is set on release).
     function showContext(input) {

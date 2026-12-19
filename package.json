@@ -307,10 +307,19 @@
             ],
             "markdownDescription": "How big Euterpe is on screen: each pixel of its art becomes N × N pixels."
           },
+          "euterpe.accentColor": {
+            "type": "string",
+            "default": "#D1B06E",
+            "order": 4,
+            "format": "color-hex",
+            "pattern": "^#[0-9A-Fa-f]{6}$",
+            "patternErrorMessage": "A color as #RRGGBB.",
+            "markdownDescription": "Euterpe's color, as #RRGGBB: its chat and its settings window wear it, in shades that stay readable. The default is the papyrus of its icon."
+          },
           "euterpe.stayInWindow": {
             "type": "boolean",
             "default": true,
-            "order": 4,
+            "order": 5,
             "markdownDescription": "Keep Euterpe in VS Code's window: it moves with it, and other windows cover it as they cover VS Code. Off: always on top, anywhere on your screens."
           }
         }

@@ -43,7 +43,7 @@ module.exports = {
                 turn.reply({ ...HELLO, say: "Hey you. Piper, on OpenAI's API today. A benchmark post that admits the benchmark lied? I'm hooked." });
                 await answered;
                 await t.panel.bubble();
-                await t.screen("session", "A session on OpenAI's API", "In Codex's periwinkle, in Piper.");
+                await t.screen("session", "A session on OpenAI's API", "Piper, on OpenAI's API.");
             },
         },
         {

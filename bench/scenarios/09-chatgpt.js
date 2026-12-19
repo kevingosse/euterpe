@@ -52,7 +52,7 @@ module.exports = {
                 turn.reply(BLUE_HELLO);
                 await answered;
                 await t.panel.bubble();
-                await t.screen("session", "A session on the plan", "In Codex's periwinkle rather than Claude's clay.");
+                await t.screen("session", "A session on the plan", "Piper, in Euterpe's colour: the same on every mind.");
             },
         },
         {
@@ -216,7 +216,7 @@ module.exports = {
             world: plan(),
             async run(t) {
                 await startSession(t, { hello: BLUE_HELLO });
-                await t.screen("session", "On the plan", "Piper, in periwinkle.");
+                await t.screen("session", "On the plan", "Piper, on the writer's ChatGPT plan.");
                 t.world.spec.network = { ...(t.world.spec.network || {}), hold: ["/models"] };
                 t.run("euterpe.chooseModel");
                 await t.quickPick({ title: "Euterpe's Model", busy: true });

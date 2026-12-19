@@ -54,11 +54,9 @@ const out = path.join(__dirname, "euterpe-icons.ttf");
 fs.writeFileSync(out, Buffer.from(ttf.buffer));
 console.log(`wrote ${out}: ${MARK.name} \\${MARK.code.toString(16).toUpperCase()}`);
 
-// ---------- the extension's icon (media/icon.png, for the Marketplace): the same mark, 32 × 32 pixels at 4× ----------
-// On a tile of aged papyrus, fibres in the sheet and browned at its edges. The settings window wears it in the colour of
-// the mind's provider: media/icon-claude.png in Claude's clay, media/icon-openai.png in Codex's periwinkle,
-// media/icon-copilot.png in GitHub's purple, media/icon-antigravity.png in Antigravity's blue (its logo's),
-// media/icon-grok.png in graphite (xAI's black and white).
+// ---------- the extension's icon (media/icon.png, for the Marketplace and the settings window): the same mark, 32 × 32 pixels at 4× ----------
+// On a tile of aged papyrus, fibres in the sheet and browned at its edges. Its papyrus is Euterpe's colour by default
+// (euterpe.accentColor, overlay/renderer/accent.js).
 
 // t the tile, T its shade (bottom right); u, v, w the paper's fibres and browned edges (darker, lighter, a little
 // darker); c the mark, i its eyes, b its blush.
@@ -100,21 +98,16 @@ const TILE = [
 const INK = [0x2b, 0x22, 0x33], CREAM = [0xff, 0xf5, 0xe2], BLUSH = [0xf4, 0x9a, 0xab], WHITE = [0xff, 0xff, 0xff];
 const mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
 
-/** A tile and its shade; the paper's texture drawn from them, at `texture` strength. */
-function palette(tile, shade, texture = 1) {
+/** A tile and its shade; the paper's texture drawn from them. */
+function palette(tile, shade) {
     return {
         ".": null, t: tile, T: shade, c: CREAM, i: INK, b: BLUSH,
-        u: mix(tile, shade, 0.42 * texture), v: mix(tile, WHITE, 0.13 * texture), w: mix(tile, shade, 0.14 * texture),
+        u: mix(tile, shade, 0.42), v: mix(tile, WHITE, 0.13), w: mix(tile, shade, 0.14),
     };
 }
 
 const ICONS = {
     "icon.png": palette([0xd1, 0xb0, 0x6e], [0xa5, 0x86, 0x4a]),
-    "icon-claude.png": palette([0xd9, 0x77, 0x57], [0xa8, 0x4d, 0x33]),
-    "icon-openai.png": palette([0x7c, 0x7e, 0xe3], [0x45, 0x48, 0xd7]),
-    "icon-copilot.png": palette([0x82, 0x50, 0xdf], [0x66, 0x39, 0xba]),
-    "icon-antigravity.png": palette([0x31, 0x86, 0xff], [0x15, 0x57, 0xb0], 0.6),   // the brightest: at full strength its fibres speckle
-    "icon-grok.png": palette([0x4b, 0x52, 0x5c], [0x2a, 0x2e, 0x35]),
 };
 
 function png(rows, scale, palette) {

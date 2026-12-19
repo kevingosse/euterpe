@@ -5,7 +5,6 @@ import { WebSocket, WebSocketServer } from "ws";
 import { linuxSwitches, needsNoSandbox } from "./electronRuntime";
 import { Presence, Scene } from "./presence";
 import { FromOverlay, HostState, ToOverlay } from "./protocol";
-import type { Provider } from "./providers";
 
 /**
  * A window that went away unasked opens again after these waits (a computer waking up can take a
@@ -24,8 +23,8 @@ export interface OverlayOptions {
     mascotFile?: string | null;
     /** The pack to wear when the chosen one doesn't hold up; null: Clawd. */
     fallbackMascotFile?: string | null;
-    /** The colours of the chat and its buttons, the mind's provider's: Claude's clay, Codex's periwinkle on OpenAI & others, Copilot's purple, Antigravity's blue, Grok's graphite. */
-    theme?: Provider;
+    /** Euterpe's colour (euterpe.accentColor, #RRGGBB): her chat and its buttons take their shades of it. */
+    accent?: string;
     /** VS Code's focus and euterpe.stayInWindow, as the window opens (then: host()). */
     host?: HostState;
     /** The process that owns VS Code's windows: the extension host's parent, VS Code's main process. */
@@ -84,6 +83,9 @@ export class OverlayBridge extends EventEmitter implements Presence {
     /** The size the last window opened at, and the size its page has (it opened at it, or was told since). */
     private spawnScale = 0;
     private pageScale = 0;
+    /** Likewise, the colour. */
+    private spawnAccent = "";
+    private pageAccent = "";
     // Any local process can reach a localhost port; only the overlay we
     // spawned knows this.
     private readonly token = crypto.randomBytes(24).toString("hex");
@@ -145,8 +147,9 @@ export class OverlayBridge extends EventEmitter implements Presence {
             }
             // (what it heard when it opened may be old by now)
             if (this.opts.host) { socket.send(JSON.stringify({ type: "host", ...this.opts.host } satisfies ToOverlay)); }
-            if (freshPage(req.url)) { this.pageScale = this.spawnScale; }
+            if (freshPage(req.url)) { this.pageScale = this.spawnScale; this.pageAccent = this.spawnAccent; }
             this.tellScale();
+            this.tellAccent();
             socket.on("message", (data) => {
                 try {
                     const msg = JSON.parse(data.toString()) as FromOverlay;
@@ -208,6 +211,19 @@ export class OverlayBridge extends EventEmitter implements Presence {
         if (!this.ready || this.pageScale === this.opts.scale) { return; }
         this.socket!.send(JSON.stringify({ type: "scale", scale: this.opts.scale } satisfies ToOverlay));
         this.pageScale = this.opts.scale;
+    }
+
+    /** Another colour (euterpe.accentColor): the window takes it on now, a new one opens in it. */
+    recolor(accent: string): void {
+        this.opts.accent = accent;
+        this.tellAccent();
+    }
+
+    private tellAccent(): void {
+        const accent = this.opts.accent ?? "";
+        if (!this.ready || !accent || this.pageAccent === accent) { return; }
+        this.socket!.send(JSON.stringify({ type: "accent", accent } satisfies ToOverlay));
+        this.pageAccent = accent;
     }
 
     /** "Talk to Euterpe" asks in VS Code: a window doesn't take the keyboard from the editor. */
@@ -288,13 +304,14 @@ export class OverlayBridge extends EventEmitter implements Presence {
         };
         delete env.ELECTRON_RUN_AS_NODE;
         this.spawnScale = this.opts.scale;
+        this.spawnAccent = this.opts.accent ?? "";
         const proc = this.run(bin, [
             this.opts.overlayDir,
             `--euterpe-port=${port}`,
             `--euterpe-scale=${this.opts.scale}`,
             ...(this.opts.mascotFile ? [`--euterpe-mascot=${this.opts.mascotFile}`] : []),
             ...(this.opts.fallbackMascotFile ? [`--euterpe-fallback-mascot=${this.opts.fallbackMascotFile}`] : []),
-            ...(this.opts.theme && this.opts.theme !== "claude" ? [`--euterpe-theme=${this.opts.theme}`] : []),
+            ...(this.opts.accent ? [`--euterpe-accent=${this.opts.accent}`] : []),
             `--euterpe-stay=${this.opts.host?.stay === false ? 0 : 1}`,
             // (the first always waits: it's told where to show her; one opened again waits if she's in the panel)
             ...((this.spawns++ === 0 ? this.opts.standby : this.waiting) ? ["--euterpe-standby"] : []),

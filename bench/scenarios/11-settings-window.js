@@ -1,7 +1,7 @@
 // Chapter 11: Euterpe's settings window, in each state it can be in.
 "use strict";
 
-const { HELLO, startSession, BROKEN } = require("./lib");
+const { HELLO, startSession, moveOut, chat, BROKEN } = require("./lib");
 
 const LOGIN = "euterpe.chatgpt.login";
 const ACCOUNT = { clientId: "app_euterpe_7Hk2Lm9Q", subject: "user-8Qm2fK", email: "writer@example.com" };
@@ -29,7 +29,7 @@ module.exports = {
             world: { provider: "claude" },
             async run(t) {
                 await open(t);
-                await t.screen("top", "The top, and the personas", "Its header and state, the mind's switch (everything below follows it, colours included), the sections, then the personas: the current one framed. Every change saves at once.");
+                await t.screen("top", "The top, and the personas", "Its header and state, the mind's switch (everything below follows it), the sections, then the personas: the current one framed. Every change saves at once.");
                 await t.webview.do("scroll", "#mascot");
                 await t.screen("mascot", "The mascot", "The body Euterpe wears, moving at its real size, going through its moods (named below it), then all the mascots. Pointing at one makes it look at you.");
                 await t.webview.do("scroll", "#mind");
@@ -103,6 +103,30 @@ module.exports = {
                 await answered;
                 await t.wait(800);
                 await t.screen("restarted", "Restarted on the new mind", "Restart it now: the session ends, with no goodbye, and starts again on Claude, on the same document. The note is gone, and so is the persona's: the new session took both.");
+            },
+        },
+        {
+            id: "settings-accent",
+            title: "Euterpe's colour",
+            summary: "One colour on every mind, the writer's to pick: by default the papyrus of Euterpe's icon; then a deep one and a pale one, which Euterpe's chat and the window take at once; then back.",
+            world: {},
+            async run(t) {
+                await startSession(t);
+                await moveOut(t);
+                await chat(t, "Is the opening too long?", { expression: "proud", say: "One sentence could go faster: **the second**. The rest earns its place.", notes: 0, action: null }, { where: t.overlay });
+                await t.overlay.chat("go faster");
+                await open(t, "mascot");
+                await t.webview.do("scroll", "#accent-color", "center");
+                await t.screen("default", "The papyrus", "Under the size: Euterpe's colour, by default its icon's papyrus, the same on every mind. Its chat wears it: the header, the writer's words, the send button.");
+                await t.webview.do("type", "#accent-color", "#1f4e9c");
+                await t.wait(900);
+                await t.screen("deep", "A deep colour", "Picked: the window and Euterpe's chat take it at once, in shades that read (cream words on its buttons). Reset brings the papyrus back.");
+                await t.webview.do("type", "#accent-color", "#f4e9a8");
+                await t.wait(900);
+                await t.screen("pale", "A pale colour", "Ink words on its buttons; deeper where it's words on the editor, or on the chat's cream bubble.");
+                await t.webview.do("click", '[data-set="accentColor"]');
+                await t.wait(900);
+                await t.screen("reset", "Back to the papyrus", "Reset: the default again, and no Reset button.");
             },
         },
         {
@@ -246,7 +270,7 @@ module.exports = {
             world: () => ({ provider: "openai", globalState: { ...planState } }),
             async run(t) {
                 await open(t);
-                await t.screen("top", "In periwinkle, signed out", "On OpenAI & others, the window wears Codex's periwinkle (Clawd stays with Claude). Right under the mind's switch, the plan's account: not signed in yet.");
+                await t.screen("top", "Signed out", "On OpenAI & others, Piper (Clawd stays with Claude). Right under the mind's switch, the plan's account: not signed in yet.");
                 await t.webview.do("scroll", "#mind");
                 await t.screen("signed-out", "No models yet", "Not until the writer signs in.");
                 await t.webview.do("top");

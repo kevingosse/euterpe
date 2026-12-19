@@ -41,7 +41,7 @@ module.exports = {
                 await t.webview.do("wait", '[data-run="installAgy"]');
                 await t.wait(600);
                 await t.webview.do("top");
-                await t.screen("switch", "Antigravity", "The mind's fourth choice, in Antigravity's blue. Right under it, its CLI: not installed, and the way to its install page.");
+                await t.screen("switch", "Antigravity", "The mind's fourth choice. Right under it, its CLI: not installed, and the way to its install page.");
                 await t.webview.do("scroll", "#mind");
                 await t.screen("no-models", "No models yet", "Not until the CLI lists them.");
                 await t.webview.do("top");
@@ -97,7 +97,7 @@ module.exports = {
             world: agy(),
             async run(t) {
                 await startSession(t, { hello: AGY_HELLO });
-                await t.screen("session", "A session on Antigravity", "In Antigravity's blue, in Piper.");
+                await t.screen("session", "A session on Antigravity", "Piper, on Antigravity.");
                 await chat(t, "Is the opening too long?", {
                     tools: [{ name: "propose_edit", args: { edits: [{ old_text: "Actually, it existed, but not where I thought, and not for the reason I thought.", new_text: "It existed, just not where I thought, or for the reason I thought." }] } }],
                     expression: "proud", say: "One sentence could go faster. In the diff.", notes: 0, action: null,

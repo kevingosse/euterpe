@@ -7,7 +7,7 @@ import type { AgyModel } from "./agyCli";
 import { agentDefinition, AgyMind, agyMcpConfig } from "./agyMind";
 import { MANAGE_USAGE_URL } from "./chatgpt";
 import { ClaudeMind, MCP_SERVER_NAME, mindSettings } from "./claudeMind";
-import { avatarScale, chosenContextSize, updateSetting } from "./config";
+import { accentColor, avatarScale, chosenContextSize, updateSetting } from "./config";
 import { COPILOT_NAME, describeCopilotFailure } from "./copilot";
 import { Handling, validWhereabouts } from "./handling";
 import { chooseMascot, CLAWD, DEFAULT_MASCOT, findMascot, Mascot } from "./mascots";
@@ -193,7 +193,7 @@ export class WritingSession implements vscode.Disposable {
         // A pack that can't be drawn leaves the default mascot on stage, whatever the mind.
         const fallback = findMascot(DEFAULT_MASCOT, bundledMascots, "", provider);
         const look: Look = {
-            pageDir: path.join(overlayDir, "renderer"), theme: provider,
+            pageDir: path.join(overlayDir, "renderer"),
             mascot: { id: mascot.id, pack: mascot.pack }, fallback: fallback ? { id: fallback.id, pack: fallback.pack } : null,
         };
         const panel = new PanelBridge(this.runtime.panel, look, { scene: this.scene, mode: "asleep", reveal: true, log });
@@ -201,15 +201,16 @@ export class WritingSession implements vscode.Disposable {
         panel.on("message", (msg: FromPanelSession) => this.heard(msg, "panel"));
         this.opening = () => new OverlayBridge({
             overlayDir, electronPath: this.runtime.electronPath, scale: avatarScale(), mascotFile: this.mascot.file, fallbackMascotFile: fallback?.file ?? null,
-            theme: provider, host: hostState(), log, scene: this.scene, resume: true, standby: true,
+            accent: accentColor(), host: hostState(), log, scene: this.scene, resume: true, standby: true,
         });
         // Her window stays in VS Code's (the one with the focus), or anywhere: it hears when either
-        // changes, and takes another size at once (the panel's page hears of it from PanelHost).
+        // changes, and takes another size or colour at once (the panel's page hears of them from PanelHost).
         this.watchers.push(
             vscode.window.onDidChangeWindowState(() => this.window?.host(hostState())),
             vscode.workspace.onDidChangeConfiguration((e) => {
                 if (e.affectsConfiguration("euterpe.stayInWindow")) { this.window?.host(hostState()); }
                 if (e.affectsConfiguration("euterpe.avatarScale")) { this.window?.rescale(avatarScale()); }
+                if (e.affectsConfiguration("euterpe.accentColor")) { this.window?.recolor(accentColor()); }
             }),
         );
 
