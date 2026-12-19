@@ -69,7 +69,7 @@
     let detected = null;                     // Claude Code as found, for the choice of mind and Setup
     const CLAUDE_PATHS = ["claudePath", "claudeConfigDir"];   // the settings that decide which Claude Code that is
     let listed = null;                       // the models the API lists: { ids } or { problem }, for its model field
-    let otherUrl = false;                    // the writer is typing an address of their own
+    let otherUrl = null;                     // "Another" picked: { from: the preset's address it was picked over, else null }
     const send = (msg) => vscode.postMessage(msg);
     const set = (key, value) => {
         if (key === "contextSize") state.contextChosen = value === "default" ? undefined : value;
@@ -288,7 +288,17 @@
     const onGrok = () => state.provider === "grok";
     const modelKey = () => (claude() ? "model" : onCopilot() ? "copilotModel" : onAgy() ? "agyModel" : onGrok() ? "grokModel" : "openaiModel");
     /** On a plan: Grok's, or ChatGPT's on OpenAI & others (state.api is then the plan's, with its sign-in). */
-    const onPlan = () => onGrok() || (state.provider === "openai" && !!(state.api.endpoint && state.api.endpoint.plan));
+    const onPlan = () => onGrok() || (state.provider === "openai" && !addressToCome() && !!(state.api.endpoint && state.api.endpoint.plan));
+    /** The preset at `url` is the API that's set ("": the ChatGPT plan, which has OpenAI's API's origin: only its card lights up for it). */
+    const presetOn = (ep, url) => !!ep && (url ? ep.plan !== "chatgpt" && new URL(url).origin === ep.origin : ep.plan === "chatgpt");
+    const onPreset = () => !state.api.problem && PRESETS.some(([url]) => presetOn(state.api.endpoint, url));
+    /** "Another" picked over a preset, and no address typed yet: the setting stays the preset's till then. */
+    const noAddressYet = () => !!otherUrl && otherUrl.from !== null && String(state.values.openaiBaseUrl ?? "") === otherUrl.from;
+    /**
+     * On "Another", the API is still to come: no address yet, or one just set that the extension has
+     * yet to look at. Nothing speaks of the preset's API meanwhile.
+     */
+    const addressToCome = () => state.provider === "openai" && !!otherUrl && (noAddressYet() || String(state.values.openaiBaseUrl ?? "") !== state.api.value);
     /** The plan, as the writer knows it (src/providers.ts planName). */
     const planName = () => (onGrok() ? "Grok" : "ChatGPT");
     /** The model the next turn runs on: the live one, else the setting (empty: the provider's default, if it has one). */
@@ -319,6 +329,7 @@
         return section("mind", "Mind", "How Euterpe thinks", "",
             h`<div class="field">
                 <div class="field-label">Model ${ws(modelKey())}</div>
+                ${addressToCome() ? h`<p class="muted small">Type the API's address first.</p>` : h`
                 ${state.modelProblem ? need(state.modelProblem) : ""}
                 ${models.length ? h`<div class="grid grid-choices">${models}</div>` : ""}
                 ${copilotProblem ? h`<p class="muted small">Copilot's models appear here once you're signed in.</p>` : ""}
@@ -332,7 +343,7 @@
                 </form>`}
                 ${ids ? h`<datalist id="api-models">${ids.map((id) => h`<option value="${id}"></option>`)}</datalist>` : ""}
                 ${own && listed && listed.problem ? h`<p class="small problem">${listed.problem}</p>` : ""}
-                ${onPlan() && state.api.modelsProblem ? h`<p class="small problem">${state.api.modelsProblem}</p>` : ""}
+                ${onPlan() && state.api.modelsProblem ? h`<p class="small problem">${state.api.modelsProblem}</p>` : ""}`}
             </div>
             <div class="field">
                 <div class="field-label">Effort ${ws("effort")} ${later("effort")}</div>
@@ -346,11 +357,9 @@
     /** Where the API is, and its key (kept by VS Code, never shown here). */
     function apiFields() {
         const api = state.api, ep = api.endpoint;
-        // (the ChatGPT plan has OpenAI's API's origin: only the ChatGPT card lights up for it)
-        const presetOn = (url) => !!ep && (url ? ep.plan !== "chatgpt" && new URL(url).origin === ep.origin : ep.plan === "chatgpt");
-        const custom = otherUrl || !!api.problem || (!!ep && !PRESETS.some(([url]) => presetOn(url)));
+        const custom = !!otherUrl || !!api.problem || (!!ep && !onPreset());
         const presets = PRESETS.map(([url, name, detail]) => {
-            const on = !custom && presetOn(url);
+            const on = !custom && presetOn(ep, url);
             return h`<div class="card choice${on ? " is-current" : ""}">
                 <button class="card-main" data-set="openaiBaseUrl" data-value="${url}" aria-pressed="${String(on)}" data-focus="preset:${name}">
                     <span class="card-title">${name}</span>
@@ -372,15 +381,17 @@
             : h`<p class="key-line"><span class="key-dot key-missing" aria-hidden="true"></span>Set a valid address first.</p>`;   // (the address is the problem: called out above)
         const plan = !!ep && !!ep.plan;
         const how = !ep ? "" : plan ? " · the Responses API, on your ChatGPT plan, with web search" : ep.openai ? " · the Responses API, with web search" : " · Chat Completions";
+        // ("Another": till its address is in, nothing below speaks of the preset's API)
+        const toCome = addressToCome();
         return h`<div class="field">
                 <div class="field-label">Provider</div>
                 <div class="grid grid-presets">${presets}</div>
                 ${custom ? h`<div class="path-input api-url">
-                    <input id="api-url" type="text" spellcheck="false" autocomplete="off" value="${api.value}" placeholder="https://api.openai.com/v1" data-url="openaiBaseUrl" data-focus="api-url" aria-label="The API's base URL">
+                    <input id="api-url" type="text" spellcheck="false" autocomplete="off" value="${noAddressYet() ? "" : String(state.values.openaiBaseUrl ?? "")}" placeholder="https://…/v1" data-url="openaiBaseUrl" data-focus="api-url" aria-label="The API's base URL">
                 </div>` : ""}
-                ${api.problem ? need(api.problem) : ep ? h`<p class="small muted path-hint">${ep.baseURL}${how}</p>` : ""}
+                ${toCome ? "" : api.problem ? need(api.problem) : ep ? h`<p class="small muted path-hint">${ep.baseURL}${how}</p>` : ""}
             </div>
-            ${plan ? accountField() : h`<div class="field">
+            ${toCome ? "" : plan ? accountField() : h`<div class="field">
                 <div class="field-label">API key</div>
                 ${key}
                 <p class="muted small">${api.key === "local" ? "Your writing stays on this computer, with the model."
@@ -613,11 +624,11 @@
             if (isCurrent(key, value)) return;
             if (key === "mascot") cheer(value);
             if (key === "model" || key === "openaiModel" || key === "copilotModel" || key === "agyModel") state.liveModel = undefined;
-            if (key === "openaiBaseUrl") otherUrl = false;
-            if (key === "provider") { state.liveModel = undefined; listed = null; otherUrl = false; }
+            if (key === "openaiBaseUrl") otherUrl = null;
+            if (key === "provider") { state.liveModel = undefined; listed = null; otherUrl = null; }
             set(key, value);
         } else if (t.dataset.otherUrl) {
-            otherUrl = true;
+            if (!otherUrl) otherUrl = { from: onPreset() ? String(state.values.openaiBaseUrl ?? "") : null };
             render();
             const input = document.getElementById("api-url");
             if (input) input.focus();

@@ -315,6 +315,30 @@ module.exports = {
             },
         },
         {
+            id: "settings-another",
+            title: "Another API, by its address",
+            summary: "From a preset (the ChatGPT plan, whose sign-in expired, then OpenAI's API, with no key), the writer picks Another: nothing speaks of the preset's API till they give the address.",
+            world: () => ({ provider: "openai", globalState: { ...planState }, secrets: { [LOGIN]: JSON.stringify({ ...ACCOUNT, ended: "Your ChatGPT sign-in expired: sign in again.", freshLogin: true, at: Date.now() - 3600_000 }) } }),
+            async run(t) {
+                await open(t);
+                await t.webview.do("click", '[data-other-url="1"]');
+                await t.wait(400);
+                await t.screen("from-plan", "Another, picked over the ChatGPT plan", "An empty field for the address, and no word of the plan's sign-in, which expired.");
+                await t.webview.do("scroll", "#mind");
+                await t.screen("mind", "The model waits for the address", "No word of the plan's models either.");
+                await t.webview.do("top");
+                await t.webview.do("click", '[data-set="openaiBaseUrl"][data-value="https://api.openai.com/v1"]');
+                await t.wait(1000);
+                await t.webview.do("click", '[data-other-url="1"]');
+                await t.wait(400);
+                await t.screen("from-api", "Another, picked over OpenAI's API", "No word of OpenAI's key.");
+                await t.webview.do("type", "#api-url", "https://api.example.com/v1");
+                await t.wait(1200);
+                await t.webview.do("top");
+                await t.screen("typed", "The address, then its key", "Once the address is in: its key's line.");
+            },
+        },
+        {
             id: "settings-api-lists",
             title: "Providers that don't list their models",
             summary: "OpenRouter's model list fails, or comes back empty: the writer names a model by hand.",
