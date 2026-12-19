@@ -167,6 +167,11 @@ export class WritingSession implements vscode.Disposable {
         return this.runtime.provider;
     }
 
+    /** The document it reads: the one it started on, or the one it followed the writer to. */
+    get reading(): vscode.TextDocument | undefined {
+        return this.sensors?.watched ?? this.document;
+    }
+
     /**
      * Her body first: asleep in the panel, and a window should the writer carry her out of it,
      * while the mind gets ready (GitHub Copilot can take minutes to list its models as it starts).

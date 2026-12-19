@@ -171,6 +171,7 @@ const host: SettingsHost = {
     sessionRunning: () => session !== null,
     sessionState: () => (starting ? "starting" : session ? "active" : "none"),
     startSession: () => startSession(),
+    restartSession: () => restartSession(),
     bundledClaude: () => bundledClaude(),
     apiKey: (e) => apiKey(e),
     setApiKey: (e) => askApiKey(e),
@@ -1045,6 +1046,18 @@ async function endSession(): Promise<void> {
         return;
     }
     await session.end(true);
+}
+
+/**
+ * The session, started again on the document it reads: with what it doesn't take on while it runs
+ * (another mind, another persona…). No goodbye: the writer asked for her back at once.
+ */
+async function restartSession(): Promise<void> {
+    const s = session;
+    if (!s || starting) { return; }
+    const doc = s.reading;
+    await s.end(false);
+    await startSession(doc && !doc.isClosed ? doc : undefined);
 }
 
 /**

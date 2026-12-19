@@ -165,7 +165,7 @@
                 <div class="segmented segmented-big">
                     ${PROVIDERS.map(([v, name]) => h`<button data-set="provider" data-value="${v}" aria-pressed="${String(v === state.provider)}" data-focus="provider:${v}">${name}</button>`)}
                 </div>
-                <p class="muted small provider-desc">${p[2]} ${ws("provider")}${other ? h` <strong>This session stays on ${liveName}: the switch is for the next one.</strong>` : ""}</p>
+                <p class="muted small provider-desc">${p[2]} ${ws("provider")}${other ? h` <strong>The current session is still on ${liveName}.</strong> <button class="link" data-run="restartSession">Restart it now</button>` : ""}</p>
             </div>
             ${access ? h`<div class="access">${access}</div>` : ""}
         </div>`;

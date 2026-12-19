@@ -79,7 +79,7 @@ module.exports = {
         {
             id: "settings-session",
             title: "The settings window during a session",
-            summary: "During a session, the writer picks another persona, which waits for the next session, and another size, which Euterpe takes at once; then another mind.",
+            summary: "During a session, the writer picks another persona, which waits for the next session, and another size, which Euterpe takes at once; then another mind, and restarts the session on it.",
             world: {},
             async run(t) {
                 await startSession(t);
@@ -91,10 +91,18 @@ module.exports = {
                 await t.webview.do("click", '[data-set="avatarScale"][data-value="2"]');
                 await t.wait(600);
                 await t.screen("size", "Another size: at once", "Euterpe shrinks in the panel at once: no note.");
-                await t.webview.do("click", '[data-set="provider"][data-value="openai"]');
+                await t.webview.do("click", '[data-set="provider"][data-value="claude"]');
                 await t.webview.do("top");
                 await t.wait(800);
-                await t.screen("other-mind", "The switch is for the next session", "Switching the mind during a session on GitHub Copilot: the window shows the next session's settings, and says this one stays on GitHub Copilot.");
+                await t.screen("other-mind", "Another mind: the session is still on the old one", "Switching the mind during a session on GitHub Copilot: the window shows the next session's settings, says this one is still on GitHub Copilot, and offers to restart it.");
+                const next = t.mind.turn({ kind: "session_start" });
+                await t.webview.do("click", '[data-run="restartSession"]');
+                const turn = await next;
+                const answered = t.session.response();
+                turn.reply(HELLO);
+                await answered;
+                await t.wait(800);
+                await t.screen("restarted", "Restarted on the new mind", "Restart it now: the session ends, with no goodbye, and starts again on Claude, on the same document. The note is gone, and so is the persona's: the new session took both.");
             },
         },
         {

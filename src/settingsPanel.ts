@@ -34,6 +34,8 @@ import {
 
 export interface SettingsHost extends MascotHost, PersonaHost, ModelHost {
     sessionState(): SettingsState["session"];
+    /** The running session, started again: with the settings it doesn't take on while it runs. */
+    restartSession(): Promise<void>;
     /** The avatar's runtime (Electron): there, being unpacked (macOS), or why not (avatarRuntime.ts). */
     runtime(): RuntimeStatus;
     /** Unpack it again, after an unpacking that failed. */
@@ -298,6 +300,7 @@ export class SettingsPanel implements vscode.Disposable {
             case "electronSetting": await vscode.commands.executeCommand("workbench.action.openSettings", "euterpe.electronPath"); break;
             case "manageAccounts": await manageAccounts(); break;
             case "startSession": await host.startSession(); break;
+            case "restartSession": await host.restartSession(); break;
         }
     }
 
