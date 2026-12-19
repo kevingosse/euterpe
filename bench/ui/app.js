@@ -450,6 +450,7 @@ async function webviewAct(action, ...args) {
         case "submit": { const e = q(args[0]); e.requestSubmit ? e.requestSubmit() : e.submit(); return true; }
         case "open-setup": { const d = q("details.setup"); if (!d.open) { d.querySelector("summary").click(); } await sleep(200); return true; }
         case "text": return q(args[0]).textContent;
+        case "attrs": return [...doc().querySelectorAll(args[0])].map((e) => e.getAttribute(args[1]));
         case "exists": return !!doc()?.querySelector(args[0]);
         case "wait": await until(() => doc()?.querySelector(args[0]), args[1] || 15000, args[0]); return true;
         default: throw new Error(`unknown webview action ${action}`);

@@ -17,6 +17,16 @@ async function open(t, section) {
     if (section) { await t.webview.do("scroll", `#${section}`); }
 }
 
+/** A session out of the panel, a word in its chat, and the settings window at Euterpe's colour. */
+async function accentScene(t) {
+    await startSession(t);
+    await moveOut(t);
+    await chat(t, "Is the opening too long?", { expression: "proud", say: "One sentence could go faster: **the second**. The rest earns its place.", notes: 0, action: null }, { where: t.overlay });
+    await t.overlay.chat("go faster");
+    await open(t, "mascot");
+    await t.webview.do("scroll", "#accent-color", "center");
+}
+
 module.exports = {
     id: "settings-window",
     title: "11. The settings window",
@@ -108,32 +118,46 @@ module.exports = {
         {
             id: "settings-accent",
             title: "Euterpe's colour",
-            summary: "One colour on every mind, the writer's to pick: by default the papyrus of Euterpe's icon. Euterpe's chat and the window wear a colour as soon as the picker tries it, and keep it once picked: a deep one, a pale one, then back.",
+            summary: "One colour on every mind, the writer's to pick: by default the papyrus of Euterpe's icon. Eight swatches take one in a click, and a ninth opens the picker for any other: Euterpe's chat and the window wear a colour as soon as the picker tries it, and keep it once picked: a deep one, a pale one, then back.",
             world: {},
             async run(t) {
-                await startSession(t);
-                await moveOut(t);
-                await chat(t, "Is the opening too long?", { expression: "proud", say: "One sentence could go faster: **the second**. The rest earns its place.", notes: 0, action: null }, { where: t.overlay });
-                await t.overlay.chat("go faster");
-                await open(t, "mascot");
-                await t.webview.do("scroll", "#accent-color", "center");
-                await t.screen("default", "The papyrus", "Under the size: Euterpe's colour, by default its icon's papyrus, the same on every mind. Its chat wears it: the header, the writer's words, the send button.");
+                await accentScene(t);
+                await t.screen("default", "The papyrus", "Under the size: Euterpe's colour, by default its icon's papyrus, the same on every mind. Its chat wears it: the header, the writer's words, the send button. Seven more swatches, then a rainbow: the picker, for any other.");
+                await t.webview.do("click", '[data-set="accentColor"][data-value="#5C8FD6"]');
+                await t.wait(900);
+                await t.screen("swatch", "A swatch", "One click: Cornflower, saved, in a frame; the chat wears it.");
                 // (the picker open: each colour it tries comes as an input event, and a change once it's picked)
                 await t.webview.do("type", "#accent-color", "#1f4e9c", false);
                 await t.wait(900);
-                await t.screen("trying", "Trying a colour", "While the picker is open, Euterpe's chat wears the colour it's on, as the window does. Nothing is saved till it's picked (no Reset yet).");
-                await t.webview.do("type", "#accent-color", "#d1b06e", false);
+                await t.screen("trying", "Trying a colour", "While the picker is open, its swatch, the window and Euterpe's chat wear the colour it's on. Nothing is saved till it's picked: the frame stays on Cornflower.");
+                await t.webview.do("type", "#accent-color", "#5c8fd6", false);
                 await t.wait(900);
-                await t.screen("escaped", "Escape in the picker", "The picker goes back to the colour it had, and so do the window and the chat.");
+                await t.screen("escaped", "Escape in the picker", "The picker goes back to the colour it had, and so do the window and the chat. The rainbow again.");
                 await t.webview.do("type", "#accent-color", "#1f4e9c");
                 await t.wait(900);
-                await t.screen("deep", "A deep colour, picked", "Saved: in shades that read (cream words on its buttons). Reset brings the papyrus back.");
+                await t.screen("deep", "A deep colour, picked", "Saved, the picker's swatch in the frame: in shades that read (cream words on its buttons).");
                 await t.webview.do("type", "#accent-color", "#f4e9a8");
                 await t.wait(900);
                 await t.screen("pale", "A pale colour", "Ink words on its buttons; deeper where it's words on the editor, or on the chat's cream bubble.");
-                await t.webview.do("click", '[data-set="accentColor"]');
+                await t.webview.do("click", `[data-set="accentColor"][data-value="#D1B06E"]`);
                 await t.wait(900);
-                await t.screen("reset", "Back to the papyrus", "Reset: the default again, and no Reset button.");
+                await t.screen("back", "Back to the papyrus", "The first swatch: the default again.");
+            },
+        },
+        {
+            id: "settings-swatches",
+            title: "Euterpe's colour, swatch by swatch",
+            summary: "Each of the eight swatches, and Euterpe's chat in it.",
+            world: {},
+            async run(t) {
+                await accentScene(t);
+                const colors = await t.webview.do("attrs", ".swatch[data-value]", "data-value");
+                const names = await t.webview.do("attrs", ".swatch[data-value]", "title");
+                for (const [i, color] of colors.entries()) {
+                    await t.webview.do("click", `[data-set="accentColor"][data-value="${color}"]`);
+                    await t.wait(700);
+                    await t.screen(names[i].split(" ")[0].toLowerCase(), names[i], `${color}.`);
+                }
             },
         },
         {

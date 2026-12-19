@@ -109,6 +109,7 @@
         app.removeAttribute("aria-busy");
         // (where a mark goes on its slider: the page's CSP takes no style attribute)
         for (const m of app.querySelectorAll("[data-at]")) m.style.setProperty("--at", m.dataset.at);
+        for (const s of app.querySelectorAll(".swatch[data-value]")) s.style.setProperty("--swatch", s.dataset.value);
         placePuppets();
         restore(focus);
         spy();
@@ -122,6 +123,18 @@
     }
 
     // ---------- Euterpe's colour ----------
+    /** Colours to take in one click, the default first; the picker after them takes any other. */
+    const SWATCHES = [
+        [A.DEFAULT, "Papyrus (default)"],
+        ["#D97757", "Clay"],
+        ["#D3698C", "Rose"],
+        ["#A375D1", "Lavender"],
+        ["#5C8FD6", "Cornflower"],
+        ["#46B9AF", "Teal"],
+        ["#85B464", "Sage"],
+        ["#8792A1", "Slate"],
+    ];
+    const isSwatch = (color) => SWATCHES.some(([c]) => c === color);
     /** The colour set (euterpe.accentColor), or the default when it isn't one. */
     const accentNow = () => (A.parse(state.values.accentColor) ? String(state.values.accentColor).trim().toUpperCase() : A.DEFAULT);
     /** The page in Euterpe's colour (`color`: one being tried in the picker), in shades that read on this editor; a high contrast theme keeps its own. */
@@ -293,10 +306,12 @@
                         <p class="muted small">${(SIZES.find(([v]) => v === scale) || SIZES.find(([v]) => v === 3))[1]}</p>
                     </div>
                     <div class="field">
-                        <div class="field-label"><label for="accent-color">Accent color</label> ${ws("accentColor")}</div>
-                        <div class="accent-row">
-                            <input type="color" id="accent-color" value="${accentNow().toLowerCase()}" data-focus="accent-color">
-                            ${accentNow() !== A.DEFAULT ? h`<button class="btn" data-set="accentColor" data-value="${A.DEFAULT}" title="Back to the default: the papyrus of Euterpe's icon">Reset</button>` : ""}
+                        <div class="field-label"><span id="accent-label">Accent color</span> ${ws("accentColor")}</div>
+                        <div class="swatches" role="group" aria-labelledby="accent-label">
+                            ${SWATCHES.map(([c, name]) => h`<button class="swatch" data-set="accentColor" data-value="${c}" aria-pressed="${String(c === accentNow())}" data-focus="accent:${c}" aria-label="${name}" title="${name}"></button>`)}
+                            <span class="swatch swatch-other${isSwatch(accentNow()) ? " is-unset" : " is-current"}">
+                                <input type="color" id="accent-color" value="${accentNow().toLowerCase()}" data-focus="accent-color" aria-label="Another color" title="Another color">
+                            </span>
                         </div>
                         <p class="muted small">Euterpe's chat and this window wear it.</p>
                     </div>
@@ -664,6 +679,7 @@
             if (key === "model" || key === "openaiModel" || key === "copilotModel" || key === "agyModel") state.liveModel = undefined;
             if (key === "openaiBaseUrl") otherUrl = null;
             if (key === "provider") { state.liveModel = undefined; listed = null; otherUrl = null; }
+            if (key === "accentColor") stopTrying();
             set(key, value);
         } else if (t.dataset.otherUrl) {
             if (!otherUrl) otherUrl = { from: onPreset() ? String(state.values.openaiBaseUrl ?? "") : null };
@@ -718,8 +734,11 @@
         if (e.target.id === "context-size") showContext(e.target);
         // (a colour being tried in the picker: the page and Euterpe wear it, and the setting waits for the pick)
         if (e.target.id === "accent-color") {
-            paintAccent(e.target.value);
-            tryAccent(e.target.value.toUpperCase() === accentNow() ? null : e.target.value);
+            const v = e.target.value.toUpperCase();
+            paintAccent(v);
+            // (its own swatch shows the colour it's on; back on a swatch's, the rainbow again)
+            e.target.parentElement.classList.toggle("is-unset", v === accentNow() && isSwatch(v));
+            tryAccent(v === accentNow() ? null : v);
         }
     });
     // The context slider as it moves: it snaps to the model's default near it (the setting is set on release).
