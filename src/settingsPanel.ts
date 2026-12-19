@@ -156,7 +156,7 @@ export class SettingsPanel implements vscode.Disposable {
 
     private constructor(private readonly panel: vscode.WebviewPanel, private readonly host: SettingsHost, section?: string) {
         this.pendingSection = section;
-        panel.iconPath = this.icon(this.provider());
+        panel.iconPath = vscode.Uri.file(path.join(host.extensionRoot, "media", "icon.png"));
         panel.webview.html = this.html();
         this.subscriptions.push(
             panel.onDidDispose(() => this.dispose()),
@@ -194,7 +194,6 @@ export class SettingsPanel implements vscode.Disposable {
             this.host.output.appendLine(`settings window: ${(err as Error).stack ?? err}`);
             return false;
         }
-        this.panel.iconPath = this.icon(state.provider);
         return this.panel.webview.postMessage({ type: "state", state });
     }
 
@@ -310,10 +309,6 @@ export class SettingsPanel implements vscode.Disposable {
     }
 
     /** The tab wears the colours of the mind's provider, as the window's header does. */
-    private icon(provider: Provider): vscode.Uri {
-        return vscode.Uri.file(path.join(this.host.extensionRoot, "media", `icon-${provider}.png`));
-    }
-
     /** The OpenAI-compatible API in the settings, or undefined when its address isn't one. */
     private endpoint(): Endpoint | undefined {
         try { return endpointFor(vscode.workspace.getConfiguration("euterpe").get<string>("openaiBaseUrl")); } catch { return undefined; }
