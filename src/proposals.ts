@@ -29,8 +29,10 @@ interface Proposal {
     proposed: vscode.Uri;
     /** An offer (offer_edit): its caption in the chat. null: an edit the writer asked for (propose_edit). */
     label: string | null;
-    /** An offer the chat shows (with the words of the turn that made it). */
+    /** An offer the chat shows (with the words of the turn that made it, or with the notes it goes with). */
     shown: boolean;
+    /** An offer that goes with a note Euterpe holds: it waits, unseen, for the writer to ask for the notes. */
+    withNotes: boolean;
 }
 
 export interface ProposalHooks {
@@ -54,7 +56,8 @@ export interface ProposalHooks {
  *
  * Offers are edits the writer didn't ask for: nothing opens. They wait in the chat, under the
  * words of the turn that made them (takeOffers), for the writer to apply them, or to see one in a
- * diff first. Several can wait at once; one the writer's own writing overtakes lapses.
+ * diff first. Several can wait at once; one the writer's own writing overtakes lapses. One that goes
+ * with a note Euterpe holds back waits, unseen, till the writer asks for the notes (takeNoteOffers).
  */
 export class EditProposals implements vscode.Disposable, vscode.TextDocumentContentProvider {
     /** The edit in a diff: one the writer asked for, or an offer they're looking at. */
@@ -150,6 +153,7 @@ export class EditProposals implements vscode.Disposable, vscode.TextDocumentCont
                     "Offer the writer a fix they haven't asked for, one you point out in what you say this turn: a typo, a doubled word, a wrong name, the links you found for them.",
                     "Nothing opens and nothing changes: under your words in their chat, a button applies it (a single undo step in their editor), and another shows it as a diff first. Ignoring it costs them nothing.",
                     "Offer fixes, never rewrites of their prose. One call per fix; several can stand at once. One the writer's own writing overtakes lapses.",
+                    "For a note you hold back rather than say, set with_notes: the fix waits with your notes, and shows under them when the writer clicks your badge.",
                     ...matching,
                 ].join(" "),
                 inputSchema: {
@@ -161,6 +165,7 @@ export class EditProposals implements vscode.Disposable, vscode.TextDocumentCont
                         },
                         file: fileSchema,
                         edits: editsSchema,
+                        with_notes: { type: "boolean", description: "The fix goes with a note in your `notes`, not with what you say this turn (default false)." },
                     },
                     required: ["label", "edits"],
                     additionalProperties: false,
@@ -169,14 +174,14 @@ export class EditProposals implements vscode.Disposable, vscode.TextDocumentCont
                     const label = typeof args.label === "string" ? args.label.replace(/\s+/g, " ").trim() : "";
                     if (!label) { return Promise.resolve({ text: "`label` must say what the fix does, in a few words.", isError: true }); }
                     if (label.length > LABEL_MAX) { return Promise.resolve({ text: `\`label\` is a caption: keep it under ${LABEL_MAX} characters.`, isError: true }); }
-                    return this.propose(file(args), args.edits, label);
+                    return this.propose(file(args), args.edits, label, args.with_notes === true);
                 },
             },
         ];
     }
 
     /** An edit for the writer: in a diff (they asked for it), or on offer in their chat (`label`). */
-    async propose(file: string | undefined, rawEdits: unknown, label: string | null = null): Promise<McpToolResult> {
+    async propose(file: string | undefined, rawEdits: unknown, label: string | null = null, withNotes = false): Promise<McpToolResult> {
         const edits = parseEdits(rawEdits);
         if (typeof edits === "string") { return { text: edits, isError: true }; }
         let target: vscode.Uri;
@@ -196,7 +201,7 @@ export class EditProposals implements vscode.Disposable, vscode.TextDocumentCont
         const id = crypto.randomBytes(6).toString("hex");
         const virtual = (side: string) => vscode.Uri.from({ scheme: PROPOSAL_SCHEME, path: "/" + name.replace(/\\/g, "/"), query: `id=${id}&side=${side}` });
         const p: Proposal = {
-            id, target, name, edits, label,
+            id, target, name, edits, label, withNotes,
             exists: !!doc,
             original: doc ? target : virtual("original"),
             proposed: virtual("proposed"),
@@ -207,7 +212,13 @@ export class EditProposals implements vscode.Disposable, vscode.TextDocumentCont
         if (label !== null) {
             this.offers.set(id, p);
             this.fresh.push(p);
-            this.hooks.log(`edit offered for ${name}: ${label} (${changes} change${changes === 1 ? "" : "s"})`);
+            this.hooks.log(`edit ${withNotes ? "kept with a note" : "offered"} for ${name}: ${label} (${changes} change${changes === 1 ? "" : "s"})`);
+            if (withNotes) {
+                return {
+                    text: `Kept "${label}" with your notes: ${counted}. It shows under them when the writer clicks your badge, with a button that applies it and one that shows the diff first. ` +
+                        "Nothing has changed; you'll hear if the writer applies it.",
+                };
+            }
             return {
                 text: `Offered "${label}": ${counted}. It shows under what you say this turn, with a button that applies it and one that shows the diff first. ` +
                     "Nothing has changed; you'll hear if the writer applies it.",
@@ -229,12 +240,29 @@ export class EditProposals implements vscode.Disposable, vscode.TextDocumentCont
         };
     }
 
-    /** The offers made since the last call, for the chat to show with the turn's words. */
+    /** The offers made since the last call, for the chat to show with the turn's words; those that go with a note stay with the notes. */
     takeOffers(): Offer[] {
-        const out = this.fresh.map((p) => ({ id: p.id, file: p.name, label: p.label ?? "" }));
-        for (const p of this.fresh) { p.shown = true; }
+        const fresh = this.fresh;
         this.fresh = [];
-        return out;
+        // (a fix that waited with the notes and is offered again, with them or said out loud, shows once)
+        for (const p of this.unseenWithNotes()) {
+            if (fresh.some((f) => f !== p && f.target.toString() === p.target.toString() && (f.label === p.label || JSON.stringify(f.edits) === JSON.stringify(p.edits)))) { this.offers.delete(p.id); }
+        }
+        return shownNow(fresh.filter((p) => !p.withNotes));
+    }
+
+    /** The writer asked for the notes: the offers that go with them. (Not those of a turn still running: its notes aren't there yet.) */
+    takeNoteOffers(): Offer[] {
+        return shownNow(this.unseenWithNotes().filter((p) => !this.fresh.includes(p)));
+    }
+
+    /** Euterpe holds no note any longer: the offers that went with them go unseen. */
+    dropNoteOffers(): void {
+        for (const p of this.unseenWithNotes()) { this.offers.delete(p.id); }
+    }
+
+    private unseenWithNotes(): Proposal[] {
+        return [...this.offers.values()].filter((p) => p.withNotes && !p.shown);
     }
 
     /** The turn that made them failed, its words with it: its offers go unseen. */
@@ -408,6 +436,12 @@ export class EditProposals implements vscode.Disposable, vscode.TextDocumentCont
     private isTabOf(tab: vscode.Tab, p: Proposal): boolean {
         return tab.input instanceof vscode.TabInputTextDiff && tab.input.modified.toString() === p.proposed.toString();
     }
+}
+
+/** Offers the chat shows from now on. */
+function shownNow(offers: Proposal[]): Offer[] {
+    for (const p of offers) { p.shown = true; }
+    return offers.map((p) => ({ id: p.id, file: p.name, label: p.label ?? "" }));
 }
 
 function diffTitle(p: Proposal): string {

@@ -1,7 +1,8 @@
 import * as crypto from "crypto";
 import { EventEmitter } from "events";
 import { PerceptionReason, REASON_PRIORITY, RenderedPerception } from "./perception";
-import { isAction, isExpression, MindResponse } from "./protocol";
+import { parseNotes } from "./notes";
+import { isAction, isExpression, MindResponse, Picture } from "./protocol";
 
 /** What every mind needs, whichever model it thinks with (claudeMind.ts, openaiMind.ts). */
 export interface MindOptions {
@@ -24,7 +25,7 @@ export interface TurnView {
 
 type QueuedTurn =
     | { kind: "perception"; reason: PerceptionReason; waiters: Waiter[]; retried?: boolean }
-    | { kind: "chat"; text: string; waiters: Waiter[]; retried?: boolean };
+    | { kind: "chat"; text: string; pictures: readonly Picture[]; waiters: Waiter[]; retried?: boolean };
 
 interface InFlight {
     turn: QueuedTurn;
@@ -43,6 +44,8 @@ interface InFlight {
  */
 export type TurnFailure = "sign-in" | "signed-out" | "model" | "other";
 
+/** What the writer says when they only pasted pictures. */
+const NO_WORDS = "[No words, just what they pasted.]";
 const TURN_WARN_MS = 120_000;
 const TURN_INTERRUPT_MS = 240_000;
 
@@ -110,11 +113,12 @@ export abstract class Mind extends EventEmitter {
     }
 
     /**
-     * The writer said something. Always delivered, in order, ahead of any
-     * waiting perception — and it carries its own fresh perception block, so
-     * a perception still waiting in the queue has nothing left to say.
+     * The writer said something (with the pictures they pasted). Always
+     * delivered, in order, ahead of any waiting perception — and it carries
+     * its own fresh perception block, so a perception still waiting in the
+     * queue has nothing left to say.
      */
-    sendChat(text: string): Promise<MindResponse | null> {
+    sendChat(text: string, pictures: readonly Picture[] = []): Promise<MindResponse | null> {
         return new Promise((resolve) => {
             if (!this.alive) { resolve(null); return; }
             for (let i = this.queue.length - 1; i >= 0; i--) {
@@ -124,7 +128,7 @@ export abstract class Mind extends EventEmitter {
                     t.waiters.forEach((w) => w(null));
                 }
             }
-            const turn: QueuedTurn = { kind: "chat", text, waiters: [resolve] };
+            const turn: QueuedTurn = { kind: "chat", text, pictures, waiters: [resolve] };
             const end = this.queue.findIndex((t) => t.kind === "perception"); // only session_end can remain
             if (end >= 0) { this.queue.splice(end, 0, turn); } else { this.queue.push(turn); }
             this.pump();
@@ -197,8 +201,8 @@ export abstract class Mind extends EventEmitter {
     protected abstract launch(resume: boolean): void;
     /** Whether a turn can be sent now (a process is there, no model switch is pending...). */
     protected abstract canSend(): boolean;
-    /** Send one turn's text; its end comes back through completeTurn or failTurn. */
-    protected abstract sendTurn(text: string): void;
+    /** Send one turn's text, and the pictures that go with it; its end comes back through completeTurn or failTurn. */
+    protected abstract sendTurn(text: string, pictures: readonly Picture[]): void;
     /**
      * Use `model` from the next turn on; resolves with the backend's reason if it refuses it, else
      * null. Turns wait while it's pending (canSend), so the next one runs on the model asked for.
@@ -235,7 +239,7 @@ export abstract class Mind extends EventEmitter {
             return;
         }
         const text = turn.kind === "chat"
-            ? `${rendered.text}\n<euterpe:chat>\n${turn.text}\n</euterpe:chat>`
+            ? `${rendered.text}\n<euterpe:chat>\n${turn.text || NO_WORDS}\n</euterpe:chat>`
             : rendered.text;
 
         this.inflight = {
@@ -245,7 +249,7 @@ export abstract class Mind extends EventEmitter {
         if (turn.kind === "chat") {
             this.emit("thinking");
         }
-        this.sendTurn(text);
+        this.sendTurn(text, turn.kind === "chat" ? turn.pictures : []);
     }
 
     /** The turn in flight ended with the mind's answer (its raw text). */
@@ -381,7 +385,7 @@ export abstract class Mind extends EventEmitter {
  */
 export function parseMindResponse(raw: string, log: (m: string) => void): MindResponse {
     const trimmed = raw.trim();
-    const fallback: MindResponse = { expression: "neutral", say: trimmed || null, notes: 0, action: null };
+    const fallback: MindResponse = { expression: "neutral", say: trimmed || null, notes: [], action: null };
     const fence = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/);
     const candidates = [fence ? fence[1].trim() : null, extractObject(trimmed)].filter((c): c is string => !!c);
     for (const c of candidates) {
@@ -395,7 +399,7 @@ export function parseMindResponse(raw: string, log: (m: string) => void): MindRe
         return {
             expression: isExpression(obj.expression) ? obj.expression : "neutral",
             say: typeof obj.say === "string" && obj.say.trim() ? obj.say : null,
-            notes: Number.isFinite(obj.notes) ? Math.max(0, Math.floor(obj.notes)) : 0,
+            notes: parseNotes(obj.notes),
             action: isAction(obj.action) ? obj.action : null,
         };
     }

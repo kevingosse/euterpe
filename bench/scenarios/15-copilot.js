@@ -114,7 +114,7 @@ module.exports = {
                 await t.screen("session", "A session on Copilot", "Piper, on Copilot.");
                 await chat(t, "Is the opening too long?", {
                     tools: [{ name: "propose_edit", args: { edits: [{ old_text: "Actually, it existed, but not where I thought, and not for the reason I thought.", new_text: "It existed, just not where I thought, or for the reason I thought." }] } }],
-                    expression: "proud", say: "One sentence could go faster. In the diff.", notes: 0, action: null,
+                    expression: "proud", say: "One sentence could go faster. In the diff.", notes: [], action: null,
                 });
                 await t.until(() => t.tabs().some((x) => /Euterpe's edit/.test(x.label)), { what: "the diff" });
                 await t.panel.chat("In the diff");

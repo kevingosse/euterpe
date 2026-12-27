@@ -42,7 +42,7 @@ function render() {
     // (in free play, the bench answers Euterpe's looks; chats and the hello wait for you, here)
     const free = freePlay;
     const autoBox = el("label", { class: "small muted", style: { display: "flex", gap: "6px", alignItems: "center", margin: "6px 0" } },
-        el("input", { type: "checkbox", checked: !!auto, onchange: (e) => net.host({ type: "mind-auto", reply: e.target.checked ? { expression: "reading", say: null, notes: 0, action: null } : null, ms: 1000, free }) }),
+        el("input", { type: "checkbox", checked: !!auto, onchange: (e) => net.host({ type: "mind-auto", reply: e.target.checked ? { expression: "reading", say: null, notes: [], action: null } : null, ms: 1000, free }) }),
         free ? "Answer Euterpe's looks on my own (silently): you answer its hello and the chat, here" : "Answer turns nobody scripted on my own (silently)");
     body.append(autoBox);
     if (!turns.length) { body.append(el("div", { class: "muted small", text: "No turns yet: the mind gets one when a session starts, at each look, and when you talk to Euterpe." })); }
@@ -62,17 +62,18 @@ function form(t) {
     const expr = el("select", {}, ...EXPRESSIONS.map((e) => el("option", { value: e, text: e, selected: e === (t.kind === "chat" ? "happy" : "reading") })));
     const act = el("select", {}, ...ACTIONS.map((a) => el("option", { value: a, text: a || "(no gesture)" })));
     const say = el("textarea", { placeholder: "What Euterpe says (empty: it stays silent)" });
-    const notes = el("input", { type: "number", min: 0, value: 0, style: { width: "60px" }, title: "Notes it's holding" });
+    const notes = el("textarea", { rows: 1, placeholder: "The notes it's holding, one a line" });
+    const held = () => notes.value.split("\n").map((n) => n.trim()).filter(Boolean);
     const send = (reply) => net.host({ type: "mind-reply", id: t.id, reply });
     // (Claude Code and agy fail a turn with their words; an API, with an HTTP error)
     const cli = t.api === "claude" || t.api === "antigravity";
     const why = el("input", { type: "text", placeholder: "Why it fails, as the CLI or the API says it", value: t.api === "claude" ? "API Error: 529 Overloaded" : t.api === "antigravity" ? "You have exhausted your capacity on this model." : "Service unavailable" });
     const f = el("div", { class: "mind-form" },
-        el("div", { class: "row" }, expr, act, el("span", { class: "small muted", text: "notes" }), notes),
-        say,
+        el("div", { class: "row" }, expr, act),
+        say, notes,
         el("div", { class: "row" },
-            el("button", { class: "btn primary", text: "Answer", onclick: () => send({ expression: expr.value, say: say.value.trim() || null, notes: +notes.value || 0, action: act.value || null }) }),
-            el("button", { class: "btn", text: "Stay silent", onclick: () => send({ expression: expr.value, say: null, notes: +notes.value || 0, action: null }) })),
+            el("button", { class: "btn primary", text: "Answer", onclick: () => send({ expression: expr.value, say: say.value.trim() || null, notes: held(), action: act.value || null }) }),
+            el("button", { class: "btn", text: "Stay silent", onclick: () => send({ expression: expr.value, say: null, notes: held(), action: null }) })),
         el("div", { class: "row" }, why,
             el("button", { class: "btn danger", text: "Fail the turn", onclick: () => { const w = why.value.trim(); if (w) { send(cli ? { error: w } : { error: { status: 503, message: w } }); } } })));
     return f;

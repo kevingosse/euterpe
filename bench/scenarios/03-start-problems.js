@@ -234,7 +234,7 @@ module.exports = {
             async run(t) {
                 await startSession(t);
                 await carryOut(t);
-                await chat(t, "Is the intro too long?", { expression: "thinking", action: null, notes: 1, say: "A little. The second paragraph says again what the first one already did." }, { open: false });
+                await chat(t, "Is the intro too long?", { expression: "thinking", action: null, notes: ["*actually*, three times."], say: "A little. The second paragraph says again what the first one already did." }, { open: false });
                 const windows = () => (t.output().match(/\] overlay connected$/gm) || []).length;
                 const before = windows();
                 t.kill("electron", 1);

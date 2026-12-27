@@ -1,3 +1,6 @@
+import * as path from "node:path";
+import * as os from "node:os";
+import * as fs from "node:fs";
 import * as assert from "node:assert/strict";
 import { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
@@ -10,7 +13,7 @@ import { DocSnapshot, PerceptionWriter, SensorState } from "../perception";
 const quiet = () => { /* no log */ };
 const tick = () => new Promise((r) => setImmediate(r));
 const MODELS = parseAgyModels("gemini-4-neon-low\tGemini 4 Neon (Low)\ngemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-carbon-low\tGemini 4 Carbon (Low)\n");
-const ANSWER = '{"expression":"reading","say":null,"notes":0}';
+const ANSWER = '{"expression":"reading","say":null,"notes":[]}';
 
 // ---------- what agy is given ----------
 
@@ -104,7 +107,7 @@ class FakeAgy extends EventEmitter {
     }
 }
 
-function harness(opts: { model?: string; effort?: string; compactWindow?: number } = {}) {
+function harness(opts: { model?: string; effort?: string; compactWindow?: number; sessionDir?: string } = {}) {
     const procs: FakeAgy[] = [];
     let lines = ["Hello.", "", "Second paragraph."];
     const writer = new PerceptionWriter({ largeChangeRatio: 1 });
@@ -119,7 +122,7 @@ function harness(opts: { model?: string; effort?: string; compactWindow?: number
     const events: string[] = [];
     const logs: string[] = [];
     const mind = new AgyMind({
-        agyPath: "agy", model: opts.model ?? "", effort: opts.effort ?? "low", models: MODELS, memoryDir: "M", sessionDir: "S",
+        agyPath: "agy", model: opts.model ?? "", effort: opts.effort ?? "low", models: MODELS, memoryDir: "M", sessionDir: opts.sessionDir ?? "S",
         compactWindow: opts.compactWindow, log: (m) => logs.push(m), debug: false,
         perceive: (reason) => writer.render(reason, snapshot(), state()),
         invalidate: () => writer.invalidate(),
@@ -157,10 +160,27 @@ test("a turn: sent as a user message, answered by the result, committed", async 
     assert.match(h.procs[0].turns[0], /^<euterpe:perception reason="session_start">/);
     h.procs[0].init();
     h.procs[0].step({ step_type: "agent_response", usage: { input_tokens: 4000, cache_read_tokens: 0 } });
-    h.procs[0].reply('{"expression":"happy","say":"Hi!","notes":0,"action":"wave"}');
-    assert.deepEqual(await p, { expression: "happy", say: "Hi!", notes: 0, action: "wave" });
+    h.procs[0].reply('{"expression":"happy","say":"Hi!","notes":[],"action":"wave"}');
+    assert.deepEqual(await p, { expression: "happy", say: "Hi!", notes: [], action: "wave" });
     assert.ok(h.writer.hasSeen("k"), "committed on success");
     h.mind.dispose(true);
+});
+
+test("pictures the writer pasted: agy takes only words, so they go as files in the session's folder", async () => {
+    const sessionDir = fs.mkdtempSync(path.join(os.tmpdir(), "euterpe-agy-"));
+    try {
+        const h = harness({ sessionDir });
+        await started(h);
+        void h.mind.sendChat("What's this?", [{ mimeType: "image/png", data: "AAAA" }, { mimeType: "image/jpeg", data: "BBBB" }]);
+        await tick();
+        const sent = h.procs[0].turns[1], files = [path.join(sessionDir, "pictures", "1.png"), path.join(sessionDir, "pictures", "2.jpg")];
+        assert.match(sent, /What's this\?\n<\/euterpe:chat>\n\[What the writer pasted with that, as image files: open each one/);
+        assert.ok(sent.endsWith(files.join("\n")), sent);
+        assert.deepEqual(files.map((f) => fs.readFileSync(f).toString("base64")), ["AAAA", "BBBB"]);
+        h.mind.dispose(true);
+    } finally {
+        fs.rmSync(sessionDir, { recursive: true, force: true });
+    }
 });
 
 test("a model switch: agy starts again on it once the turn in flight is done, on the same conversation", async () => {
@@ -212,7 +232,7 @@ test("a model agy can't run: back to the one before, and the turn again", async 
     assert.equal(h.procs[2].arg("--model"), "gemini-4-neon-low");
     assert.equal(h.procs[2].arg("--conversation"), "conv-1", "the conversation it had");
     assert.equal(h.procs[2].turns.length, 1, "the turn again");
-    h.procs[2].reply('{"expression":"neutral","say":"Hi.","notes":0}');
+    h.procs[2].reply('{"expression":"neutral","say":"Hi.","notes":[]}');
     assert.equal((await chat)?.say, "Hi.");
     h.mind.dispose(true);
 });
@@ -257,7 +277,7 @@ test("a conversation past the context size is summarized before the next turn", 
     assert.ok(h.events.includes("compacted:"));
     assert.equal(h.procs[0].turns.length, 4);
     assert.match(h.procs[0].turns[3], /<document>/, "the whole document again");
-    h.procs[0].reply('{"expression":"happy","say":"Here.","notes":0}');
+    h.procs[0].reply('{"expression":"happy","say":"Here.","notes":[]}');
     assert.equal((await chat)?.say, "Here.");
     h.mind.dispose(true);
 });

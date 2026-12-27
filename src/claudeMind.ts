@@ -1,6 +1,7 @@
 import { ChildProcess, spawn } from "child_process";
 import { DEFAULT_CONTEXT } from "./reading";
 import { Mind, MindOptions, TurnFailure } from "./mind";
+import type { Picture } from "./protocol";
 
 export interface ClaudeMindOptions extends MindOptions {
     claudePath: string;
@@ -331,20 +332,26 @@ export class ClaudeMind extends Mind {
         return this.proc !== null && this.controls.size === 0;
     }
 
-    protected sendTurn(text: string): void {
-        this.write({
+    protected sendTurn(text: string, pictures: readonly Picture[]): void {
+        const message = (data: (p: Picture) => string) => ({
             type: "user",
-            message: { role: "user", content: [{ type: "text", text }] },
+            message: {
+                role: "user",
+                content: [{ type: "text", text }, ...pictures.map((p) => ({ type: "image", source: { type: "base64", media_type: p.mimeType, data: data(p) } }))],
+            },
         });
+        // (a picture's megabyte stays out of the log and the debug console)
+        this.write(message((p) => p.data), pictures.length ? message((p) => `(${p.data.length} characters)`) : undefined);
     }
 
-    private write(obj: object): void {
-        const line = JSON.stringify(obj);
+    /** `shown`: what the log and the debug console show of it, when that's not all of it. */
+    private write(obj: object, shown = obj): void {
+        const line = JSON.stringify(shown);
         if (this.opts.debug) {
             this.opts.log(`[mind >>] ${line}`);
         }
         this.opts.onTraffic?.("out", line);
-        this.proc?.stdin?.write(line + "\n");
+        this.proc?.stdin?.write((shown === obj ? line : JSON.stringify(obj)) + "\n");
     }
 
     protected interruptTurn(): void {

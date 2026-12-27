@@ -12,18 +12,18 @@ const quiet = () => { /* no log */ };
 // ---------- parseMindResponse ----------
 
 test("parses a bare JSON reply", () => {
-    const r = parseMindResponse('{"expression":"happy","say":"Nice.","notes":2,"action":"nod"}', quiet);
-    assert.deepEqual(r, { expression: "happy", say: "Nice.", notes: 2, action: "nod" });
+    const r = parseMindResponse('{"expression":"happy","say":"Nice.","notes":["*teh*, in the intro.","\\"very\\" twice"],"action":"nod"}', quiet);
+    assert.deepEqual(r, { expression: "happy", say: "Nice.", notes: ["*teh*, in the intro.", "\"very\" twice"], action: "nod" });
 });
 
 test("silence and missing fields", () => {
-    const r = parseMindResponse('{"expression":"reading","say":null,"notes":0}', quiet);
-    assert.deepEqual(r, { expression: "reading", say: null, notes: 0, action: null });
+    const r = parseMindResponse('{"expression":"reading","say":null,"notes":[]}', quiet);
+    assert.deepEqual(r, { expression: "reading", say: null, notes: [], action: null });
     assert.equal(parseMindResponse('{"expression":"happy","say":"   ","notes":1}', quiet).say, null);
 });
 
 test("tolerates code fences and prose around the JSON", () => {
-    assert.equal(parseMindResponse('```json\n{"expression":"wink","say":"hi","notes":0}\n```', quiet).expression, "wink");
+    assert.equal(parseMindResponse('```json\n{"expression":"wink","say":"hi","notes":[]}\n```', quiet).expression, "wink");
     const r = parseMindResponse('Sure! {"expression":"curious","say":"Why {this}?","notes":1} Hope that helps}', quiet);
     assert.equal(r.expression, "curious");
     assert.equal(r.say, "Why {this}?");
@@ -33,11 +33,11 @@ test("unknown expression/action values degrade gracefully", () => {
     const r = parseMindResponse('{"expression":"ecstatic","say":"x","notes":-3,"action":"backflip"}', quiet);
     assert.equal(r.expression, "neutral");
     assert.equal(r.action, null);
-    assert.equal(r.notes, 0);
+    assert.deepEqual(r.notes, [], "a count isn't the notes");
 });
 
 test("non-JSON text becomes speech rather than being dropped", () => {
-    assert.deepEqual(parseMindResponse("Just words, no JSON.", quiet), { expression: "neutral", say: "Just words, no JSON.", notes: 0, action: null });
+    assert.deepEqual(parseMindResponse("Just words, no JSON.", quiet), { expression: "neutral", say: "Just words, no JSON.", notes: [], action: null });
     assert.equal(parseMindResponse("", quiet).say, null);
     assert.equal(parseMindResponse("[1,2,3]", quiet).say, "[1,2,3]");
 });
@@ -171,6 +171,8 @@ class FakeClaude extends EventEmitter {
     stdout = new PassThrough();
     stderr = new PassThrough();
     turns: string[] = [];
+    /** The user messages, whole. */
+    sent: any[] = [];
     controls: any[] = [];
     private buf = "";
 
@@ -183,7 +185,7 @@ class FakeClaude extends EventEmitter {
             while ((nl = this.buf.indexOf("\n")) >= 0) {
                 const msg = JSON.parse(this.buf.slice(0, nl));
                 this.buf = this.buf.slice(nl + 1);
-                if (msg.type === "user") { this.turns.push(msg.message.content[0].text); }
+                if (msg.type === "user") { this.turns.push(msg.message.content[0].text); this.sent.push(msg); }
                 else { this.controls.push(msg); }
                 this.emit("turn");
             }
@@ -216,7 +218,7 @@ class FakeClaude extends EventEmitter {
 
 const tick = () => new Promise((r) => setImmediate(r));
 
-function harness() {
+function harness(o: { onTraffic?: (dir: "out" | "in", line: string) => void } = {}) {
     const procs: FakeClaude[] = [];
     let lines = ["Hello.", "", "Second paragraph."];
     const writer = new PerceptionWriter({ largeChangeRatio: 1 });
@@ -232,7 +234,7 @@ function harness() {
     const events: string[] = [];
     const mind = new ClaudeMind({
         claudePath: "claude", model: "", effort: "", configDir: "", systemPromptFile: "p.md", settingsFile: "s.json", memoryDir: "M", workspaceDir: "W",
-        mcpConfigFile: "", log: quiet, debug: false,
+        mcpConfigFile: "", log: quiet, debug: false, onTraffic: o.onTraffic,
         perceive: (reason) => writer.render(reason, snapshot(), state()),
         invalidate: () => { invalidations++; writer.invalidate(); },
         spawnProcess: (_cmd, args) => {
@@ -260,9 +262,9 @@ test("a perception turn: sent lazily, answered, committed", async () => {
     assert.equal(h.procs[0].turns.length, 1);
     assert.match(h.procs[0].turns[0], /^<euterpe:perception reason="session_start">/);
     assert.ok(!h.writer.hasSeen("k"));
-    h.procs[0].reply('{"expression":"happy","say":"Hi!","notes":0,"action":"wave"}');
+    h.procs[0].reply('{"expression":"happy","say":"Hi!","notes":[],"action":"wave"}');
     const r = await p;
-    assert.deepEqual(r, { expression: "happy", say: "Hi!", notes: 0, action: "wave" });
+    assert.deepEqual(r, { expression: "happy", say: "Hi!", notes: [], action: "wave" });
     assert.ok(h.writer.hasSeen("k"), "committed on success");
     h.mind.dispose(true);
 });
@@ -274,22 +276,40 @@ test("a response says what its turn showed: why the mind looked, and whether any
     h.mind.on("response", (_r, _kind, view) => views.push(view));
     void h.mind.requestPerception("session_start");
     await tick();
-    h.procs[0].reply('{"expression":"happy","say":"Hi!","notes":0}');
+    h.procs[0].reply('{"expression":"happy","say":"Hi!","notes":[]}');
     await tick();
     h.edit(["Hello.", "", "Second paragraph, longer."]);
     void h.mind.requestPerception("pause");
     await tick();
-    h.procs[0].reply('{"expression":"neutral","say":null,"notes":0}');
+    h.procs[0].reply('{"expression":"neutral","say":null,"notes":[]}');
     await tick();
     const chat = h.mind.sendChat("And now?");
     await tick();
-    h.procs[0].reply('{"expression":"neutral","say":"Fine.","notes":0}');
+    h.procs[0].reply('{"expression":"neutral","say":"Fine.","notes":[]}');
     await chat;
     assert.deepEqual(views, [
         { reason: "session_start", unchanged: false },
         { reason: "pause", unchanged: false },
         { reason: "chat", unchanged: true },
     ]);
+    h.mind.dispose(true);
+});
+
+test("pictures the writer pasted go to Claude Code with their message, and stay out of the log", async () => {
+    const lines: string[] = [];
+    const h = harness({ onTraffic: (_dir, line) => lines.push(line) });
+    h.mind.start();
+    void h.mind.sendChat("What's this?", [{ mimeType: "image/png", data: "AAAABBBB" }]);
+    await tick();
+    const content = h.procs[0].sent[0].message.content;
+    assert.match(content[0].text, /<euterpe:chat>\nWhat's this\?\n<\/euterpe:chat>$/);
+    assert.deepEqual(content.slice(1), [{ type: "image", source: { type: "base64", media_type: "image/png", data: "AAAABBBB" } }]);
+    assert.ok(lines.length && !lines.join("").includes("AAAABBBB"), "the debug console gets its size only");
+    h.procs[0].reply('{"expression":"curious","say":"A chart.","notes":[]}');
+    await tick();
+    void h.mind.sendChat("", [{ mimeType: "image/jpeg", data: "CCCC" }]);
+    await tick();
+    assert.match(h.procs[0].turns[1], /<euterpe:chat>\n\[No words, just what they pasted\.\]\n<\/euterpe:chat>$/);
     h.mind.dispose(true);
 });
 
@@ -301,11 +321,11 @@ test("waiting perceptions coalesce; the more significant reason wins", async () 
     const a = h.mind.requestPerception("heartbeat");
     const b = h.mind.requestPerception("doc_switch");
     const c = h.mind.requestPerception("pause");
-    h.procs[0].reply('{"expression":"neutral","say":null,"notes":0}');
+    h.procs[0].reply('{"expression":"neutral","say":null,"notes":[]}');
     await tick();
     assert.equal(h.procs[0].turns.length, 2);
     assert.match(h.procs[0].turns[1], /reason="doc_switch"/);
-    h.procs[0].reply('{"expression":"curious","say":null,"notes":0}');
+    h.procs[0].reply('{"expression":"curious","say":null,"notes":[]}');
     const results = await Promise.all([a, b, c]);
     assert.ok(results.every((r) => r?.expression === "curious"));
     h.mind.dispose(true);
@@ -319,12 +339,12 @@ test("a chat supersedes a waiting perception and carries its own fresh view", as
     const waiting = h.mind.requestPerception("pause");
     const chat = h.mind.sendChat("Is the title too long?");
     assert.equal(await waiting, null);
-    h.procs[0].reply('{"expression":"neutral","say":null,"notes":0}');
+    h.procs[0].reply('{"expression":"neutral","say":null,"notes":[]}');
     await tick();
     const sent = h.procs[0].turns[1];
     assert.match(sent, /^<euterpe:perception reason="chat">[\s\S]*document: unchanged since your last look\.[\s\S]*<\/euterpe:perception>\n<euterpe:chat>\nIs the title too long\?\n<\/euterpe:chat>$/);
     assert.ok(h.events.includes("thinking:"));
-    h.procs[0].reply('{"expression":"thinking","say":"A bit.","notes":0}');
+    h.procs[0].reply('{"expression":"thinking","say":"A bit.","notes":[]}');
     assert.equal((await chat)?.say, "A bit.");
     h.mind.dispose(true);
 });
@@ -334,7 +354,7 @@ test("a pause with nothing new to see is skipped; with changes it's a diff", asy
     h.mind.start();
     void h.mind.requestPerception("session_start");
     await tick();
-    h.procs[0].reply('{"expression":"neutral","say":null,"notes":0}');
+    h.procs[0].reply('{"expression":"neutral","say":null,"notes":[]}');
     await tick();
     assert.equal(await h.mind.requestPerception("pause"), null);
     assert.equal(h.procs[0].turns.length, 1, "no turn spent on an unchanged pause");
@@ -343,7 +363,7 @@ test("a pause with nothing new to see is skipped; with changes it's a diff", asy
     await tick();
     assert.equal(h.procs[0].turns.length, 2);
     assert.match(h.procs[0].turns[1], /<diff>\n@@ -1,3 \+1,3 @@\n-Hello\.\n\+⟨cursor⟩Hello there\.\n \n Second paragraph\.\n<\/diff>/);
-    h.procs[0].reply('{"expression":"reading","say":null,"notes":0}');
+    h.procs[0].reply('{"expression":"reading","say":null,"notes":[]}');
     assert.equal((await p)?.expression, "reading");
     h.mind.dispose(true);
 });
@@ -353,14 +373,14 @@ test("after a compaction mid-turn the turn still commits, and the next view is f
     h.mind.start();
     void h.mind.requestPerception("session_start");
     await tick();
-    h.procs[0].reply('{"expression":"neutral","say":null,"notes":0}');
+    h.procs[0].reply('{"expression":"neutral","say":null,"notes":[]}');
     await tick();
     h.edit(["Hello there.", "", "Second paragraph."]);
     const p = h.mind.requestPerception("pause");
     await tick();
     assert.match(h.procs[0].turns[1], /<diff>/);
     h.procs[0].compact();
-    h.procs[0].reply('{"expression":"reading","say":null,"notes":0}');
+    h.procs[0].reply('{"expression":"reading","say":null,"notes":[]}');
     assert.equal((await p)?.expression, "reading");
     assert.ok(h.events.includes("compacted:"));
     h.edit(["Hello there, you.", "", "Second paragraph."]);
@@ -388,7 +408,7 @@ test("after a crash it resumes the same conversation (and the next view is full)
     h.mind.start();
     void h.mind.requestPerception("session_start");
     await tick();
-    h.procs[0].reply('{"expression":"neutral","say":null,"notes":0}');
+    h.procs[0].reply('{"expression":"neutral","say":null,"notes":[]}');
     await tick();
     const chat = h.mind.sendChat("still there?");
     await tick();
@@ -403,7 +423,7 @@ test("after a crash it resumes the same conversation (and the next view is full)
     const p = h.mind.requestPerception("pause");
     await tick();
     assert.match(h.procs[1].turns[0], /document \(full text/);
-    h.procs[1].reply('{"expression":"happy","say":null,"notes":0}');
+    h.procs[1].reply('{"expression":"happy","say":null,"notes":[]}');
     assert.equal((await p)?.expression, "happy");
     h.mind.dispose(true);
 });
@@ -414,7 +434,7 @@ test("a turn that outlives its interruption has the process restarted, and the c
     h.mind.start();
     void h.mind.requestPerception("session_start");
     await tick();
-    h.procs[0].reply('{"expression":"neutral","say":null,"notes":0}');
+    h.procs[0].reply('{"expression":"neutral","say":null,"notes":[]}');
     await tick();
     const chat = h.mind.sendChat("still there?");
     await tick();
@@ -469,7 +489,7 @@ test("a process that dies before ever answering is reported, not retried", async
 
 // ---------- switching models mid-session ----------
 
-const QUIET = '{"expression":"neutral","say":null,"notes":0}';
+const QUIET = '{"expression":"neutral","say":null,"notes":[]}';
 
 /** A mind that has greeted the writer: its first turn done. */
 async function greeted() {
@@ -494,7 +514,7 @@ test("a model switch reaches the running mind before its next turn, and a restar
     await tick();
     assert.equal(h.procs[0].turns.length, 2);
     assert.equal(h.mind.model, "claude-sonnet-5-5");
-    h.procs[0].reply('{"expression":"happy","say":"Much.","notes":0}');
+    h.procs[0].reply('{"expression":"happy","say":"Much.","notes":[]}');
     assert.equal((await chat)?.say, "Much.");
 
     h.procs[0].crash(3);
@@ -546,7 +566,7 @@ test("a picked model that can't run a turn: back to the one before, and the turn
     await tick();
     assert.equal(h.procs[0].turns.length, 3);
     assert.match(h.procs[0].turns[2], /document \(full text[\s\S]*<euterpe:chat>\nHello\?\n<\/euterpe:chat>$/);
-    h.procs[0].reply('{"expression":"happy","say":"Hi!","notes":0}');
+    h.procs[0].reply('{"expression":"happy","say":"Hi!","notes":[]}');
     assert.equal((await chat)?.say, "Hi!");
     h.mind.dispose(true);
 });

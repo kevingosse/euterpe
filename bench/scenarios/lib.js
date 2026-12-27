@@ -1,7 +1,7 @@
 // What many scenarios do: start a session and get past Euterpe's hello, write in the draft.
 "use strict";
 
-const HELLO = { expression: "happy", action: "wave", say: "Hey you. A benchmark post that admits the benchmark lied? I'm already hooked. I'll read along.", notes: 0 };
+const HELLO = { expression: "happy", action: "wave", say: "Hey you. A benchmark post that admits the benchmark lied? I'm already hooked. I'll read along.", notes: [] };
 
 /** The writer wakes Euterpe in VS Code's panel (its home card's button), or runs `command` instead. */
 async function wake(t, command = null) {

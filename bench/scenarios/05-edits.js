@@ -5,16 +5,16 @@ const { DRAFT } = require("../host/world");
 const { HELLO, startSession, chat } = require("./lib");
 
 /** The mind proposes an edit to the draft (through the extension's propose_edit tool), and says so. */
-const propose = (edits, say, extra = {}) => ({ tools: [{ name: "propose_edit", args: { edits, ...extra } }], expression: "proud", say, notes: 0, action: null });
+const propose = (edits, say, extra = {}) => ({ tools: [{ name: "propose_edit", args: { edits, ...extra } }], expression: "proud", say, notes: [], action: null });
 const CUT_ACTUALLY = [
     { old_text: "Actually, it existed", new_text: "It existed" },
     { old_text: "I was actually pretty confident", new_text: "I was pretty confident" },
 ];
 
 /** The mind offers fixes, unasked (the extension's offer_edit tool: [label, edits] each), and says what they are. */
-const offer = (offers, say, extra = {}) => ({
-    tools: offers.map(([label, edits]) => ({ name: "offer_edit", args: { label, edits } })),
-    expression: "curious", say, notes: 0, action: null, ...extra,
+const offer = (offers, say, { withNotes, ...extra } = {}) => ({
+    tools: offers.map(([label, edits]) => ({ name: "offer_edit", args: { label, edits, ...(withNotes ? { with_notes: true } : {}) } })),
+    expression: "curious", say, notes: [], action: null, ...extra,
 });
 const AN_AN = ["Drop the doubled “an”", [{ old_text: "took me an an embarrassing", new_text: "took me an embarrassing" }]];
 const LINK = ["Link BenchmarkDotNet", [{ old_text: "BenchmarkDotNet, a dedicated machine", new_text: "[BenchmarkDotNet](https://benchmarkdotnet.org), a dedicated machine" }]];
@@ -150,16 +150,16 @@ module.exports = {
         {
             id: "offer-notes",
             title: "Fixes with the notes",
-            summary: "The writer asks for the notes Euterpe holds: each one with an obvious fix comes with it. One is applied after a look at its diff, the other straight away.",
+            summary: "The writer clicks for the notes Euterpe holds: they're there at once, each obvious fix with them. One is applied after a look at its diff, the other straight away.",
             world: SLIPPED,
             async run(t) {
-                await startSession(t, { hello: { ...HELLO, notes: 2 } });
-                const turn = t.mind.turn({ kind: "chat" });
+                const held = offer([AN_AN, LINK], HELLO.say, {
+                    withNotes: true, expression: "smug",
+                    notes: ["*an an*, in the second paragraph.", "BenchmarkDotNet deserves a link: it's [benchmarkdotnet.org](https://benchmarkdotnet.org)."],
+                });
+                await startSession(t, { hello: held });
                 await t.panel.do("badge");
-                const answered = t.session.response();
-                (await turn).reply(offer([AN_AN, LINK], "Two things. *an an* in the second paragraph. And BenchmarkDotNet deserves a link: it's [benchmarkdotnet.org](https://benchmarkdotnet.org).", { expression: "smug" }));
-                await answered;
-                await t.wait(1500);
+                await t.wait(600);
                 await t.screen("notes", "The notes, with their fixes", "Each fix under the words: Apply, or Diff to see it first. The file each is for is in its tooltip.");
                 await t.panel.do("proposal", "show", "Link");
                 await t.until(() => t.tabs().some((x) => /Euterpe's edit/.test(x.label)), { what: "the diff" });

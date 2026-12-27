@@ -342,11 +342,24 @@
         log.insertBefore(div, thinkingRow && thinkingRow.parentElement === log ? thinkingRow : null);
         scrollLog();
     }
-    function appendChat(role, text) {
+    // (thumbs: the pictures the writer pasted with it, small)
+    function appendChat(role, text, thumbs = []) {
         const div = document.createElement("div");
         div.className = `msg ${role} pixel-frame`;
         div.innerHTML = MD.render(text);
         MD.wire(div, MDX);
+        if (thumbs.length) {
+            const row = document.createElement("div");
+            row.className = "pictures";
+            for (const t of thumbs) {
+                const img = document.createElement("img");
+                img.alt = "";
+                img.onload = scrollLog;   // (it has its height only now)
+                img.src = t;
+                row.append(img);
+            }
+            div.prepend(row);
+        }
         appendRow(div);
     }
     function appendSystem(text, error = false) {
@@ -506,8 +519,13 @@
             case "status":
                 setThinking(msg.state === "thinking");
                 break;
+            case "notes":
+                // the notes Euterpe held, all at once (the writer clicked the badge)
+                setNotes(0);
+                say(msg.text, msg.offers || []);
+                break;
             case "user-echo":
-                appendChat("user", msg.text);
+                appendChat("user", msg.text, msg.thumbs);
                 break;
             case "activity":
                 director.typing(!!msg.typing, t);
@@ -582,7 +600,7 @@
     // mood the last one settled into. Nothing is said or acted out again.
     function replay(h) {
         for (const r of h.rows || []) {
-            if (r.kind === "user" || r.kind === "euterpe") appendChat(r.kind, r.text);
+            if (r.kind === "user" || r.kind === "euterpe") appendChat(r.kind, r.text, r.thumbs);
             else if (r.kind === "error") appendSystem(r.text, true);
             else if (r.kind === "proposal") {
                 showProposal({ id: r.id, file: r.file, label: r.label, state: r.label ? "offered" : "pending" });
@@ -658,6 +676,8 @@
         if (m !== "asleep" && was === "asleep") {
             // a new session: a clean chat, no notes, and she wakes, reading while its first turn runs
             log.replaceChildren();
+            attached = [];
+            showAttached();
             thinkingRow = null;
             moodBeforeThinking = null;
             setNotes(0);
@@ -844,9 +864,9 @@
         if (ws && ws.readyState === WebSocket.OPEN) { ws.send(JSON.stringify(msg)); return true; }
         return false;
     }
-    function sendChat(text) {
-        if (send({ type: "chat", text })) return;
-        if (DEMO) { appendChat("user", text); demoReply(text); return; }
+    function sendChat(text, pictures = []) {
+        if (send({ type: "chat", text, ...(pictures.length ? { pictures } : {}) })) return;
+        if (DEMO) { appendChat("user", text, pictures.map((p) => p.thumb)); demoReply(); return; }
         appendSystem("Not connected to VS Code — the session may have ended.", true);
     }
 
@@ -896,13 +916,59 @@
     }
 
     // ---------- input ----------
-    function submit() {
-        const text = input.value.trim();
-        if (!text) return;
+    async function submit() {
+        const text = input.value.trim(), pictures = attached;
+        if (!text && !pictures.length) return;
         input.value = "";
         autogrow();
-        sendChat(text);
+        if (!pictures.length) { sendChat(text); return; }
+        attached = [];
+        showAttached();
+        // (one just pasted may still be getting ready; one that couldn't be read said so)
+        const ready = (await Promise.all(pictures.map((p) => p.ready))).filter(Boolean);
+        if (text || ready.length) sendChat(text, ready);
     }
+    // Pictures pasted into the chat wait over the input for the message they go with.
+    let attached = [];   // { ready: a promise of what pictures.js makes of it (null: it couldn't), thumb }
+    function showAttached() {
+        const row = $("chat-pictures");
+        row.replaceChildren(...attached.map((p) => {
+            const div = document.createElement("div"), img = document.createElement("img"), x = document.createElement("button");
+            div.className = "picture";
+            img.alt = "";
+            if (p.thumb) img.src = p.thumb;
+            x.textContent = "✕";
+            x.title = "Remove";
+            x.addEventListener("click", () => { attached = attached.filter((a) => a !== p); showAttached(); input.focus(); });
+            div.append(img, x);
+            return div;
+        }));
+        row.classList.toggle("hidden", !attached.length);
+        scrollLog();
+    }
+    function attach(file) {
+        const p = { thumb: null, ready: null };
+        p.ready = window.Pictures.read(file).then((read) => {
+            p.thumb = read.thumb;
+            if (attached.includes(p)) showAttached();
+            return read;
+        }, (err) => {
+            console.error(err);
+            attached = attached.filter((a) => a !== p);
+            showAttached();
+            appendSystem("Euterpe can't read that image.", true);
+            return null;
+        });
+        attached.push(p);
+        showAttached();
+    }
+    document.addEventListener("paste", (e) => {
+        const files = chatOpen() ? window.Pictures.onClipboard(e.clipboardData) : [];
+        if (!files.length) return;
+        e.preventDefault();
+        files.forEach(attach);
+        input.focus();
+    });
     function autogrow() {
         input.style.height = "auto";
         input.style.height = `${Math.min(110, input.scrollHeight)}px`;
@@ -920,8 +986,9 @@
     E.onResized((resized) => $("chat-default-size").classList.toggle("hidden", !resized));
     badge.addEventListener("click", () => {
         openChat(false);
-        appendSystem("You asked for the notes.");
-        if (!send({ type: "notes" }) && DEMO) demoReply("notes");
+        if (send({ type: "notes" })) return;
+        if (DEMO) onMessage({ type: "notes", text: "- You wrote *actually* three times in the intro.\n- The second heading promises a benchmark the section never delivers." });
+        else appendSystem("Not connected to VS Code — the session may have ended.", true);
     });
     // Nothing gets dropped onto the overlay (a dropped file would replace the page).
     document.addEventListener("dragover", (e) => e.preventDefault());
@@ -1160,11 +1227,9 @@
     });
 
     // ---------- demo (npm run demo): a scripted tour, no VS Code needed ----------
-    function demoReply(text) {
+    function demoReply() {
         setTimeout(() => onMessage({ type: "status", state: "thinking" }), 300);
-        setTimeout(() => onMessage(text === "notes"
-            ? { type: "mind", expression: "smug", action: "shrug", notes: 0, say: "Two things. You wrote *actually* three times in the intro, and the second heading promises a benchmark the section never delivers." }
-            : { type: "mind", expression: "curious", action: null, notes: 2, say: "Mm. What does the reader need to know *before* that sentence lands?" }), 2600);
+        setTimeout(() => onMessage({ type: "mind", expression: "curious", action: null, notes: 2, say: "Mm. What does the reader need to know *before* that sentence lands?" }), 2600);
     }
     function runDemo() {
         const script = [

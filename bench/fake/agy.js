@@ -155,7 +155,7 @@ async function turn(text) {
         result("ERROR", "", reply.error);
         return;
     }
-    const out = reply.raw !== undefined ? reply.raw : JSON.stringify({ expression: reply.expression || "neutral", say: reply.say ?? null, notes: reply.notes ?? 0, action: reply.action ?? null });
+    const out = reply.raw !== undefined ? reply.raw : JSON.stringify({ expression: reply.expression || "neutral", say: reply.say ?? null, notes: reply.notes || [], action: reply.action ?? null });
     stepUpdate({ state: "ACTIVE", step_type: "agent_response", text_delta: out });
     stepUpdate({ step_type: "agent_response", text_delta: "\n", usage: usage(context) });
     result("SUCCESS", out);

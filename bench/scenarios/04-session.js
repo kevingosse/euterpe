@@ -22,7 +22,7 @@ module.exports = {
                 await t.panel.do("type", "Is the intro too long?");
                 const tt = await turn;
                 const answered = t.session.response();
-                tt.reply({ expression: "thinking", say: "Not too long: too *slow*. The second paragraph is the hook. What if it came first?", notes: 0, action: null });
+                tt.reply({ expression: "thinking", say: "Not too long: too *slow*. The second paragraph is the hook. What if it came first?", notes: [], action: null });
                 await answered;
                 if (!/Delete this file to meet again/.test(t.read("~/.euterpe/.met") || "")) { throw new t.ScenarioError("an answered chat should count as having met the writer (~/.euterpe/.met)"); }
                 await t.panel.chat("What if it came first?");
@@ -46,7 +46,7 @@ module.exports = {
                 await t.screen("thinking", "Euterpe thinks", "The writer's message, then the thinking dots.");
                 const answered = t.session.response();
                 tt.reply({
-                    expression: "idea", action: null, notes: 0,
+                    expression: "idea", action: null, notes: [],
                     say: "Three ways in:\n\n1. **The number first**: \"The benchmark said 40% slower.\"\n2. *The confession*: \"I spent three days chasing a ghost.\"\n3. The question: what if your profiler is the one telling the truth?\n\nIf you want the first one as a sentence to start from:\n\n```\nThe benchmark said my new allocator was 40% slower. It was lying.\n```\n\nBenchmarkDotNet's docs on this: https://benchmarkdotnet.org/articles/guides/good-practices.html",
                 });
                 await answered;
@@ -62,22 +62,49 @@ module.exports = {
         {
             id: "notes-badge",
             title: "Notes Euterpe holds",
-            summary: "Euterpe keeps its remarks for later, and says how many it holds: a badge by its head. A click asks for them.",
+            summary: "Euterpe keeps its remarks for later, and says how many it holds: a badge by its head. A click shows them.",
             world: {},
             async run(t) {
                 await startSession(t);
-                t.mind.reply({ expression: "smug", say: null, notes: 2, action: null }, { when: (x) => x.kind !== "chat" });
-                await t.type(" Actually, I was wrong about that too.", { at: "end" });
+                t.mind.reply({
+                    expression: "smug", say: null, action: null,
+                    notes: ["You wrote *actually* three times so far.", "*teh*, at the very end."],
+                    tools: [{ name: "offer_edit", args: { label: "teh → the", with_notes: true, edits: [{ old_text: "about teh other one", new_text: "about the other one" }] } }],
+                }, { when: (x) => x.kind !== "chat" });
+                await t.type(" Actually, I was wrong about teh other one too.", { at: "end" });
                 await t.wait(4000);
                 await t.screen("badge", "Two notes", "The badge by Euterpe's head counts the notes it's holding back (its tooltip says what it's for).");
-                const turn = t.mind.turn({ kind: "chat" });
                 await t.panel.do("badge");
+                await t.wait(300);
+                await t.screen("notes", "The notes", "The chat opens with the notes in it, at once, and the fix Euterpe had ready for one of them. Its mind hears they were read at its next look.");
+                const next = t.mind.turn({ kind: "chat" });
+                await t.panel.do("type", "Thanks!");
+                const tt = await next;
+                if (!/the writer clicked your badge and read your notes: "You wrote \*actually\* three times so far\.", "\*teh\*, at the very end\."/.test(tt.text)) { throw new t.ScenarioError(`the mind should hear its notes were read: ${tt.text.slice(0, 600)}`); }
+                const answered = t.session.response();
+                tt.reply({ expression: "happy", say: "Any time.", notes: [], action: null });
+                await answered;
+            },
+        },
+        {
+            id: "paste-image",
+            title: "An image, pasted into the chat",
+            summary: "Ctrl+V in the chat: a screenshot, a diagram. It waits over the input for the message it goes with.",
+            world: {},
+            async run(t) {
+                await startSession(t);
+                await t.panel.do("openChat");
+                await t.panel.do("paste");
+                await t.wait(400);
+                await t.screen("pasted", "Pasted", "Over the input, with a button to take it out again.");
+                const turn = t.mind.turn({ kind: "chat" });
+                await t.panel.do("type", "Does this chart belong in the intro?");
                 const tt = await turn;
                 const answered = t.session.response();
-                tt.reply({ expression: "smug", action: "shrug", notes: 0, say: "Two things. You wrote *actually* three times so far, and the heading promises a setup the paragraph never describes." });
+                tt.reply({ expression: "curious", say: "It does if the red bar is your point. Right now the text never mentions it.", notes: [], action: null });
                 await answered;
-                await t.wait(3000);
-                await t.screen("notes", "The notes", "The chat opens, says the writer asked, and Euterpe's mind gets the request as a chat turn (see what it reads in the mind's panel).");
+                await t.wait(1500);
+                await t.screen("sent", "Sent", "In the writer's message, with their words.");
             },
         },
         {
@@ -92,7 +119,7 @@ module.exports = {
                 const tt = await turn;
                 if (!/since your last look: the writer carried you to /.test(tt.text || "")) { throw new t.ScenarioError("the mind should hear where it was put"); }
                 const answered = t.session.response();
-                tt.reply({ expression: "curious", action: "peek", notes: 0, say: "Nice view. I can see your whole draft from up here." });
+                tt.reply({ expression: "curious", action: "peek", notes: [], say: "Nice view. I can see your whole draft from up here." });
                 await answered;
                 await t.overlay.bubble();
                 await t.screen("carried", "Carried", "A drag ends somewhere new: the next look says where, in words (see its turn in the mind's panel), and the first few moves of a session wake the mind for it, at most once every 45 seconds. Euterpe plays along if it fits; when it's only moved out of the way, it says nothing.");
@@ -110,7 +137,7 @@ module.exports = {
                 const tt = await turn;
                 if (!/since your last look: the writer picked you up and shook you dizzy/.test(tt.text || "")) { throw new t.ScenarioError("the mind should hear it was shaken"); }
                 const answered = t.session.response();
-                tt.reply({ expression: "surprised", action: "headshake", notes: 0, say: "Whoa. Okay. I'm up. Which paragraph was it?" });
+                tt.reply({ expression: "surprised", action: "headshake", notes: [], say: "Whoa. Okay. I'm up. Which paragraph was it?" });
                 await answered;
                 await t.panel.bubble();
                 await t.screen("heard", "Heard", "Shaken, Euterpe lands dizzy (its body does that by itself). The mind hears of it at its next look, and a shake wakes it for that, at most once every 45 seconds.");
@@ -123,7 +150,7 @@ module.exports = {
             world: { files: { "~/AppData/Roaming/euterpe-overlay/window-state.json": { x: 380, y: 90, width: 560, height: 680 } } },
             async run(t) {
                 await startSession(t);
-                t.mind.reply({ expression: "curious", action: null, notes: 0, say: "Nice view. I can see your whole draft from up here." }, { when: "picked_up" });
+                t.mind.reply({ expression: "curious", action: null, notes: [], say: "Nice view. I can see your whole draft from up here." }, { when: "picked_up" });
                 await carryOut(t, { up: 150 });
                 await t.overlay.bubble();
                 await t.overlay.do("menu");
@@ -168,7 +195,7 @@ module.exports = {
             async run(t) {
                 await startSession(t);
                 await t.panel.do("openChat");
-                const ok = (n) => ({ expression: "happy", say: `Still here (${n}).`, notes: 0, action: null });
+                const ok = (n) => ({ expression: "happy", say: `Still here (${n}).`, notes: [], action: null });
                 await chat(t, "Can you hear me?", ok(1), { open: false });
                 await chat(t, "And now?", { crash: 3221225477, stderr: ["thread 'main' panicked at 'index out of bounds'"] }, { open: false });
                 await t.panel.chat("hiccuped");
@@ -211,7 +238,7 @@ module.exports = {
                 const last = t.mind.turn({ kind: "session_end" });
                 await t.panel.do("click", "#bar-end");
                 const turn = await last;
-                turn.reply({ expression: "happy", action: "wave", say: "Good session. The setup paragraph is the one to come back to. See you tomorrow?", notes: 0 });
+                turn.reply({ expression: "happy", action: "wave", say: "Good session. The setup paragraph is the one to come back to. See you tomorrow?", notes: [] });
                 await t.panel.bubble();
                 await t.screen("goodbye", "Goodbye", "Euterpe's last words stay up long enough to read.");
                 await t.session.ended();
@@ -279,7 +306,7 @@ module.exports = {
             async run(t) {
                 await startSession(t);
                 await t.panel.do("openChat");
-                await chat(t, "Quick one: is 'BenchmarkDotNet' one word?", { expression: "neutral", say: "One word, camel-cased: BenchmarkDotNet.", notes: 0, action: null }, { open: false });
+                await chat(t, "Quick one: is 'BenchmarkDotNet' one word?", { expression: "neutral", say: "One word, camel-cased: BenchmarkDotNet.", notes: [], action: null }, { open: false });
                 t.run("euterpe.showLog");
                 await t.wait(800);
                 await t.screen("log", "The Euterpe log", "Everything a session does, for when something's off: what it runs, where it looks, what it found. Its lines are text too.");
@@ -291,7 +318,7 @@ module.exports = {
             summary: "The same console when the mind runs on an API (here a model server on this computer): it shows the requests and answers the extension makes itself.",
             world: { provider: "openai", settings: { openaiBaseUrl: "http://localhost:11434/v1", openaiModel: "llama3.3:70b", debugMind: true } },
             async run(t) {
-                await startSession(t, { hello: { expression: "happy", say: "Hi, from your own machine.", notes: 0, action: null } });
+                await startSession(t, { hello: { expression: "happy", say: "Hi, from your own machine.", notes: [], action: null } });
                 await t.panel.do("openChat");
                 await chat(t, "Say something wrong on purpose?", { error: { status: 500, message: "model runner has unexpectedly stopped" } }, { open: false });
                 await t.panel.chat("had trouble answering", 30_000);
@@ -312,7 +339,7 @@ module.exports = {
                 await t.terminalType("Can you hear me from here?");
                 const tt = await turn;
                 const answered = t.session.response();
-                tt.reply({ expression: "happy", say: "Loud and clear, from the back room.", notes: 0, action: null });
+                tt.reply({ expression: "happy", say: "Loud and clear, from the back room.", notes: [], action: null });
                 await answered;
                 await t.wait(1200);
                 await t.screen("typed", "Talking from the console", "What's typed here goes to Euterpe as a chat message.");
@@ -329,7 +356,7 @@ module.exports = {
                 await t.screen("failed", "A failed turn, then another model", "Why a turn failed (cut short when it's long), and the request that switches the model mid-session.");
                 const last = t.mind.turn({ kind: "session_end" });
                 t.run("euterpe.endSession");
-                (await last).reply({ expression: "happy", action: "wave", say: "Off I go.", notes: 0 });
+                (await last).reply({ expression: "happy", action: "wave", say: "Off I go.", notes: [] });
                 await t.session.ended();
                 await t.wait(1000);
                 await t.screen("ended", "After the session", "The terminal stays open, to read back.");

@@ -21,7 +21,7 @@ async function open(t, section) {
 async function accentScene(t) {
     await startSession(t);
     await moveOut(t);
-    await chat(t, "Is the opening too long?", { expression: "proud", say: "One sentence could go faster: **the second**. The rest earns its place.", notes: 0, action: null }, { where: t.overlay });
+    await chat(t, "Is the opening too long?", { expression: "proud", say: "One sentence could go faster: **the second**. The rest earns its place.", notes: [], action: null }, { where: t.overlay });
     await t.overlay.chat("go faster");
     await open(t, "mascot");
     await t.webview.do("scroll", "#accent-color", "center");

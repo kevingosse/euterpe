@@ -320,6 +320,19 @@ async function pageAct(fw, where, menus, action, ...args) {
         case "openChat": E.openChat(true); return true;
         case "closeChat": E.closeChat(); return true;
         case "type": E.type(args[0]); return true;
+        case "paste": {
+            // an image on the clipboard (drawn here: a chart), pasted into the chat's input
+            const c = document.createElement("canvas"), g = c.getContext("2d");
+            c.width = 640; c.height = 360;
+            g.fillStyle = "#fbf7ee"; g.fillRect(0, 0, 640, 360);
+            [120, 210, 90, 260, 170].forEach((h, i) => { g.fillStyle = i === 3 ? "#c8553d" : "#588b8b"; g.fillRect(70 + i * 105, 320 - h, 70, h); });
+            const blob = await new Promise((r) => { c.toBlob(r, "image/png"); });
+            const data = new fw.DataTransfer();
+            data.items.add(new fw.File([await blob.arrayBuffer()], "image.png", { type: "image/png" }));
+            fw.document.getElementById("chat-input").dispatchEvent(new fw.ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
+            await until(() => [...fw.document.querySelectorAll("#chat-pictures img")].some((i) => i.complete && i.naturalWidth), 8000, `the pasted image in ${where}`);
+            return true;
+        }
         case "badge": { const b = fw.document.getElementById("notes-badge"); if (b.classList.contains("hidden")) { throw new Error("the notes badge isn't showing"); } b.click(); return true; }
         case "menu": {
             const at = body();
@@ -537,7 +550,7 @@ function updateCoverageBadge() {
 // ---------- the bar's buttons, and keys ----------
 $("btn-next").addEventListener("click", () => next());
 $("btn-restart").addEventListener("click", restart);
-$("btn-free").addEventListener("click", () => { A.released = true; renderAll(); net.host({ type: "mind-auto", reply: { expression: "reading", say: null, notes: 0, action: null }, ms: 1000, free: true }); });
+$("btn-free").addEventListener("click", () => { A.released = true; renderAll(); net.host({ type: "mind-auto", reply: { expression: "reading", say: null, notes: [], action: null }, ms: 1000, free: true }); });
 $("tour-toggle").addEventListener("click", () => $("layout").classList.toggle("no-tour"));
 $("btn-theme").addEventListener("click", () => { setLight(!W.light); localStorage.setItem("bench.light", W.light ? "1" : "0"); });
 $("btn-comments").addEventListener("click", () => { const v = $("view-comments"); if (v.classList.contains("hidden")) { showComments(); } else { v.classList.add("hidden"); } });

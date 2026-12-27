@@ -16,11 +16,23 @@ export interface Offer {
     label: string;
 }
 
+/** A picture for the model to look at (base64). */
+export interface Picture {
+    data: string;
+    mimeType: string;
+}
+
+/** A picture the writer pasted into the chat; `thumb`: a small one (a data URL) for the chat to show. */
+export interface PastedPicture extends Picture {
+    thumb: string;
+}
+
 /** What Euterpe replies with, every turn. */
 export interface MindResponse {
     expression: Expression;
     say: string | null;
-    notes: number;
+    /** The notes it holds back for the writer, each as they'll read it (notes.ts). */
+    notes: string[];
     /** Optional one-shot gesture, played once on top of the expression. */
     action: Action | null;
 }
@@ -96,13 +108,16 @@ export type ToOverlay =
     | { type: "sleep"; on: boolean; waiting?: string }
     /**
      * A mind turn completed; with the edits it offered, if it did. `looked`: it read what the writer
-     * had just written, at their pause, and said and did nothing: the body may nod along.
+     * had just written, at their pause, and said and did nothing: the body may nod along. `notes`: how
+     * many it holds, for the badge.
      */
     | { type: "mind"; expression: Expression; say: string | null; notes: number; action: Action | null; offers?: Offer[]; looked?: boolean }
     /** A chat turn is in flight ("thinking") or done ("idle"). Perception turns never show thinking. */
     | { type: "status"; state: "thinking" | "idle" }
-    /** Echo of what the writer said (overlay chat, "Talk to Euterpe" box, debug console), for the chat log. */
-    | { type: "user-echo"; text: string }
+    /** The writer clicked the badge: the notes Euterpe held, in its words, with the fixes it had ready for them. */
+    | { type: "notes"; text: string; offers?: Offer[] }
+    /** Echo of what the writer said (overlay chat, "Talk to Euterpe" box, debug console), for the chat log; `thumbs`: the pictures pasted with it, small. */
+    | { type: "user-echo"; text: string; thumbs?: string[] }
     /** Raw writer activity, for body reflexes (gaze follows typing, waking from a doze). Throttled. */
     | { type: "activity"; typing: boolean }
     /** The mind failed a turn or restarted; shown in the chat log, avatar looks dizzy. */
@@ -145,14 +160,15 @@ export interface HostState {
 
 /** A row of the chat log, as a new window gets it back. */
 export type HistoryRow =
-    | { kind: "user" | "euterpe" | "error"; text: string }
+    | { kind: "user"; text: string; thumbs?: string[] }
+    | { kind: "euterpe" | "error"; text: string }
     | { kind: "proposal"; id: string; file: string; state: ProposalState; label?: string };
 
 /** Overlay -> extension */
 export type FromOverlay =
-    /** The writer typed a message. */
-    | { type: "chat"; text: string }
-    /** The writer clicked the notes badge: deliver the held notes. */
+    /** The writer typed a message, or pasted pictures, or both. */
+    | { type: "chat"; text: string; pictures?: PastedPicture[] }
+    /** The writer clicked the notes badge: they get the notes it holds (a `notes` message back). */
     | { type: "notes" }
     /** The writer asked to end the session from the overlay (its menu, or closing its window). */
     | { type: "close" }

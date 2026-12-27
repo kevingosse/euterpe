@@ -11,10 +11,13 @@
 // Claude Code does with CLAUDE_CODE_AUTO_COMPACT_WINDOW. vscode-free, for the tests.
 
 import { ChildProcess, spawn } from "child_process";
+import * as fs from "fs";
+import * as path from "path";
 import { agyEnv, AgyModel, agyModelArgs, agyOffers, isAgySignInFailure } from "./agyCli";
 import { CONTEXT_MARGIN, DEFAULT_CONTEXT } from "./reading";
 import { Mind, MindOptions, TurnFailure } from "./mind";
 import type { MindEvent } from "./mindConsole";
+import type { Picture } from "./protocol";
 
 /** The custom agent Euterpe is, to agy (`.agents/agents/euterpe.md` in the session's folder). */
 export const AGY_AGENT = "euterpe";
@@ -117,6 +120,8 @@ export class AgyMind extends Mind {
     /** agy's usage counts run over the whole conversation: the last ones, for each turn's own. */
     private totals: Usage = { input: 0, cached: 0, output: 0 };
     private turnStarted = 0;
+    /** The pictures the writer pasted so far, as files. */
+    private pictures = 0;
     /** What agy said when it failed with no turn in flight (at its start, say): why it stopped. */
     private lastError = "";
     private loggedReady = false;
@@ -276,10 +281,27 @@ export class AgyMind extends Mind {
         return this.proc !== null && !this.restartWanted && !this.compacting && this.stopping === null;
     }
 
-    protected sendTurn(text: string): void {
+    protected sendTurn(text: string, pictures: readonly Picture[]): void {
         this.turnStarted = Date.now();
-        this.opts.onEvent?.({ kind: "sent", text });
-        this.write(text);
+        this.opts.onEvent?.({ kind: "sent", text, pictures: pictures.length });
+        this.write(pictures.length ? `${text}\n${this.asFiles(pictures)}` : text);
+    }
+
+    /** agy takes only words on stdin (a picture there ends it): pictures go through the session's folder, for the mind to open. */
+    private asFiles(pictures: readonly Picture[]): string {
+        try {
+            const dir = path.join(this.opts.sessionDir, "pictures");
+            fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+            const files = pictures.map((p) => {
+                const file = path.join(dir, `${++this.pictures}.${p.mimeType === "image/png" ? "png" : "jpg"}`);
+                fs.writeFileSync(file, Buffer.from(p.data, "base64"), { mode: 0o600 });
+                return file;
+            });
+            return `[What the writer pasted with that, as image files: open each one with your file tool before you answer.]\n${files.join("\n")}`;
+        } catch (err) {
+            this.opts.log(`couldn't pass on what the writer pasted: ${(err as Error).message}`);
+            return "[The writer pasted a picture with that, but it couldn't be passed on to you: say so.]";
+        }
     }
 
     private write(content: string): void {

@@ -15,7 +15,7 @@ const BODY_LIMIT = 1500;
 export type MindEvent =
     | { kind: "ready"; text: string }
     /** A turn's text: a perception, with the writer's chat if it's one. */
-    | { kind: "sent"; text: string }
+    | { kind: "sent"; text: string; pictures?: number }
     | { kind: "say"; text: string }
     | { kind: "tool"; name: string; input: string }
     | { kind: "tool-result"; text: string; error: boolean }
@@ -93,7 +93,7 @@ export class MindConsole implements vscode.Pseudoterminal {
     event(e: MindEvent): void {
         switch (e.kind) {
             case "ready": this.line(`${CYAN}● ${e.text}${RESET}`); break;
-            case "sent": this.renderSent(e.text); break;
+            case "sent": this.renderSent(e.text, e.pictures); break;
             case "say": this.line(`${GREEN}Euterpe:${RESET} ${e.text.trim()}`); break;
             case "tool": this.line(`${CYAN}⚙ ${e.name}${RESET} ${DIM}${truncate(e.input, 200)}${RESET}`); break;
             case "tool-result": this.line(`${e.error ? RED : DIM}↩ ${truncate(e.text, 200)}${RESET}`); break;
@@ -136,10 +136,11 @@ export class MindConsole implements vscode.Pseudoterminal {
             this.line(`${DIM}▸ control: ${msg.request?.subtype ?? "?"}${msg.request?.model ? ` ${msg.request.model}` : ""}${RESET}`);
             return;
         }
-        this.renderSent(msg?.message?.content?.[0]?.text ?? "");
+        const content: any[] = msg?.message?.content ?? [];
+        this.renderSent(content[0]?.text ?? "", content.filter((c) => c?.type === "image").length);
     }
 
-    private renderSent(text: string): void {
+    private renderSent(text: string, pictures = 0): void {
         const perception = text.match(/<euterpe:perception reason="([\w-]+)">\n?([\s\S]*?)\n?<\/euterpe:perception>/);
         const chat = text.match(/<euterpe:chat>\n?([\s\S]*?)\n?<\/euterpe:chat>/);
         this.line("");
@@ -148,7 +149,7 @@ export class MindConsole implements vscode.Pseudoterminal {
             this.line(`${DIM}${truncate(perception[2], BODY_LIMIT)}${RESET}`);
         }
         if (chat) {
-            this.line(`${BOLD}${MAGENTA}▸ writer:${RESET} ${chat[1]}`);
+            this.line(`${BOLD}${MAGENTA}▸ writer:${RESET} ${chat[1]}${pictures ? ` ${DIM}(+ ${pictures} image${pictures === 1 ? "" : "s"})${RESET}` : ""}`);
         }
         if (!perception && !chat) {
             this.line(`${DIM}${truncate(text, BODY_LIMIT)}${RESET}`);

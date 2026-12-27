@@ -232,7 +232,7 @@ function createNetwork(world, router, log) {
         if (reply.error) { return errorResponse(reply.error, body.stream); }
         if (reply.network) { throw new TypeError("fetch failed", { cause: new Error(reply.network) }); }
         if ((reply.cutStream || reply.streamFail) && !body.stream) { return errorResponse({ status: 500, message: "The answer failed." }); }
-        const out = reply.raw !== undefined ? reply.raw : JSON.stringify({ expression: reply.expression || "neutral", say: reply.say ?? null, notes: reply.notes ?? 0, action: reply.action ?? null });
+        const out = reply.raw !== undefined ? reply.raw : JSON.stringify({ expression: reply.expression || "neutral", say: reply.say ?? null, notes: reply.notes || [], action: reply.action ?? null });
         const id = `resp_${crypto.randomBytes(8).toString("hex")}`;
         const message = { type: "message", id: `msg_${crypto.randomBytes(6).toString("hex")}`, role: "assistant", status: "completed", content: [{ type: "output_text", text: out, annotations: [] }] };
         const usage = { input_tokens: 9800 + text.length / 4 | 0, input_tokens_details: { cached_tokens: 9000 }, output_tokens: 60, total_tokens: 9860 };
@@ -307,7 +307,7 @@ function createNetwork(world, router, log) {
         return answer(reply);
     }
     function answer(reply) {
-        const out = reply.raw !== undefined ? reply.raw : JSON.stringify({ expression: reply.expression || "neutral", say: reply.say ?? null, notes: reply.notes ?? 0, action: reply.action ?? null });
+        const out = reply.raw !== undefined ? reply.raw : JSON.stringify({ expression: reply.expression || "neutral", say: reply.say ?? null, notes: reply.notes || [], action: reply.action ?? null });
         return { message: { role: "assistant", content: out }, finish: "stop" };
     }
 

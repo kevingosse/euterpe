@@ -157,7 +157,7 @@ module.exports = {
                 await t.panel.do("openChat");
                 await t.screen("asked", "The writer's request, in the chat", "Design a Mascot with Euterpe sends this, as the writer.");
                 const offered = t.notification({ text: /made you a mascot/, timeout: 45_000 });
-                tt.reply({ tools: [{ name: "offer_mascot", args: { file: "mascots/sprout.json" } }], expression: "excited", action: "jump", say: "Meet Sprout: a drop of green ink with legs. Want to try it on?", notes: 0 });
+                tt.reply({ tools: [{ name: "offer_mascot", args: { file: "mascots/sprout.json" } }], expression: "excited", action: "jump", say: "Meet Sprout: a drop of green ink with legs. Want to try it on?", notes: [] });
                 const offer = await offered;
                 await t.panel.do("closeChat");
                 await t.screen("offer", "The offer", "Wear it, see it first, or not now: the writer decides.");

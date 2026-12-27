@@ -289,11 +289,11 @@ test("the mind on Copilot: its tools run until it answers, and a refusal of cons
     };
     const m = fakeChat();
     m.then([new ToolCallPart("c1", "read_file", { path: "memory.md" })])
-        .then([new TextPart('{"expression":"happy","say":"Hi!","notes":0,"action":null}')]);
+        .then([new TextPart('{"expression":"happy","say":"Hi!","notes":[],"action":null}')]);
     const h = harness(m, [read]);
     h.mind.start();
     const r = await h.mind.requestPerception("session_start");
-    assert.deepEqual(r, { expression: "happy", say: "Hi!", notes: 0, action: null });
+    assert.deepEqual(r, { expression: "happy", say: "Hi!", notes: [], action: null });
     assert.deepEqual(calls, ["memory.md"]);
     const second = m.sent[1].messages;
     assert.deepEqual(second.map((x) => x.role), [1, 2, 1]);

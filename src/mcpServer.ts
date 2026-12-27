@@ -4,12 +4,13 @@
 
 import * as crypto from "crypto";
 import * as http from "http";
+import type { Picture } from "./protocol";
 
 export interface McpToolResult {
     text: string;
     isError?: boolean;
     /** Pictures for the model to look at, after the text (base64). */
-    images?: { data: string; mimeType: string }[];
+    images?: Picture[];
 }
 
 export interface McpTool {

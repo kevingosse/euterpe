@@ -98,7 +98,8 @@ test("a window that goes away is opened again, showing the session so far, in th
     h.bridge.send(crash);
     await h.until("the window to go", () => h.count(/^overlay exited/) === 1);
     // (while no window is there)
-    h.bridge.send({ type: "user-echo", text: "Hello?" });
+    h.bridge.send({ type: "user-echo", text: "Hello?", thumbs: ["data:image/png;base64,AAAA"] });
+    h.bridge.send({ type: "notes", text: "*teh*, in the intro.", offers: [{ id: "o3", file: "draft.md", label: "the" }] });
     h.bridge.send({ type: "activity", typing: false });
     h.bridge.send({ type: "mascot", id: "boo", pack: null });
     await h.until("a new window", () => h.count(/^overlay connected$/) === 2);
@@ -116,9 +117,11 @@ test("a window that goes away is opened again, showing the session so far, in th
             { kind: "proposal", id: "p1", file: "draft.md", state: "accepted" },
             { kind: "proposal", id: "p2", file: "draft.md", state: "pending" },
             { kind: "error", text: "Euterpe lost the thread." },
-            { kind: "user", text: "Hello?" },
+            { kind: "user", text: "Hello?", thumbs: ["data:image/png;base64,AAAA"] },
+            { kind: "euterpe", text: "*teh*, in the intro." },
+            { kind: "proposal", id: "o3", file: "draft.md", state: "offered", label: "the" },
         ],
-        notes: 2,
+        notes: 0,
         expression: "laugh",
         thinking: true,
     }, { type: "mascot", id: "boo", pack: null }]);

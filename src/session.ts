@@ -16,6 +16,7 @@ import { McpServer, McpTool } from "./mcpServer";
 import { Mind, TurnView } from "./mind";
 import { MindConsole } from "./mindConsole";
 import { defaultModel, modelName, modelSetting, sameModel } from "./models";
+import { HeldNotes } from "./notes";
 import { ModelApi, OpenAIMind, PlanAuth } from "./openaiMind";
 import { OverlayBridge } from "./overlayBridge";
 import { FromPanelSession, Look, PanelBridge, PanelHost } from "./panel";
@@ -23,15 +24,15 @@ import { Scene } from "./presence";
 import { PerceptionReason, PerceptionWriter } from "./perception";
 import { PendingRuns } from "./runs";
 import { choosePersona, Persona } from "./personas";
+import { validPictures } from "./pictures";
 import { assemblePrompt, platformName } from "./prompt";
 import { Decision, EditProposals } from "./proposals";
-import { ArrivalAt, HostState, MindResponse, ToOverlay } from "./protocol";
+import { ArrivalAt, HostState, MindResponse, Picture, ToOverlay } from "./protocol";
 import { Endpoint, Plan, planName, Provider, providerName, signInExpired } from "./providers";
 import { CADENCE, contextFor, contextWithin } from "./reading";
 import { displayName, isWatchable, Sensors } from "./sensors";
 
 const GOODBYE_TIMEOUT_MS = 25_000;
-const NOTES_REQUEST = "[The writer clicked your notes badge — they'd like the notes you're holding.]";
 /** A window that waits, hidden, for Euterpe to be carried out of the panel goes after this long unused. */
 const SPARE_WINDOW_MS = 60_000;
 
@@ -128,6 +129,8 @@ export class WritingSession implements vscode.Disposable {
     private readonly runs = new PendingRuns();
     /** What the writer did to Euterpe's body (carried it, shook it), for the next perception too. */
     private readonly handling = new Handling();
+    /** The notes Euterpe holds for the writer, ready for a click on the badge. */
+    private readonly notes = new HeldNotes();
     private console: MindConsole | null = null;
     /** The session's own files (prompt, settings, tool config): private to the writer, removed at the end. */
     private tmpDir = "";
@@ -139,7 +142,7 @@ export class WritingSession implements vscode.Disposable {
     /** The mind is on the way: she sleeps till it's there (start). */
     private loading = true;
     /** What the writer said to her while she slept: the mind hears it once it's there. */
-    private readonly unheard: string[] = [];
+    private readonly unheard: { text: string; pictures: readonly Picture[] }[] = [];
     /** Settles (null) when the session ends: start() stops waiting for the mind. */
     private stopWaiting: () => void = () => {};
     private readonly over = new Promise<null>((resolve) => { this.stopWaiting = () => resolve(null); });
@@ -319,10 +322,11 @@ export class WritingSession implements vscode.Disposable {
                 const events = this.events.slice();
                 const runs = this.runs.take();
                 const handled = this.handling.pending(Date.now());
+                const notes = this.notes.pending();
                 const r = this.writer.render(reason, sensors.snapshot(), {
-                    ...sensors.state(), events: handled ? [...events, handled.line] : events, runs: runs.runs, runsSkipped: runs.skipped,
+                    ...sensors.state(), events: [...events, ...notes.lines, ...(handled ? [handled.line] : [])], runs: runs.runs, runsSkipped: runs.skipped,
                 });
-                return { ...r, commit: () => { r.commit(); this.events.splice(0, events.length); runs.commit(); handled?.heard(); } };
+                return { ...r, commit: () => { r.commit(); this.events.splice(0, events.length); runs.commit(); notes.heard(); handled?.heard(); } };
             },
             invalidate: () => this.writer.invalidate(),
         };
@@ -419,9 +423,11 @@ export class WritingSession implements vscode.Disposable {
             told = false;
             // (the edits it offered this turn go with its words)
             const offers = proposals.takeOffers();
+            this.notes.update(r.notes);
+            if (!this.notes.count) { proposals.dropNoteOffers(); }
             // It read what the writer had just written, at their pause, and let them be.
             const looked = view?.reason === "pause" && !view.unchanged && !r.say && !r.action && !offers.length;
-            this.show({ type: "mind", expression: r.expression, say: r.say, notes: r.notes, action: r.action, ...(offers.length ? { offers } : {}), ...(looked ? { looked } : {}) });
+            this.show({ type: "mind", expression: r.expression, say: r.say, notes: this.notes.count, action: r.action, ...(offers.length ? { offers } : {}), ...(looked ? { looked } : {}) });
             this.show({ type: "status", state: "idle" });
             this.hooks.onEvent?.({ kind: "response", response: r, turn, reason: view?.reason });
         });
@@ -437,7 +443,10 @@ export class WritingSession implements vscode.Disposable {
             this.hooks.onEvent?.({ kind: "turn-error", text });
         });
         // The next perception carries the whole document again; say why.
-        mind.on("compacted", () => this.events.push("your conversation so far was summarized to keep it short, so the whole document comes again."));
+        mind.on("compacted", () => {
+            this.events.push("your conversation so far was summarized to keep it short, so the whole document comes again.");
+            this.notes.remind();
+        });
         mind.on("restarted", (n: number) => {
             log(`mind restarted (${n})`);
             this.show({ type: "error", text: "Euterpe's mind hiccuped and restarted — back now, still remembering the session." });
@@ -493,7 +502,7 @@ export class WritingSession implements vscode.Disposable {
         this.show({ type: "sleep", on: false });
         if (!this.away) { this.panel?.setMode("here"); }
         mind.start();
-        for (const text of this.unheard.splice(0)) { void mind.sendChat(text); }
+        for (const { text, pictures } of this.unheard.splice(0)) { void mind.sendChat(text, pictures); }
         sensors.start();
         log(`session started on ${sensors.watched?.fileName ?? "no document yet"} (workspace ${workspaceDir})`);
         this.hooks.onEvent?.({ kind: "started" });
@@ -529,14 +538,22 @@ export class WritingSession implements vscode.Disposable {
     }
 
     /** What the writer says reaches the mind; while it waits for a sign-in, it waits too, and they're asked again. */
-    private talk(text: string): void {
-        if (!this.mind) { this.unheard.push(text); return; }   // (asleep: the mind hears it once it's there)
+    private talk(text: string, pictures: readonly Picture[] = []): void {
+        if (!this.mind) { this.unheard.push({ text, pictures }); return; }   // (asleep: the mind hears it once it's there)
         if (this.mind.waitingForSignIn) {
             this.show({ type: "error", text: `Euterpe answers once you continue with ${planName(this.onPlan ?? "chatgpt")} in VS Code.` });
             // The first ask may have slipped into the notification center: they're asking for Euterpe now.
             this.askToSignIn(true);
         }
-        void this.mind.sendChat(text);
+        void this.mind.sendChat(text, pictures);
+    }
+
+    /** The writer clicked the badge: the notes at once, as Euterpe wrote them, and the fixes that go with them. The mind hears of it at its next look. */
+    private handOverNotes(): void {
+        const text = this.notes.handOver();
+        if (text === null) { return; }
+        const offers = this.proposals?.takeNoteOffers() ?? [];
+        this.show({ type: "notes", text, ...(offers.length ? { offers } : {}) });
     }
 
     /**
@@ -657,11 +674,14 @@ export class WritingSession implements vscode.Disposable {
 
     private heard(msg: FromPanelSession, from: "panel" | "window"): void {
         switch (msg.type) {
-            case "chat":
-                this.show({ type: "user-echo", text: msg.text });
-                this.talk(msg.text);
+            case "chat": {
+                const pictures = validPictures(msg.pictures), thumbs = pictures.map((p) => p.thumb).filter(Boolean);
+                if (!msg.text && !pictures.length) { return; }
+                this.show({ type: "user-echo", text: msg.text, ...(thumbs.length ? { thumbs } : {}) });
+                this.talk(msg.text, pictures);
                 return;
-            case "notes": this.talk(NOTES_REQUEST); return;
+            }
+            case "notes": this.handOverNotes(); return;
             case "close":
                 this.hooks.log(`writer closed Euterpe from ${from === "panel" ? "the panel" : "its window"}`);
                 void this.end(true);

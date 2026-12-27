@@ -43,7 +43,7 @@ module.exports = {
                 const turn = await first;
                 if (!/document: none/.test(turn.text || "")) { throw new t.ScenarioError("the first perception should say there's no document"); }
                 const answered = t.session.response();
-                turn.reply({ expression: "happy", action: "wave", say: "Hey you. Nothing open yet? Open a draft whenever you're ready, I'll read along. Or just talk to me.", notes: 0 });
+                turn.reply({ expression: "happy", action: "wave", say: "Hey you. Nothing open yet? Open a draft whenever you're ready, I'll read along. Or just talk to me.", notes: [] });
                 await answered;
                 await t.panel.bubble();
                 await t.screen("hello", "Hello, with nothing to read", "No document open: Euterpe comes all the same. Its first look says there's none, and it can talk meanwhile.");
@@ -52,7 +52,7 @@ module.exports = {
                 const seen = await look;
                 if (!/<document>/.test(seen.text || "")) { throw new t.ScenarioError("the first document should be seen in full"); }
                 const read = t.session.response();
-                seen.reply({ expression: "curious", action: "peek", say: null, notes: 0 });
+                seen.reply({ expression: "curious", action: "peek", say: null, notes: [] });
                 await read;
                 await t.screen("first-document", "The first document", "The first document the writer opens is the session's (even when Euterpe doesn't follow them to other documents): Euterpe reads it in full a couple of seconds later.");
             },

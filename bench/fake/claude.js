@@ -131,7 +131,7 @@ async function turn(text) {
         emit({ type: "result", subtype: reply.fail.subtype || "error_during_execution", is_error: true, errors: reply.fail.errors, duration_ms, num_turns: 1, session_id: sessionId, usage });
         return;
     }
-    const out = reply.raw !== undefined ? reply.raw : JSON.stringify({ expression: reply.expression || "neutral", say: reply.say ?? null, notes: reply.notes ?? 0, action: reply.action ?? null });
+    const out = reply.raw !== undefined ? reply.raw : JSON.stringify({ expression: reply.expression || "neutral", say: reply.say ?? null, notes: reply.notes || [], action: reply.action ?? null });
     emit({ type: "assistant", session_id: sessionId, message: { role: "assistant", model, content: [{ type: "text", text: out }] } });
     emit({ type: "result", subtype: "success", is_error: false, result: out, duration_ms, duration_api_ms: duration_ms - 40, num_turns: 1, session_id: sessionId, total_cost_usd: 0.0123, usage });
 }

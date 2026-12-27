@@ -10,7 +10,7 @@ import { ACTIONS, EXPRESSIONS } from "../protocol";
 
 const quiet = () => { /* no log */ };
 const tick = () => new Promise((r) => setImmediate(r));
-const QUIET = '{"expression":"neutral","say":null,"notes":0,"action":null}';
+const QUIET = '{"expression":"neutral","say":null,"notes":[],"action":null}';
 
 /** An API error as the SDK makes it from a response. */
 const apiError = (status: number, error: object | string) => APIError.generate(status, { error }, undefined, new Headers());
@@ -104,9 +104,9 @@ async function until(cond: () => boolean): Promise<void> {
 test("a turn on the Responses API: tools run until the answer, and the request is OpenAI's stateless kind", async () => {
     const h = harness({ webSearch: true, effort: "low" });
     h.mind.start();
-    h.api.then(respCall("read_file", { path: "notes.md" })).then(respText('{"expression":"happy","say":"Hi!","notes":0,"action":"wave"}'));
+    h.api.then(respCall("read_file", { path: "notes.md" })).then(respText('{"expression":"happy","say":"Hi!","notes":[],"action":"wave"}'));
     const r = await h.mind.requestPerception("session_start");
-    assert.deepEqual(r, { expression: "happy", say: "Hi!", notes: 0, action: "wave" });
+    assert.deepEqual(r, { expression: "happy", say: "Hi!", notes: [], action: "wave" });
     assert.deepEqual(h.calls, ["read_file notes.md"]);
     const [first, second] = h.api.bodies;
     assert.equal(first.instructions, "You are Euterpe.");
@@ -132,7 +132,7 @@ test("on a ChatGPT plan: streamed, with the sign-in's headers, and a refused tok
     const h = harness({ plan, webSearch: true, log: (m) => logged.push(m) });
     h.mind.start();
     h.api.then(() => { throw apiError(401, { message: "Token expired", type: "invalid_request_error" }); })
-        .then(respText('{"expression":"happy","say":"Hi!","notes":0,"action":null}'));
+        .then(respText('{"expression":"happy","say":"Hi!","notes":[],"action":null}'));
     const r = await h.mind.requestPerception("session_start");
     assert.equal(r?.say, "Hi!");
     assert.deepEqual(asked, [false, true]);
@@ -159,7 +159,7 @@ test("on a plan, a token refused even renewed holds the turns until the writer s
     await tick();
     assert.equal(h.api.bodies.length, 2, "nothing goes out while the sign-in is missing");
     token = "y";
-    h.api.then(respText('{"expression":"happy","say":"Back!","notes":0,"action":null}'));
+    h.api.then(respText('{"expression":"happy","say":"Back!","notes":[],"action":null}'));
     h.mind.resume();
     assert.equal((await chat)?.say, "Back!");
     assert.equal(h.api.headers.at(-1)?.Authorization, "Bearer y");
@@ -184,7 +184,7 @@ test("on a plan, a sign-in that ended holds the look; signed in again, the look 
     // a later look joins the one that waits
     const another = h.mind.requestPerception("pause");
     ended = false;
-    h.api.then(respText('{"expression":"happy","say":"Hi again!","notes":0,"action":null}'));
+    h.api.then(respText('{"expression":"happy","say":"Hi again!","notes":[],"action":null}'));
     h.mind.resume();
     const [a, b] = await Promise.all([look, another]);
     assert.deepEqual([a?.say, b?.say], ["Hi again!", "Hi again!"]);
@@ -397,7 +397,7 @@ test("a picked model the API doesn't know: back to the one before, and the turn 
     await h.mind.requestPerception("session_start");
     assert.equal(await h.mind.setModel("gpt-nope"), null);
     h.api.then(() => { throw apiError(404, { message: "The model `gpt-nope` does not exist or you do not have access to it.", code: "model_not_found" }); })
-        .then(respText('{"expression":"happy","say":"Here.","notes":0,"action":null}'));
+        .then(respText('{"expression":"happy","say":"Here.","notes":[],"action":null}'));
     const chat = await h.mind.sendChat("Still there?");
     assert.equal(chat?.say, "Here.");
     assert.ok(h.events.includes("model-refused:gpt-nope,gpt-good"), h.events.join(" | "));
@@ -437,9 +437,9 @@ test("a turn too long for the model: the conversation is summarized, and the tur
     h.edit(["Hello there.", "", "Second paragraph."]);
     h.api.then(() => { throw apiError(400, { message: "This model's maximum context length is 128000 tokens.", code: "context_length_exceeded" }); })
         .then(respText("The summary."))
-        .then(respText('{"expression":"curious","say":null,"notes":1,"action":null}'));
+        .then(respText('{"expression":"curious","say":null,"notes":["*teh*, in the intro"],"action":null}'));
     const r = await h.mind.sendChat("What do you think?");
-    assert.equal(r?.notes, 1);
+    assert.deepEqual(r?.notes, ["*teh*, in the intro"]);
     assert.ok(h.events.includes("compacted:"));
     assert.ok(!h.events.some((e) => e.startsWith("turn-error")), h.events.join(" | "));
     const retry = h.api.bodies.at(-1);
@@ -507,7 +507,7 @@ test("a turn waiting while the conversation is summarized goes after the summary
     assert.match(h.api.bodies[1].input.at(-1).content[0].text, /summarized/);
     h.api.then(respText("All quiet so far."));
     await tick(); await tick();
-    h.api.then(respText('{"expression":"happy","say":"Ready.","notes":0,"action":null}'));
+    h.api.then(respText('{"expression":"happy","say":"Ready.","notes":[],"action":null}'));
     assert.equal((await chat)?.say, "Ready.");
     assert.match(h.api.bodies[2].input[0].content[0].text, /All quiet so far\.[\s\S]*<euterpe:chat>\nReady\?/);
     h.mind.dispose(true);
@@ -519,7 +519,7 @@ test("a conversation too long even to summarize is let go, and the turn sent aga
     h.api.then(respText(QUIET));
     await h.mind.requestPerception("session_start");
     const overflow = () => { throw apiError(400, { message: "This model's maximum context length is 32768 tokens.", code: "context_length_exceeded" }); };
-    h.api.then(overflow).then(overflow).then(respText('{"expression":"curious","say":"Where were we?","notes":0,"action":null}'));
+    h.api.then(overflow).then(overflow).then(respText('{"expression":"curious","say":"Where were we?","notes":[],"action":null}'));
     const r = await h.mind.sendChat("Still with me?");
     assert.equal(r?.say, "Where were we?");
     const retry = h.api.bodies.at(-1);
@@ -557,5 +557,46 @@ test("the client sends the writer's key only, and nothing from the environment",
     for (const h of seen) {
         assert.equal(h["openai-organization"], undefined);
         assert.equal(h["openai-project"], undefined);
+    }
+});
+
+const PICTURE = { mimeType: "image/png", data: "AAAA" };
+
+test("pictures the writer pasted go with their message, in each API's words", async () => {
+    const r = harness();
+    r.mind.start();
+    r.api.then(respText(QUIET));
+    await r.mind.sendChat("What's this?", [PICTURE]);
+    assert.deepEqual(r.api.bodies[0].input[0].content.slice(1), [{ type: "input_image", image_url: "data:image/png;base64,AAAA", detail: "auto" }]);
+    r.mind.dispose(true);
+
+    const c = harness({ api: "chat", openai: false });
+    c.mind.start();
+    c.api.then(chatText(QUIET));
+    await c.mind.sendChat("What's this?", [PICTURE]);
+    const content = c.api.bodies[0].messages[1].content;
+    assert.match(content[0].text, /What's this\?/);
+    assert.deepEqual(content.slice(1), [{ type: "image_url", image_url: { url: "data:image/png;base64,AAAA" } }]);
+    c.mind.dispose(true);
+});
+
+test("a model that takes no pictures: the turn goes on without them, told so, whatever the session has been through", async () => {
+    for (const api of ["responses", "chat"] as const) {
+        const answer = api === "chat" ? chatText : respText;
+        const h = harness({ api, openai: api === "responses" });
+        h.mind.start();
+        // (its very first turn, refused in words that would otherwise mean a model that can't run)
+        h.api.then(() => { throw apiError(400, "Image input is not supported by this model."); })
+            .then(answer('{"expression":"shy","say":"I can\'t see it.","notes":[],"action":null}'));
+        const r = await h.mind.sendChat("What's this?", [PICTURE]);
+        assert.equal(r?.say, "I can't see it.");
+        const again = JSON.stringify(h.api.bodies[1]);
+        assert.ok(!again.includes("base64") && again.includes("There was a picture here"), api);
+        // an error about pictures with none left in the conversation is a failure like any other
+        h.api.then(() => { throw apiError(500, "image service down"); });
+        assert.equal(await h.mind.sendChat("And now?"), null);
+        assert.ok(h.events.some((e) => /^turn-error:/.test(e)), h.events.join("\n"));
+        assert.ok(h.mind.alive);
+        h.mind.dispose(true);
     }
 });

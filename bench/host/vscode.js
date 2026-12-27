@@ -1047,7 +1047,11 @@ function createVscode(bench) {
             parts.forEach((p, k) => {
                 if (p instanceof T.LanguageModelToolResultPart) { out.push({ role: "tool", tool_call_id: p.callId, content: (p.content || []).map((c) => c?.value ?? "").join("") }); }
                 else if (p instanceof T.LanguageModelTextPart) { out.push({ role: i === 0 && k === 0 ? "system" : "user", content: p.value }); }
-                else if (p instanceof T.LanguageModelDataPart) { out.push({ role: "user", content: `[a picture, ${p.mimeType}]` }); }
+                else if (p instanceof T.LanguageModelDataPart) {
+                    // (with the words it came with, if any: one message, as the model gets it)
+                    const words = k > 0 && parts[k - 1] instanceof T.LanguageModelTextPart ? out.pop() : { role: "user", content: "" };
+                    out.push({ ...words, content: `${words.content}\n[a picture, ${p.mimeType}]`.trim() });
+                }
             });
         }
         return out;

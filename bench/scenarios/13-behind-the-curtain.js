@@ -61,7 +61,7 @@ module.exports = {
             summary: "The same template, as a session on OpenAI's API fills it: its file tools and its web are named differently.",
             world: { provider: "openai", settings: { openaiBaseUrl: "http://localhost:11434/v1", openaiModel: "llama3.3:70b" } },
             async run(t) {
-                await startSession(t, { hello: { expression: "happy", say: "Hi.", notes: 0, action: null } });
+                await startSession(t, { hello: { expression: "happy", say: "Hi.", notes: [], action: null } });
                 show(t, "The instructions, as a session on an API writes them", t.mind.instructions, "mind/system-prompt.md", "doc");
                 await t.screen("assembled", "The instructions, on an API", "On a local server: no web search, so Euterpe fetches pages; its file tools are write_file and edit_file.");
                 show(t, "The tools Euterpe's mind gets, on an API", toolsDoc(t.mind.tools), "src/agentTools.ts", "doc");
@@ -89,28 +89,28 @@ module.exports = {
                 const first = t.mind.turn({ kind: "session_start" });
                 await wake(t);
                 const start = await first;
-                start.reply({ expression: "reading", say: null, notes: 0, action: null });
+                start.reply({ expression: "reading", say: null, notes: [], action: null });
                 show(t, "The first perception (session_start)", start.text, "src/perception.ts");
                 await t.screen("start", "The first look", "The whole draft, with the time, the file, the cursor, the writer's activity.");
                 const pause = t.mind.turn({ kind: "pause" });
                 t.showTab("draft.md");
                 await t.type("\n\nThe fix took one line.", { at: "end" });
                 const p = await pause;
-                p.reply({ expression: "reading", say: null, notes: 1, action: null });
+                p.reply({ expression: "reading", say: null, notes: ["*actually*, three times."], action: null });
                 show(t, "A pause", p.text, "src/perception.ts");
                 await t.screen("pause", "A look after a pause", "Only what changed since the last look, as a diff.");
                 await t.panel.do("openChat");
                 const c = await chat(t, "Is the last sentence too abrupt?", undefined, { open: false });
-                c.reply({ expression: "thinking", say: "A little. Earn it: one sentence on what the line was.", notes: 1, action: null });
+                c.reply({ expression: "thinking", say: "A little. Earn it: one sentence on what the line was.", notes: ["*actually*, three times."], action: null });
                 show(t, "A chat", c.text, "src/mind.ts");
                 await t.screen("chat", "A chat turn", "A fresh perception, then what the writer said.");
                 const edit = await chat(t, "Fix it for me?", undefined, { open: false });
-                edit.reply({ tools: [{ name: "propose_edit", args: { edits: [{ old_text: "The fix took one line.", new_text: "The fix took one line: a warm-up I had skipped." }] } }], expression: "proud", say: "In the diff.", notes: 1, action: null });
+                edit.reply({ tools: [{ name: "propose_edit", args: { edits: [{ old_text: "The fix took one line.", new_text: "The fix took one line: a warm-up I had skipped." }] } }], expression: "proud", say: "In the diff.", notes: ["*actually*, three times."], action: null });
                 await t.until(() => t.tabs().some((x) => /Euterpe's edit/.test(x.label)), { what: "the diff" });
                 const review = t.mind.turn({ kind: "edit_review" });
                 t.run("euterpe.acceptEdit");
                 const r = await review;
-                r.reply({ expression: "happy", say: null, notes: 1, action: null });
+                r.reply({ expression: "happy", say: null, notes: ["*actually*, three times."], action: null });
                 show(t, "After the writer decided", r.text, "src/session.ts");
                 await t.screen("decision", "The writer's decision, heard", "The next perception says what the writer decided on the edit.");
                 const results = t.mind.toolResults;
@@ -122,23 +122,24 @@ module.exports = {
                 t.run("euterpe.endSession");
                 const end = await last;
                 show(t, "The last perception (session_end)", end.text, "src/perception.ts");
-                end.reply({ expression: "happy", action: "wave", say: "See you.", notes: 0 });
+                end.reply({ expression: "happy", action: "wave", say: "See you.", notes: [] });
                 await t.screen("end", "The goodbye look", "");
             },
         },
         {
             id: "mind-notes-request",
-            title: "The notes request",
-            summary: "What the mind gets when the writer clicks the notes badge.",
+            title: "The notes, read",
+            summary: "The writer clicks the notes badge and gets the notes, without the mind. What it reads of that at its next look.",
             world: {},
             async run(t) {
-                await startSession(t, { hello: { expression: "smug", say: "I've got thoughts already.", notes: 2, action: null } });
-                const turn = t.mind.turn({ kind: "chat" });
+                await startSession(t, { hello: { expression: "smug", say: "I've got thoughts already.", notes: ["*actually*, three times.", "The setup never says which CPU."], action: null } });
                 await t.panel.do("badge");
+                const turn = t.mind.turn({ kind: "chat" });
+                await t.panel.do("type", "Good catches.");
                 const n = await turn;
-                n.reply({ expression: "smug", say: "Two things…", notes: 0, action: null });
-                show(t, "The notes request", n.text, "src/session.ts");
-                await t.screen("request", "The badge, as the mind hears it", "At the end of the perception, the request the badge sends.");
+                n.reply({ expression: "smug", say: "I try.", notes: [], action: null });
+                show(t, "The notes, read", n.text, "src/notes.ts");
+                await t.screen("request", "The badge, as the mind hears it", "Among the lines on what happened since its last look: its notes were read, and which.");
             },
         },
     ],

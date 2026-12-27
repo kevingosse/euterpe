@@ -287,16 +287,20 @@ function argsOf(args: unknown): object {
     }
 }
 
+/** About what a picture costs to read, in tokens. */
+const PICTURE_TOKENS = 1_500;
+
 /**
  * How much a request reads, in tokens: the model's own count of its words, else an estimate. The API
  * says nothing of it, and the mind summarizes its conversation by it.
  */
 async function inputTokens(chat: vscode.LanguageModelChat, messages: readonly any[]): Promise<number> {
     const text = messages.map((m) => [textOf(m?.content), ...(Array.isArray(m?.tool_calls) ? m.tool_calls.map((c: any) => String(c?.function?.arguments ?? "")) : [])].join("\n")).join("\n");
-    const estimate = Math.ceil(text.length / 4);
+    const pictures = PICTURE_TOKENS * messages.reduce((n, m) => n + (Array.isArray(m?.content) ? m.content.filter((p: any) => p?.type === "image_url").length : 0), 0);
+    const estimate = Math.ceil(text.length / 4) + pictures;
     try {
         const counted = await Promise.race([chat.countTokens(text), new Promise<undefined>((resolve) => { setTimeout(() => resolve(undefined), 5_000).unref?.(); })]);
-        return typeof counted === "number" && counted > 0 ? counted : estimate;
+        return typeof counted === "number" && counted > 0 ? counted + pictures : estimate;
     } catch {
         return estimate;
     }

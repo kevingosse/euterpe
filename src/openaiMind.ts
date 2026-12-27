@@ -12,7 +12,8 @@ import { grokRefusal } from "./grok";
 import { McpTool, McpToolResult } from "./mcpServer";
 import { Mind, MindOptions, TurnFailure } from "./mind";
 import { MindEvent } from "./mindConsole";
-import { ACTIONS, EXPRESSIONS } from "./protocol";
+import { aboutPictures, dataUrl, PICTURE_REFUSED } from "./pictures";
+import { ACTIONS, EXPRESSIONS, Picture } from "./protocol";
 import { Plan, planName } from "./providers";
 
 type RequestOptions = { signal?: AbortSignal; headers?: Record<string, string> };
@@ -125,7 +126,7 @@ export const REPLY_SCHEMA = {
     properties: {
         expression: { type: "string", enum: [...EXPRESSIONS] },
         say: { anyOf: [{ type: "string" }, { type: "null" }] },
-        notes: { type: "integer" },
+        notes: { type: "array", items: { type: "string" } },
         action: { anyOf: [{ type: "string", enum: [...ACTIONS] }, { type: "null" }] },
     },
     required: ["expression", "say", "notes", "action"],
@@ -145,7 +146,7 @@ interface Read { calls: ToolCall[]; text: string; usage: Usage; incomplete?: str
 
 /** How one API keeps the conversation and talks about tools. */
 interface Dialect {
-    addUser(text: string): void;
+    addUser(text: string, pictures: readonly Picture[]): void;
     /** The request for the next step. The tools stay listed (they're part of the cached prefix), but `answer` forbids them. */
     request(o: Step): Record<string, unknown>;
     /** Read an answer, and keep it in the conversation. */
@@ -157,6 +158,8 @@ interface Dialect {
     reset(): void;
     /** The reasoning the conversation carries is left out from now on (the model can't read it back): how much there was. */
     forgetReasoning(): number;
+    /** The pictures in the conversation give way to a line that says so (the model won't take them): how many there were. */
+    forgetPictures(): number;
     /** A side question on the conversation as it is (the summary): asked, answered, and left out of it. */
     aside(text: string, model: string, effort: string): Record<string, unknown>;
 }
@@ -222,12 +225,12 @@ export class OpenAIMind extends Mind {
         compacting?.abort();
     }
 
-    protected sendTurn(text: string): void {
+    protected sendTurn(text: string, pictures: readonly Picture[]): void {
         const ctl = new AbortController();
         this.turnAbort = ctl;
         const started = Date.now();
-        this.opts.onEvent?.({ kind: "sent", text });
-        void this.runTurn(text, ctl.signal).then(
+        this.opts.onEvent?.({ kind: "sent", text, pictures: pictures.length });
+        void this.runTurn(text, pictures, ctl.signal).then(
             ({ raw, usage, calls }) => {
                 if (this.turnAbort !== ctl) { return; }
                 this.turnAbort = null;
@@ -246,10 +249,10 @@ export class OpenAIMind extends Mind {
             });
     }
 
-    private async runTurn(text: string, signal: AbortSignal): Promise<{ raw: string; usage: Usage; calls: number }> {
+    private async runTurn(text: string, pictures: readonly Picture[], signal: AbortSignal): Promise<{ raw: string; usage: Usage; calls: number }> {
         const d = this.dialect;
         const mark = d.mark();
-        d.addUser(this.prefix ? `${this.prefix}\n\n${text}` : text);
+        d.addUser(this.prefix ? `${this.prefix}\n\n${text}` : text, pictures);
         const total: Usage = { input: 0, cached: 0, output: 0 };
         let calls = 0;
         try {
@@ -306,7 +309,9 @@ export class OpenAIMind extends Mind {
 
     /**
      * One request. A provider that refuses one of the optional parameters is asked again without
-     * it, and an effort the model doesn't take is moved to the nearest one it does.
+     * it, and an effort the model doesn't take is moved to the nearest one it does. A model that
+     * takes no pictures (or not these) is asked again without them: Euterpe says it can't see them,
+     * and the conversation goes on, also after a switch to such a model.
      */
     private async call(build: () => Record<string, unknown>, signal: AbortSignal): Promise<any> {
         for (let attempt = 0; ; attempt++) {
@@ -319,6 +324,11 @@ export class OpenAIMind extends Mind {
                 if (this.opts.debug) { this.opts.log(`[api <<] ${JSON.stringify(res).slice(0, 1500)}`); }
                 return res;
             } catch (err) {
+                const status = err instanceof APIError ? err.status : undefined;
+                if (!signal.aborted && status !== 401 && status !== 402 && status !== 429 && aboutPictures(errorText(err)) && this.dialect.forgetPictures() > 0) {
+                    this.opts.log(`${this.currentModel} wouldn't take the pictures in the conversation: going on without them (${errorText(err).slice(0, 200)})`);
+                    continue;
+                }
                 if (attempt >= OPTIONAL.length + 2 || !(err instanceof APIError) || (err.status !== 400 && err.status !== 422)) { throw err; }
                 const effort = this.effort && betterEffort(err, this.effort);
                 if (effort !== undefined && effort !== this.effort) {
@@ -434,8 +444,8 @@ class ResponsesDialect implements Dialect {
         private readonly dropped: Set<Optional>,
     ) {}
 
-    addUser(text: string): void {
-        this.items.push({ role: "user", content: [{ type: "input_text", text }] });
+    addUser(text: string, pictures: readonly Picture[]): void {
+        this.items.push({ role: "user", content: [{ type: "input_text", text }, ...pictures.map(inputImage)] });
     }
 
     request(o: Step, input = this.items): Record<string, unknown> {
@@ -486,7 +496,7 @@ class ResponsesDialect implements Dialect {
                 type: "function_call_output",
                 call_id: call.id,
                 output: result.images?.length
-                    ? [{ type: "input_text", text }, ...result.images.map((i) => ({ type: "input_image", image_url: `data:${i.mimeType};base64,${i.data}`, detail: "auto" }))]
+                    ? [{ type: "input_text", text }, ...result.images.map(inputImage)]
                     : text,
             });
         }
@@ -502,10 +512,19 @@ class ResponsesDialect implements Dialect {
         return carried.length;
     }
 
+    forgetPictures(): number {
+        let n = 0;
+        const without = (parts: unknown) => (Array.isArray(parts) ? parts.map((p) => (p?.type === "input_image" ? (n++, { type: "input_text", text: PICTURE_REFUSED }) : p)) : parts);
+        this.items = this.items.map((i) => (i?.role === "user" ? { ...i, content: without(i.content) } : i?.type === "function_call_output" ? { ...i, output: without(i.output) } : i));
+        return n;
+    }
+
     aside(text: string, model: string, effort: string): Record<string, unknown> {
         return this.request({ model, effort, answer: true, structured: false }, [...this.items, { role: "user", content: [{ type: "input_text", text }] }]);
     }
 }
+
+const inputImage = (p: Picture) => ({ type: "input_image", image_url: dataUrl(p), detail: "auto" });
 
 // ---------- Chat Completions ----------
 
@@ -520,8 +539,11 @@ class ChatDialect implements Dialect {
         private readonly dropped: Set<Optional>,
     ) {}
 
-    addUser(text: string): void {
-        this.messages.push({ role: "user", content: text });
+    addUser(text: string, pictures: readonly Picture[]): void {
+        this.messages.push({
+            role: "user",
+            content: pictures.length ? [{ type: "text", text }, ...pictures.map((p) => ({ type: "image_url", image_url: { url: dataUrl(p) } }))] : text,
+        });
     }
 
     request(o: Step, messages = this.messages): Record<string, unknown> {
@@ -580,7 +602,7 @@ class ChatDialect implements Dialect {
         const images: { name: string; url: string }[] = [];
         for (const { call, result } of results) {
             this.messages.push({ role: "tool", tool_call_id: call.id, content: result.isError ? `Error: ${result.text}` : result.text });
-            for (const i of result.images ?? []) { images.push({ name: call.name, url: `data:${i.mimeType};base64,${i.data}` }); }
+            for (const i of result.images ?? []) { images.push({ name: call.name, url: dataUrl(i) }); }
         }
         // A tool message carries text only: pictures follow, as from the writer's side.
         if (images.length) {
@@ -596,6 +618,13 @@ class ChatDialect implements Dialect {
     rollback(mark: number): void { this.messages.splice(mark); }
     reset(): void { this.messages = []; }
     forgetReasoning(): number { return 0; }
+
+    forgetPictures(): number {
+        let n = 0;
+        this.messages = this.messages.map((m) => (m.role === "user" && Array.isArray(m.content)
+            ? { ...m, content: m.content.map((p: any) => (p?.type === "image_url" ? (n++, { type: "text", text: PICTURE_REFUSED }) : p)) } : m));
+        return n;
+    }
 
     aside(text: string, model: string, effort: string): Record<string, unknown> {
         return this.request({ model, effort, answer: true, structured: false }, [...this.messages, { role: "user", content: text }]);

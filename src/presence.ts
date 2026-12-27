@@ -1,4 +1,4 @@
-import { ArrivalAt, Expression, FromOverlay, HistoryRow, HostState, ToOverlay } from "./protocol";
+import { ArrivalAt, Expression, FromOverlay, HistoryRow, HostState, Offer, ToOverlay } from "./protocol";
 
 /** The chat rows a new page gets back. */
 const HISTORY_ROWS = 200;
@@ -54,14 +54,17 @@ export class Scene {
                 this.thinking = false;
                 this.expression = msg.expression;
                 this.notes = msg.notes;
-                if (msg.say) { this.add({ kind: "euterpe", text: msg.say }); }
-                for (const o of msg.offers ?? []) { this.add({ kind: "proposal", id: o.id, file: o.file, state: "offered", label: o.label }); }
+                this.said(msg.say, msg.offers);
+                break;
+            case "notes":
+                this.notes = 0;
+                this.said(msg.text, msg.offers);
                 break;
             case "status":
                 this.thinking = msg.state === "thinking";
                 break;
             case "user-echo":
-                this.add({ kind: "user", text: msg.text });
+                this.add({ kind: "user", text: msg.text, ...(msg.thumbs?.length ? { thumbs: msg.thumbs } : {}) });
                 break;
             case "error":
                 this.thinking = false;
@@ -78,6 +81,11 @@ export class Scene {
 
     snapshot(): ToOverlay {
         return { type: "history", rows: this.rows.map((r) => ({ ...r })), notes: this.notes, expression: this.expression, thinking: this.thinking, ...(this.asleep ? { asleep: { ...this.asleep } } : {}) };
+    }
+
+    private said(text: string | null, offers: Offer[] = []): void {
+        if (text) { this.add({ kind: "euterpe", text }); }
+        for (const o of offers) { this.add({ kind: "proposal", id: o.id, file: o.file, state: "offered", label: o.label }); }
     }
 
     private add(row: HistoryRow): void {

@@ -126,7 +126,7 @@ module.exports = {
                 await away(t);
                 await t.wait(600);
                 await t.screen("away", "Let out", "Let out (also in the right-click menu): a window of Euterpe's own takes it where it stood. The panel keeps the chat.");
-                await chat(t, "Is the intro too long?", { expression: "thinking", action: null, notes: 0, say: "Not too long: too *slow*. What if the second paragraph came first?" }, { open: false });
+                await chat(t, "Is the intro too long?", { expression: "thinking", action: null, notes: [], say: "Not too long: too *slow*. What if the second paragraph came first?" }, { open: false });
                 await t.overlay.bubble();
                 await t.screen("chat", "Talking, while it's away", "The panel's chat goes on; Euterpe answers in its bubble, in its window, and in the chat.");
                 await t.panel.do("click", "#bar-move");
@@ -145,7 +145,7 @@ module.exports = {
                 await moveOut(t);
                 const last = t.mind.turn({ kind: "session_end" });
                 await t.panel.do("click", "#bar-end");
-                (await last).reply({ expression: "happy", action: "wave", say: "Good session. See you tomorrow?", notes: 0 });
+                (await last).reply({ expression: "happy", action: "wave", say: "Good session. See you tomorrow?", notes: [] });
                 await t.overlay.bubble();
                 await t.screen("goodbye", "Goodbye, from its window", "Its last words, in its window.");
                 await t.session.ended();

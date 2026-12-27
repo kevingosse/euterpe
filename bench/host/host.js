@@ -98,7 +98,7 @@ inbox.on("widget", (m) => { const w = widgets.get(m.id); if (w) { w.emit(m.event
 
 // ---------- the mind's turns ----------
 let turnSeq = 0;
-const SILENCE = { expression: "reading", say: null, notes: 0, action: null };
+const SILENCE = { expression: "reading", say: null, notes: [], action: null };
 const router = {
     scripted: [],
     handler: null,
