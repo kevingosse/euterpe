@@ -34,6 +34,16 @@ test("notes read while a turn runs don't come back with it, and the mind hears t
     assert.equal(n.count, 1, "the mind knew, and holds it again: its call");
 });
 
+test("a note is made ready to show once, when it's taken; the mind hears of it in its own words", () => {
+    const n = new HeldNotes();
+    let made = 0;
+    const ready = (note: string) => `${note} (${++made})`;
+    n.update(["One.", "Two."], ready);
+    n.update(["Two.", "Three."], ready);
+    assert.equal(n.handOver(), "- Two. (2)\n- Three. (3)");
+    assert.deepEqual(n.pending().lines, ['the writer clicked your badge and read your notes: "Two.", "Three.".']);
+});
+
 test("a mind whose conversation was summarized is reminded of the notes it holds", () => {
     const n = new HeldNotes();
     n.remind();

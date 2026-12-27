@@ -29,18 +29,23 @@ const steps = [
     { at: 3, probe: "start.json" },
     { at: 3.5, js: "window.__euterpe.openChat(true)" },
     { at: 5, probe: "chat.json" },
-    { at: 5.5, js: "window.__euterpe.closeChat()" },
-    { at: 7, probe: "closed.json" },
+    // (a click on a link to the writer's text: the keyboard goes there, the chat stays)
+    { at: 5.5, js: "window.euterpe.blurWindow(true)" },
+    { at: 7, probe: "to-text.json" },
+    { at: 7.5, js: "window.__euterpe.openChat(true)" },
+    { at: 9, probe: "chat-taken-back.json" },
+    { at: 9.5, js: "window.__euterpe.closeChat()" },
+    { at: 11, probe: "closed.json" },
     ...(isMac ? [
-        { at: 7.5, activate: true },
-        { at: 7.6, probe: "activating.json" },
-        { at: 9, probe: "activated.json" },
-        { at: 9.5, js: "window.__euterpe.openChat(true)" },
-        { at: 11, probe: "chat-again.json" },
-        { at: 11.5, js: "window.__euterpe.closeChat()" },
-        { at: 13, probe: "closed-again.json" },
+        { at: 11.5, activate: true },
+        { at: 11.6, probe: "activating.json" },
+        { at: 13, probe: "activated.json" },
+        { at: 13.5, js: "window.__euterpe.openChat(true)" },
+        { at: 15, probe: "chat-again.json" },
+        { at: 15.5, js: "window.__euterpe.closeChat()" },
+        { at: 17, probe: "closed-again.json" },
     ] : []),
-    { at: isMac ? 13.5 : 7.5, js: "window.euterpe.quit()" },
+    { at: isMac ? 17.5 : 11.5, js: "window.euterpe.quit()" },
 ];
 
 // On macOS the app should never stay the active one unless the chat is open: the chat gets the
@@ -50,12 +55,14 @@ const expectations = {
     darwin: {
         "start.json": { visible: true, focused: false, appActive: false },
         "chat.json": { focused: true, pageFocused: true },
+        "to-text.json": { visible: true, focused: false, focusable: true, appActive: false },
+        "chat-taken-back.json": { focused: true, pageFocused: true },
         "closed.json": { visible: true, focused: false, focusable: false, appActive: false },
         "activated.json": { visible: true, appActive: false },
         "chat-again.json": { focused: true, pageFocused: true },
         "closed-again.json": { visible: true, focused: false, appActive: false },
     },
-}[process.platform] || { "start.json": { visible: true }, "closed.json": { visible: true, focusable: false } };
+}[process.platform] || { "start.json": { visible: true }, "to-text.json": { visible: true, focusable: true }, "closed.json": { visible: true, focusable: false } };
 
 async function main() {
     const exe = await electronPath();

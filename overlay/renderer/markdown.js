@@ -1,6 +1,7 @@
 // markdown.js: the little Markdown Euterpe speaks — paragraphs, **bold**, *italic*, `code`,
 // fenced code blocks (with a copy button: that's how suggestions travel to the writer),
-// links, lists and quotes. Everything is escaped first; only http(s) links are live.
+// links, lists and quotes. Everything is escaped first; only http(s) links are live, and those to
+// the writer's own text ([label](passage:3): src/passageLinks.ts knows where it is).
 (function () {
     "use strict";
 
@@ -12,18 +13,22 @@
     // No "*" either, so **https://…** stays bold around the link.
     const URL_RE = /https?:\/\/(?:[^\s<>()*]|\([^\s<>()*]*\))+(?:[^\s<>().,;:!?'"*]|\([^\s<>()*]*\))/g;
 
+    const emphasis = (s) => escapeHtml(s)
+        .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
+        .replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, "$1<em>$2</em>")
+        .replace(/(^|[^\w])_([^_\n]+)_(?!\w)/g, "$1<em>$2</em>");
+
     function inline(s) {
         // Pull out code spans and links first, so emphasis can't reach into them.
         const held = [];
         const hold = (html) => `\u0000${held.push(html) - 1}\u0000`;
         s = s.replace(/(`{1,3})([^`\n]+?)\1/g, (_, _t, c) => hold(`<code>${escapeHtml(c)}</code>`));
-        s = s.replace(/\[([^\]\n]+)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)/g, (_, text, url) => hold(`<a data-href="${escapeHtml(url)}">${escapeHtml(text)}</a>`));
+        s = s.replace(/\[([^\]\n]+)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)/g, (_, text, url) => hold(`<a data-href="${escapeHtml(url)}">${emphasis(text)}</a>`));
+        s = s.replace(/\[((?:[^[\]\n]|\[[^[\]\n]*\])+)\]\(passage:(\d+)\)/g, (_, text, id) => hold(`<a data-passage="${id}">${emphasis(text)}</a>`));
         s = s.replace(URL_RE, (url) => hold(`<a data-href="${escapeHtml(url)}">${escapeHtml(url)}</a>`));
-        s = escapeHtml(s)
-            .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
-            .replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, "$1<em>$2</em>")
-            .replace(/(^|[^\w])_([^_\n]+)_(?!\w)/g, "$1<em>$2</em>");
-        return s.replace(/\u0000(\d+)\u0000/g, (_, i) => held[+i]);
+        // (a link's label may hold a code span)
+        const put = (html) => html.replace(/\u0000(\d+)\u0000/g, (_, i) => put(held[+i]));
+        return put(emphasis(s));
     }
 
     function blocks(lines) {
@@ -76,7 +81,7 @@
     }
 
     // Wire copy buttons and links inside a rendered element.
-    function wire(root, { openExternal, copy }) {
+    function wire(root, { openExternal, copy, goTo }) {
         root.querySelectorAll(".copy-btn").forEach((btn) => {
             btn.addEventListener("click", (e) => {
                 e.stopPropagation();
@@ -90,6 +95,13 @@
                 e.preventDefault();
                 e.stopPropagation();
                 openExternal(a.dataset.href);
+            });
+        });
+        root.querySelectorAll("a[data-passage]").forEach((a) => {
+            a.addEventListener("click", (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                goTo(+a.dataset.passage);
             });
         });
     }

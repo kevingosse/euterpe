@@ -196,6 +196,7 @@ function createVscode(bench) {
         return g;
     }
 
+    let decorations = 0;
     const editors = new Map();   // doc uri string -> Editor (one per document is enough here)
     class Editor {
         constructor(document, viewColumn) {
@@ -221,8 +222,13 @@ function createVscode(bench) {
             d._replace(ops.map((o) => ({ start: d.offsetAt(o.range.start), end: d.offsetAt(o.range.end), text: o.text })));
             return true;
         }
-        revealRange() { /* the page scrolls on its own */ }
-        setDecorations() { /* none here */ }
+        revealRange(range) { ui.post({ type: "reveal", uri: this.document.uri.toString(), at: this.document.offsetAt(range.start) }); }
+        /** (one kind at a time, drawn the same: a mark behind the text) */
+        setDecorations(_type, ranges) {
+            const d = this.document;
+            this._marks = ranges.map((r) => r.range ?? r).map((r) => ({ start: d.offsetAt(r.start), end: d.offsetAt(r.end) }));
+            ui.post({ type: "marks", uri: d.uri.toString(), marks: this._marks });
+        }
         show() { /* deprecated */ }
         hide() { /* deprecated */ }
     }
@@ -857,6 +863,7 @@ function createVscode(bench) {
         withProgress,
         setStatusBarMessage: (text) => { ui.post({ type: "status-message", text: String(text) }); return new Disposable(() => ui.post({ type: "status-message", text: "" })); },
         createStatusBarItem,
+        createTextEditorDecorationType: (options) => ({ key: `decoration-${++decorations}`, options, dispose() { /* nothing kept */ } }),
         createOutputChannel,
         createTerminal,
         get terminals() { return [...terminals.values()].map((t) => t.term); },
@@ -1213,6 +1220,15 @@ function createVscode(bench) {
             }
         },
         closeTab(id) { const t = allTabs().find((x) => x._id === id); if (t) { closeTab(t); } },
+        /** A document VS Code lets go of (it does so a while after its last tab closed). */
+        closeDocument(uri) {
+            const d = docs.get(uriOf(uri).toString());
+            if (!d) { return; }
+            docs.delete(d.uri.toString());
+            editors.delete(d.uri.toString());
+            d.isClosed = true;
+            ev.docClose.fire(d);
+        },
         tabs: allTabs,
         webviewMessage(id, message) { panels.get(id)?._receive(message); },
         terminalInput(id, data) { terminals.get(id)?.pty?.handleInput?.(data); },

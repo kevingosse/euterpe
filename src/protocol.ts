@@ -170,6 +170,8 @@ export type FromOverlay =
     | { type: "chat"; text: string; pictures?: PastedPicture[] }
     /** The writer clicked the notes badge: they get the notes it holds (a `notes` message back). */
     | { type: "notes" }
+    /** The writer clicked a link to their own text ([label](passage:<id>), passageLinks.ts): VS Code goes there. */
+    | { type: "passage"; id: number }
     /** The writer asked to end the session from the overlay (its menu, or closing its window). */
     | { type: "close" }
     /** The writer clicked a button on a proposed or offered edit, in the chat or the bubble ("accept": an offer's Apply). */

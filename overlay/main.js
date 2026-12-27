@@ -930,8 +930,9 @@ ipcMain.on("focus-window", () => {
 });
 ipcMain.on("set-focusable", (_ev, on) => setFocusable(!!on));
 ipcMain.on("host", (_ev, s) => onHost(s));
-// Hand the keyboard back to the window the writer came from.
-ipcMain.on("blur-window", () => {
+// Hand the keyboard back to the window the writer came from. (chatStays: the chat is still open, and
+// a click in it takes the keyboard again.)
+ipcMain.on("blur-window", (_ev, chatStays) => {
     if (!alive()) return;
     if (isWindows && win.isFocused()) {
         // Deactivating a window activates the next visible one below it, which for an always-on-top
@@ -940,13 +941,16 @@ ipcMain.on("blur-window", () => {
         // gets the keyboard. (setFocusable(false) deactivates.) In VS Code's window, it's always
         // right above VS Code.
         win.setAlwaysOnTop(false);
-        setFocusable(false);
+        if (chatStays) win.blur();   // (deactivates too)
+        else setFocusable(false);
         if (!tethered()) win.setAlwaysOnTop(true, TOP_LEVEL);
         return;
     }
     if (win.isFocused()) win.blur();
+    if (chatStays && !isMac) return;
     setFocusable(false);
     handBackActivation();
+    if (chatStays) setFocusable(true);
 });
 
 ipcMain.on("quit", () => app.quit());

@@ -80,7 +80,10 @@
 .ed textarea { flex: 1; min-width: 0; border: 0; outline: 0; resize: none; background: transparent; color: var(--vsc-fg); font: inherit; padding: 0 0 0 4px; white-space: pre-wrap; overflow: hidden; tab-size: 4; caret-color: #aeafad; }
 .vsc.light .ed textarea { caret-color: #000; }
 .ed textarea[readonly] { cursor: default; }
-.ed-wrap { flex: 1; min-width: 0; display: flex; }
+.ed-wrap { flex: 1; min-width: 0; display: flex; position: relative; }
+.ed .marks { position: absolute; top: 0; box-sizing: border-box; padding: 0 0 0 4px; white-space: pre-wrap; overflow-wrap: break-word; tab-size: 4; color: transparent; pointer-events: none; }
+.ed .marks mark { background: #ea5c0055; color: transparent; border-radius: 2px; }
+.ed textarea { position: relative; }
 /* a diff */
 .diff { display: flex; font: 13px/19px var(--vsc-mono); overflow: auto; }
 .diff .side { flex: 1; min-width: 0; overflow: hidden; border-right: 1px solid var(--vsc-border); }

@@ -21,6 +21,7 @@ import { ModelApi, OpenAIMind, PlanAuth } from "./openaiMind";
 import { OverlayBridge } from "./overlayBridge";
 import { FromPanelSession, Look, PanelBridge, PanelHost } from "./panel";
 import { Scene } from "./presence";
+import { PassageLinks } from "./passageLinks";
 import { PerceptionReason, PerceptionWriter } from "./perception";
 import { PendingRuns } from "./runs";
 import { choosePersona, Persona } from "./personas";
@@ -119,6 +120,8 @@ export class WritingSession implements vscode.Disposable {
     private opening: (() => OverlayBridge) | null = null;
     private sensors: Sensors | null = null;
     private proposals: EditProposals | null = null;
+    /** The links to the writer's text in what Euterpe says. */
+    private passages: PassageLinks | null = null;
     private tools: McpServer | null = null;
     /** What the session listens to of VS Code's own, until it ends. */
     private readonly watchers: vscode.Disposable[] = [];
@@ -307,6 +310,8 @@ export class WritingSession implements vscode.Disposable {
             },
         });
         this.proposals = proposals;
+        const passages = new PassageLinks(() => this.reading, log);
+        this.passages = passages;
         // The extension's own tools: over MCP for Claude Code, called in place by a mind on an API.
         const ownTools: McpTool[] = [
             ...proposals.tools(),
@@ -423,11 +428,11 @@ export class WritingSession implements vscode.Disposable {
             told = false;
             // (the edits it offered this turn go with its words)
             const offers = proposals.takeOffers();
-            this.notes.update(r.notes);
+            this.notes.update(r.notes, (note) => passages.link(note));
             if (!this.notes.count) { proposals.dropNoteOffers(); }
             // It read what the writer had just written, at their pause, and let them be.
             const looked = view?.reason === "pause" && !view.unchanged && !r.say && !r.action && !offers.length;
-            this.show({ type: "mind", expression: r.expression, say: r.say, notes: this.notes.count, action: r.action, ...(offers.length ? { offers } : {}), ...(looked ? { looked } : {}) });
+            this.show({ type: "mind", expression: r.expression, say: r.say && passages.link(r.say), notes: this.notes.count, action: r.action, ...(offers.length ? { offers } : {}), ...(looked ? { looked } : {}) });
             this.show({ type: "status", state: "idle" });
             this.hooks.onEvent?.({ kind: "response", response: r, turn, reason: view?.reason });
         });
@@ -556,6 +561,17 @@ export class WritingSession implements vscode.Disposable {
         this.show({ type: "notes", text, ...(offers.length ? { offers } : {}) });
     }
 
+    /** The writer clicked a link to their text: there, in their editor, with the keyboard. */
+    private async goTo(id: number): Promise<void> {
+        let there = false;
+        try {
+            there = await this.passages?.open(id) ?? false;
+        } catch (err) {
+            this.hooks.log(`couldn't go to a passage: ${(err as Error).message}`);
+        }
+        if (!there && !this.finished) { this.show({ type: "error", text: "That text isn't there anymore." }); }
+    }
+
     /**
      * The mind's sign-in ended: ask the writer to sign in again, and go on once they have. One ask
      * at a time, unless `again` (they spoke to Euterpe meanwhile).
@@ -649,6 +665,7 @@ export class WritingSession implements vscode.Disposable {
         this.sensors?.dispose();
         this.mind?.dispose();
         this.proposals?.dispose();   // an edit still under review is withdrawn, its diff closed
+        this.passages?.dispose();
         this.tools?.close();
         this.clearSpare();
         this.window?.dispose();
@@ -682,6 +699,7 @@ export class WritingSession implements vscode.Disposable {
                 return;
             }
             case "notes": this.handOverNotes(); return;
+            case "passage": void this.goTo(msg.id); return;
             case "close":
                 this.hooks.log(`writer closed Euterpe from ${from === "panel" ? "the panel" : "its window"}`);
                 void this.end(true);

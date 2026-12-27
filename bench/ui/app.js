@@ -3,7 +3,7 @@
 // a screen to review; Next goes on.
 import { net, connect } from "./net.js";
 import { el, esc, debounce } from "./util.js";
-import { mountWorkbench, W, resetWorkbench, setLight, hideTooltip, render as renderWorkbench, setAuxWidth } from "./workbench.js";
+import { mountWorkbench, W, resetWorkbench, setLight, hideTooltip, render as renderWorkbench, setAuxWidth, holdMarks } from "./workbench.js";
 import { resetWidgets } from "./widgets.js";
 import { resetWebviews, webviewFrame, viewFrame, pickWebviewMenu, webviewMenuShown } from "./webviews.js";
 import { resetElectron, overlayWindow, pickMenu, menuShown, moveCursor } from "./electron.js";
@@ -153,9 +153,10 @@ net.on("checkpoint", (m) => {
 /**
  * While a screen is under review, Euterpe's bubble stays up (as if the pointer rested on it, which
  * holds it on the real overlay too), in VS Code's panel and in its window; it goes on its way when
- * the review does.
+ * the review does. So does the mark on a passage Euterpe's link went to, in the editor.
  */
 function holdBubble(on) {
+    holdMarks(on);
     for (const fw of [viewFrame("euterpe.panel")?.contentWindow, overlayWindow()?.frame.contentWindow]) { holdBubbleIn(fw, on); }
 }
 function holdBubbleIn(fw, on) {
@@ -407,11 +408,12 @@ async function pageAct(fw, where, menus, action, ...args) {
             return true;
         }
         case "click-link": {
-            const links = fw.document.querySelectorAll("#chat-log a[data-href], #bubble a[data-href]");
+            // the last link in Euterpe's words (or the last that reads `text`): to the web, or to the writer's text
+            const links = [...fw.document.querySelectorAll("#chat-log a, #bubble:not(.hidden) a")].filter((a) => !args[0] || a.textContent === args[0]);
             const a = links[links.length - 1];
-            if (!a) { throw new Error("no link in Euterpe's words"); }
+            if (!a) { throw new Error(`no link${args[0] ? ` "${args[0]}"` : ""} in Euterpe's words`); }
             a.click();
-            return a.dataset.href;
+            return a.dataset.href ?? null;
         }
         case "copy-code": {
             const b = [...fw.document.querySelectorAll("#chat-log .copy-btn, #bubble .copy-btn")].pop();

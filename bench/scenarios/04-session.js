@@ -1,7 +1,28 @@
 // Chapter 4: during a session.
 "use strict";
 
-const { startSession, carryOut, chat } = require("./lib");
+const { DRAFT } = require("../host/world");
+const fs = require("fs");
+const { startSession, carryOut, moveOut, chat } = require("./lib");
+
+/** The draft, longer than the window: what Euterpe points at isn't always on screen. */
+const LONG_DRAFT = `${DRAFT}
+${[
+    "## The hunt",
+    "My benchmark ran each allocator in turn, the old one first.",
+    "By the time the new one had its go, the profiler had been watching for a minute.",
+    "I swapped them, and the regression changed sides.",
+    "I ran them in separate processes, and it was gone.",
+    "I went for a walk.",
+    "I came back, and it was still gone.",
+    "Then I read the documentation, which says all of this on its first page.",
+    "## The warm-up",
+    "So teh first runs are slow: the JIT compiles each method as it's called, then compiles the busy ones again, better this time.",
+    "Whoever goes first pays for everyone.",
+    "## What I do now",
+    "One process per benchmark. A warm-up I can see in the numbers. And I ask the profiler first.",
+].join("\n\n")}
+`;
 
 module.exports = {
     id: "session",
@@ -84,6 +105,60 @@ module.exports = {
                 const answered = t.session.response();
                 tt.reply({ expression: "happy", say: "Any time.", notes: [], action: null });
                 await answered;
+            },
+        },
+        {
+            id: "text-links",
+            title: "Links to the writer's text",
+            summary: "What Euterpe points at in the draft is a link: a click goes there.",
+            world: { workspace: { files: { "draft.md": LONG_DRAFT } } },
+            async run(t) {
+                const editor = () => t.vscode.window.activeTextEditor;
+                const atCursor = () => { const d = editor().document; return d.getText().slice(d.offsetAt(editor().selection.active)); };
+                const goes = async (where, text) => {
+                    if (!atCursor().startsWith(text) || !editor().selection.isEmpty) { throw new t.ScenarioError(`${where}: the cursor should be at "${text}", with nothing selected; it's at "${atCursor().slice(0, 60)}"`); }
+                    const m = editor()._marks?.[0];
+                    if (!m || !editor().document.getText().slice(m.start, m.end).startsWith(text)) { throw new t.ScenarioError(`${where}: "${text}" should be marked`); }
+                };
+                await startSession(t);
+                t.mind.reply({
+                    expression: "curious", action: null, notes: ["*teh*, in [the paragraph on the warm-up](text:So teh first runs)."],
+                    say: "After [“which one”](text:to figure out which one), I'd tell them right there: it was the benchmark. [This one](text:words that are nowhere) can wait.",
+                }, { when: (x) => x.kind !== "chat" });
+                const answered = t.session.response();
+                await t.type(" And that was that.", { at: "end" });
+                await answered;
+                await t.wait(300);
+                await t.panel.bubble();
+                await t.screen("bubble", "In the bubble", "The words that name a passage are a link. (Euterpe quotes the passage; one it misquotes stays plain words, like \"This one\" here.)");
+                await t.panel.do("click-link");
+                await t.until(() => /^to figure out/.test(atCursor()), { what: "the cursor to go to the passage" });
+                await goes("the bubble's link", "to figure out which one");
+                await t.wait(400);
+                await t.screen("there", "There", "The editor shows the passage, marked for a couple of seconds, with the cursor before it.");
+                await t.type("Well. ", { at: 0 });
+                await t.panel.do("badge");
+                await t.wait(300);
+                await t.panel.do("click-link", "the paragraph on the warm-up");
+                await t.until(() => /^So teh first/.test(atCursor()), { what: "the cursor to go to the note's passage" });
+                await goes("the note's link", "So teh first runs");
+                await t.wait(400);
+                await t.screen("note", "From a note", "Notes have links too. The writer wrote above the passage meanwhile: the link goes where it is now.");
+                await t.until(() => !editor()._marks.length, { what: "the mark to go" });
+                const d = editor().document, at = d.getText().indexOf("So teh first runs");
+                t.wb.edit(d.uri, at, at + "So teh first runs".length, "");
+                await t.panel.do("click-link", "the paragraph on the warm-up");
+                await t.until(() => /^ are slow/.test(atCursor()), { what: "the cursor to go where the passage was" });
+                await moveOut(t);
+                await t.overlay.do("openChat");
+                await t.overlay.do("click-link", "“which one”");
+                await t.until(() => /^to figure out/.test(atCursor()), { what: "the cursor to go to the passage, from Euterpe's window" });
+                t.closeTab(/draft\.md/);
+                t.wb.closeDocument(d.uri);
+                fs.unlinkSync(d.uri.fsPath);
+                await t.overlay.do("click-link", "“which one”");
+                await t.overlay.chat("isn't there");
+                await t.screen("gone", "Gone", "The draft was deleted meanwhile: the link has nowhere to go, and Euterpe's chat says so.");
             },
         },
         {

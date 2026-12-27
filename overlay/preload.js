@@ -29,7 +29,7 @@ contextBridge.exposeInMainWorld("euterpe", {
     focusWindow: () => ipcRenderer.send("focus-window"),
     setFocusable: (on) => ipcRenderer.send("set-focusable", on),
     host: (state) => ipcRenderer.send("host", state),
-    blurWindow: () => ipcRenderer.send("blur-window"),
+    blurWindow: (chatStays) => ipcRenderer.send("blur-window", !!chatStays),
     quit: () => ipcRenderer.send("quit"),
     onLeave: (cb) => ipcRenderer.on("leave", () => cb()),
     onShown: (cb) => ipcRenderer.on("shown", () => cb()),

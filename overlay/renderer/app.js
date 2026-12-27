@@ -18,7 +18,14 @@
     // Each pixel of the art is avatarScale × avatarScale pixels (euterpe.avatarScale; another comes in a "scale" message).
     let avatarScale = Math.max(1, Math.min(6, Math.round(+params.get("scale") || 3)));
     const CHARS_PER_SEC = 62;
-    const MDX = { openExternal: E.openExternal, copy: E.copy };
+    const MDX = {
+        openExternal: E.openExternal, copy: E.copy,
+        // a link to the writer's own text: VS Code goes there, and so does the keyboard (the chat stays open)
+        goTo(id) {
+            if (!send({ type: "passage", id })) return;
+            if (!PANEL && chatOpen()) E.blurWindow(true);
+        },
+    };
 
     const frameWidth = () => document.documentElement.style.setProperty("--px", `${Math.max(2, Math.round(avatarScale * 0.75))}px`);
     frameWidth();

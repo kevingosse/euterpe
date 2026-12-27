@@ -4,8 +4,8 @@
 // vscode-free, for the tests.
 
 export class HeldNotes {
-    /** The mind's list, as of its last reply. */
-    private held: string[] = [];
+    /** The mind's list, as of its last reply; `shown`: each as the writer reads it. */
+    private held: { note: string; shown: string }[] = [];
     /** Read by the writer, and the mind hasn't heard: a turn already on its way may still list them. */
     private read: string[] = [];
     /** The conversation was summarized: the mind may have lost its list. */
@@ -15,9 +15,14 @@ export class HeldNotes {
         return this.held.length;
     }
 
-    /** The list in the reply of a turn that just ended; notes read while it ran don't come back. */
-    update(notes: readonly string[]): void {
-        this.held = notes.filter((n) => !this.read.includes(n));
+    /**
+     * The list in the reply of a turn that just ended; notes read while it ran don't come back. A new
+     * one is made ready to show there and then (`ready`: its links to the writer's text, passageLinks.ts).
+     */
+    update(notes: readonly string[], ready: (note: string) => string = (n) => n): void {
+        const before = this.held;
+        this.held = notes.filter((n) => !this.read.includes(n))
+            .map((note) => before.find((h) => h.note === note) ?? { note, shown: ready(note) });
     }
 
     /** The writer clicked the badge: the notes as Euterpe says them (Markdown), or null if there are none. */
@@ -25,8 +30,8 @@ export class HeldNotes {
         const notes = this.held;
         if (!notes.length) { return null; }
         this.held = [];
-        this.read.push(...notes);
-        return notes.length === 1 ? notes[0] : notes.map((n) => `- ${n}`).join("\n");
+        this.read.push(...notes.map((n) => n.note));
+        return notes.length === 1 ? notes[0].shown : notes.map((n) => `- ${n.shown}`).join("\n");
     }
 
     /** The conversation was summarized: the mind's next look lists the notes it holds. */
@@ -38,7 +43,7 @@ export class HeldNotes {
     pending(): { lines: string[]; heard: () => void } {
         const read = this.read.length, lost = this.lost;
         const lines: string[] = [];
-        if (lost && this.held.length) { lines.push(`the notes you're holding: ${quoted(this.held)}.`); }
+        if (lost && this.held.length) { lines.push(`the notes you're holding: ${quoted(this.held.map((h) => h.note))}.`); }
         if (read) { lines.push(`the writer clicked your badge and read your notes: ${quoted(this.read)}.`); }
         return { lines, heard: () => { this.read.splice(0, read); if (lost) { this.lost = false; } } };
     }

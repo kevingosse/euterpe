@@ -10,6 +10,8 @@ export const W = {
     tabs: { groups: [], active: 1 },
     docs: new Map(),         // uri -> { uri, fsPath, name, text, languageId, version, dirty }
     selections: new Map(),
+    marks: new Map(),        // uri -> [{ start, end }]
+    holdMarks: null,         // while a screen is under review: the documents whose marks are to go
     status: [],
     windowProgress: [],
     context: {},
@@ -79,6 +81,24 @@ net.on("doc", (m) => {
     if (!ta) { renderEditors(); }
 });
 net.on("selection", (m) => { W.selections.set(m.uri, m); });
+// (marks go by themselves: while a screen is under review, they stay to be seen)
+net.on("marks", (m) => {
+    if (W.holdMarks && !m.marks.length) { W.holdMarks.add(m.uri); return; }
+    W.marks.set(m.uri, m.marks);
+    drawMarks(m.uri);
+});
+export function holdMarks(on) {
+    const gone = W.holdMarks;
+    W.holdMarks = on ? gone ?? new Set() : null;
+    if (!on) { for (const uri of gone ?? []) { W.marks.set(uri, []); drawMarks(uri); } }
+}
+// (once the document's tab has come up)
+net.on("reveal", (m) => { setTimeout(() => {
+    const ta = W.root?.querySelector(`textarea[data-uri="${CSS.escape(m.uri)}"]`), ed = ta?.closest(".ed"), mark = ed?.querySelector(".marks mark");
+    if (!mark) { return; }
+    const r = mark.getBoundingClientRect(), v = ed.getBoundingClientRect();
+    if (r.top < v.top || r.bottom > v.bottom) { ed.scrollTop += r.top - v.top - v.height / 2; }
+}, 120); });
 net.on("statusbar", (m) => { W.status = m.items; renderStatus(); });
 net.on("context", (m) => { W.context = m.keys; renderEditors(); renderAux(); });
 net.on("view", (m) => { if (m.op === "show") { W.views.set(m.viewId, m.id); renderAux(); } });
@@ -112,7 +132,7 @@ net.on("terminal", (m) => {
 
 export function resetWorkbench() {
     W.tabs = { groups: [], active: 1 };
-    W.docs.clear(); W.selections.clear();
+    W.docs.clear(); W.selections.clear(); W.marks.clear();
     W.status = []; W.windowProgress = []; W.context = {};
     W.output = { channels: new Map(), active: null };
     W.terminals.clear();
@@ -307,6 +327,18 @@ function sizeEditor(ta) {
     ta.style.height = `${Math.max(ta.scrollHeight, ta.parentElement?.parentElement?.clientHeight || 0)}px`;
 }
 
+/** Parts of a document the extension marks (setDecorations), behind its text. */
+function drawMarks(uri) {
+    const ta = W.root?.querySelector(`textarea[data-uri="${CSS.escape(uri)}"]`), layer = ta?.parentElement.querySelector(".marks");
+    if (!layer) { return; }
+    const marks = W.marks.get(uri) || [];
+    let html = "", at = 0;
+    for (const m of marks) { html += `${esc(ta.value.slice(at, m.start))}<mark>${esc(ta.value.slice(m.start, m.end))}</mark>`; at = m.end; }
+    layer.innerHTML = marks.length ? html + esc(ta.value.slice(at)) : "";
+    layer.style.left = `${ta.offsetLeft}px`;
+    layer.style.width = `${ta.clientWidth}px`;
+}
+
 function textEditor(tab) {
     const d = W.docs.get(tab.uri);
     const wrap = el("div", { class: "ed", "data-surface": "editor" });
@@ -334,10 +366,11 @@ function textEditor(tab) {
     ta.addEventListener("keydown", (e) => {
         if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); net.host({ type: "doc-save", uri: tab.uri }); }
     });
-    const inner = el("div", { class: "ed-wrap" }, gutter, ta);
+    const inner = el("div", { class: "ed-wrap" }, gutter, el("div", { class: "marks" }), ta);
     wrap.append(inner);
     requestAnimationFrame(() => {
         sizeEditor(ta);
+        drawMarks(tab.uri);
         const s = W.selections.get(tab.uri);
         if (s && document.activeElement !== ta) { ta.selectionStart = Math.min(s.anchor, s.active); ta.selectionEnd = Math.max(s.anchor, s.active); }
     });

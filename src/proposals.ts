@@ -448,7 +448,7 @@ function diffTitle(p: Proposal): string {
     return `${path.basename(p.name)} ↔ Euterpe's edit`;
 }
 
-async function openIfExists(uri: vscode.Uri): Promise<vscode.TextDocument | null> {
+export async function openIfExists(uri: vscode.Uri): Promise<vscode.TextDocument | null> {
     const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
     if (open) { return open; }
     if (uri.scheme !== "file") { return null; }
@@ -461,7 +461,7 @@ async function openIfExists(uri: vscode.Uri): Promise<vscode.TextDocument | null
 }
 
 /** The group where the writer sees `target` (the active editor first), else the active group. */
-function writerColumn(target: vscode.Uri): vscode.ViewColumn {
+export function writerColumn(target: vscode.Uri): vscode.ViewColumn {
     const shows = (e: vscode.TextEditor | undefined): e is vscode.TextEditor =>
         e?.document.uri.toString() === target.toString() && e.viewColumn !== undefined;
     const active = vscode.window.activeTextEditor;
