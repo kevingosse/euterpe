@@ -251,8 +251,31 @@
         if (!typer) return;
         typer.clock?.stop();
         for (const s of typer.slots) { s.shown.data = s.full; s.ghost.remove(); }
+        for (const b of typer.boxes) { b.el.classList.remove("ahead"); b.el.style.clipPath = ""; }
         typer = null;
         typingEndsAt = Date.now();
+    }
+    // What shows without words of its own (a code span's gray, a code block, a quote's bar, a
+    // list's bullets), each with the number of characters before it.
+    function boxesOf(root, nodes) {
+        return [...root.querySelectorAll("code, pre, blockquote, li")].map((el) => {
+            const before = nodes.filter((n) => el.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_PRECEDING);
+            const css = getComputedStyle(el);
+            return {
+                el, at: before.reduce((n, t) => n + t.data.length, 0),
+                byLine: el.matches("pre, blockquote"), line: parseFloat(css.lineHeight), top: parseFloat(css.paddingTop), bottom: parseFloat(css.paddingBottom),
+            };
+        });
+    }
+    // These come with their words: not before the first one, and a block grows a line at a time
+    // (a code span's gray follows its letters: the rest of it is a ghost of its own).
+    function showBoxes(boxes, shown, ghost) {
+        for (const b of boxes) {
+            b.el.classList.toggle("ahead", shown <= b.at);
+            if (!b.byLine) continue;
+            const line = ghost && b.el.contains(ghost) ? Math.round((ghost.offsetTop - b.top) / b.line) + 1 : 0;
+            b.el.style.clipPath = line ? `inset(0 0 ${Math.max(0, b.el.offsetHeight - b.top - line * b.line - b.bottom)}px)` : "";
+        }
     }
     // The bubble writes itself out while Clawd's mouth moves. The untyped rest is kept as
     // invisible text, so the bubble has its final size from the first frame.
@@ -271,11 +294,13 @@
         bubbleText = text;
         if (PANEL) layout();   // (Clawd may make room for it)
         else positionBubble();
-        const slots = textNodes(bubbleContent).map((node) => {
-            const ghost = document.createElement("span");
+        const nodes = textNodes(bubbleContent), boxes = boxesOf(bubbleContent, nodes);
+        const slots = nodes.map((node) => {
+            const code = node.parentElement.closest("code");
+            const ghost = document.createElement(code ? "code" : "span");
             ghost.className = "ghost";
             ghost.textContent = node.data;
-            node.after(ghost);
+            (code || node).after(ghost);
             const full = node.data;
             node.data = "";
             return { shown: node, ghost, full };
@@ -295,8 +320,9 @@
                 left -= s.full.length;
             }
             if (shown >= total) stopTyping();
+            else showBoxes(boxes, shown, slots.find((s) => s.ghost.textContent)?.ghost);
         };
-        const mine = typer = { slots, clock: null };
+        const mine = typer = { slots, boxes, clock: null };
         mine.clock = C.ticker(30, step);
         if (typer !== mine) mine.clock.stop();   // (all written at its first step)
         scheduleHide();

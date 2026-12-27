@@ -213,7 +213,13 @@ body.drop-here { box-shadow: inset 0 0 0 2px var(--vscode-focusBorder, var(--acc
 #bubble-content::-webkit-scrollbar { width: 5px; }
 #bubble-content::-webkit-scrollbar-thumb { background: rgba(43, 34, 51, 0.35); }
 #bubble-content p + p, #bubble-content p + pre, #bubble-content pre + p { margin-top: 6px; }
-#bubble-content .ghost { visibility: hidden; }
+/* while the bubble writes itself out (app.js, "showBubble"): what's still to come takes its room
+   unseen, and a code span's gray ends at its last letter so far */
+#bubble-content .ghost, #bubble-content .ahead { visibility: hidden; }
+#bubble-content code.ahead, #bubble-content code.ghost:empty { display: none; }
+#bubble-content code:not(.ahead):has(+ code.ghost:not(:empty)) { margin-right: -3px; }
+#bubble-content code:not(.ahead) + code.ghost { padding-left: 0; }
+#bubble-content blockquote { position: relative; }
 /* what went wrong, said with the chat closed (app.js, "error") */
 #bubble.error #bubble-content { color: #8f2f3a; font-style: italic; }
 /* what she waits for, asleep while the session gets ready (app.js, "sleep") */
