@@ -7,7 +7,7 @@ import { assemblePrompt, breaksTheIce, haveMet, markMet, MET_FILE, platformName 
 import { CADENCE } from "../reading";
 
 const FILL = {
-    firstMeeting: "", persona: "Be kind.", memoryDir: "C:\\Users\\writer\\.euterpe", platform: "Windows (x64)", editor: "Visual Studio Code",
+    firstMeeting: "", inPanel: true, persona: "Be kind.", memoryDir: "C:\\Users\\writer\\.euterpe", platform: "Windows (x64)", editor: "Visual Studio Code",
     cadence: CADENCE.text, body: "a small ghost; you float", mascotGuide: "C:\\ext\\docs\\mascots.md",
     web: "fetch web pages", fileTools: "write_file or edit_file",
 };
@@ -35,7 +35,7 @@ test("the first meeting's part is there on a first meeting only, without a blank
     const first = assemblePrompt(template, { ...FILL, firstMeeting: meeting });
     const later = assemblePrompt(template, FILL);
     assert.doesNotMatch(first, /\{\{[A-Z_]+\}\}/);
-    assert.ok(first.includes(`\n\n${meeting.trim()}\n\n## Your memory`));
+    assert.ok(first.includes(`\n\n${meeting.replace(/\r/g, "").trim().replace("{{IN_PANEL}}", "")}\n\n## Your memory`));
     assert.ok(!later.includes(meeting.trim().split("\n")[0]));
     assert.match(later, /\S\n\n## Your memory/);
     for (const prompt of [first, later]) { assert.doesNotMatch(prompt.replace(/\r/g, ""), /\n\n\n/); }
@@ -46,6 +46,18 @@ test("the first meeting's part has its blanks filled, and leaves no trace when i
     assert.equal(assemblePrompt(template, FILL), "Rules.\r\n\r\n## Memory\r\n");
     assert.equal(assemblePrompt(template, { ...FILL, firstMeeting: "## Hello\r\n\r\nYou write in {{EDITOR}}.\r\n" }),
         "Rules.\r\n\r\n## Hello\n\nYou write in Visual Studio Code.\n\n## Memory\r\n");
+});
+
+test("the first hello says she can be dragged out of the panel, unless she's out already", () => {
+    const template = fs.readFileSync(path.join(MIND, "system-prompt.md"), "utf8");
+    const meeting = fs.readFileSync(path.join(MIND, "first-meeting.md"), "utf8");
+    const inside = assemblePrompt(template, { ...FILL, firstMeeting: meeting, inPanel: true });
+    const out = assemblePrompt(template, { ...FILL, firstMeeting: meeting, inPanel: false });
+    assert.match(inside, /\n- \*\*Your hello says they can drag you out\.\*\*/);
+    assert.doesNotMatch(out, /drag you out/);
+    assert.doesNotMatch(out, /\{\{[A-Z_]+\}\}/);
+    // (only that line goes)
+    assert.equal(inside.split("\n").length - out.split("\n").length, 1);
 });
 
 test("Euterpe and the writer have met once it has answered something they did, remembered in its home", () => {

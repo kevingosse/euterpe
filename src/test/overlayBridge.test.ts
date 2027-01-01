@@ -209,14 +209,14 @@ test("a window waiting for Euterpe opens hidden, and once it's up does only the 
     h.bridge.control({ type: "take-over", at, drag: true });
     h.bridge.control({ type: "standby" });
     h.bridge.control({ type: "panel-rect", rect });
-    h.bridge.control({ type: "take-over", at: { ...at, sx: 900 }, drag: false });
+    h.bridge.control({ type: "take-over", at: { ...at, sx: 900 }, drag: false, pop: true });
     await h.bridge.start();
     await h.until("the window", () => h.count(/^overlay connected$/) === 1);
     await h.until("what it's to do", () => h.got().some((m) => m.type === "take-over"));
     assert.equal(h.count(/^standby yes$/), 1);
     const first = h.got();
     assert.equal(first[0].type, "history");
-    assert.deepEqual(first.slice(1), [{ type: "panel-rect", rect }, { type: "take-over", at: { ...at, sx: 900 }, drag: false }]);
+    assert.deepEqual(first.slice(1), [{ type: "panel-rect", rect }, { type: "take-over", at: { ...at, sx: 900 }, drag: false, pop: true }]);
     // (the session's scene is the session's: what the window is told isn't recorded there)
     h.bridge.send({ type: "user-echo", text: "Hello?" });
     const kept = scene.snapshot();

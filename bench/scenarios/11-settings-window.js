@@ -42,6 +42,14 @@ module.exports = {
                 await t.screen("top", "The top, and the personas", "Its header and state, the mind's switch (everything below follows it), the sections, then the personas: the current one framed. Every change saves at once.");
                 await t.webview.do("scroll", "#mascot");
                 await t.screen("mascot", "The mascot", "The body Euterpe wears, moving at its real size, going through its moods (named below it), then all the mascots. Pointing at one makes it look at you.");
+                await t.webview.do("scroll", "#window");
+                await t.screen("window", "The window", "Where Euterpe goes out of its panel: in VS Code's window, or anywhere. Euterpe asks the same the first time it's out.");
+                await t.webview.do("click", '[data-set="stayInWindow"][data-value="false"]');
+                await t.until(() => t.world.config.user["euterpe.stayInWindow"] === false, { what: "the setting" });
+                await t.wait(400);
+                await t.screen("anywhere", "Anywhere", "One click, saved.");
+                await t.webview.do("click", '[data-set="stayInWindow"][data-value="true"]');
+                await t.until(() => !("euterpe.stayInWindow" in t.world.config.user), { what: "the default back" });
                 await t.webview.do("scroll", "#mind");
                 await t.screen("mind", "The mind", "The model (Euterpe's picks, and any other by name) and the effort.");
                 for (const effort of ["medium", "high", "xhigh"]) {

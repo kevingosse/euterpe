@@ -111,6 +111,7 @@ window.Clawd = window.Clawd || {};
         lookAt(x, y, t) { this.mouse = { x, y, t }; }
         lookClear() { this.mouse = null; }
         dragStart(t) {
+            if (this.drag) this.dragEnd(t);   // (picked up again in mid-air)
             this.drag = { t0: t, t1: null, samples: [[t, 0, 0]], maxV: 0, shakes: 0, lastDir: 0 };
             this.drags.push(this.drag);
             if (this.drags.length > 4) this.drags.shift();

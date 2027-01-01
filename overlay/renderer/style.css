@@ -234,6 +234,27 @@ body.drop-here { box-shadow: inset 0 0 0 2px var(--vscode-focusBorder, var(--acc
 #bubble .offer.settled .proposal-title { font-weight: 400; }
 #bubble .offer.accepted { color: #3d7a2f; }
 
+/* the first time out of the panel: where she goes (app.js, askPlace) */
+#bubble-content:not(.hidden) + #bubble-offers:has(.question) { padding-top: 0; border-top: none; }
+#bubble .question { display: flex; flex-direction: column; gap: 9px; padding: 2px 2px 0; }
+#bubble .choice {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 6px 10px 7px;
+    border: none;
+    background: var(--accent);
+    color: var(--on-accent);
+    font: 12px/1.35 var(--ui-font);
+    text-align: left;
+    cursor: pointer;
+    box-shadow: 0 -2px 0 0 var(--accent-dk), 0 2px 0 0 var(--accent-dk), -2px 0 0 0 var(--accent-dk), 2px 0 0 0 var(--accent-dk);
+}
+#bubble .choice strong { font-size: 13px; font-weight: 600; }
+#bubble .choice:hover { background: var(--accent-lt); color: var(--ink); }
+#bubble .question p { font-size: 11.5px; color: #6b6158; }
+#bubble .to-settings { border: none; background: none; color: var(--accent-dk); font: inherit; text-decoration: underline; cursor: pointer; }
+
 /* ---------- notes badge ---------- */
 
 #notes-badge {

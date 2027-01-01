@@ -668,6 +668,8 @@ function runDevScript() {
 ipcMain.on("initial-mascot", (ev) => { ev.returnValue = initialMascot; });
 ipcMain.on("fallback-mascot", (ev) => { ev.returnValue = fallbackMascot; });
 ipcMain.on("initial-place", (ev) => { ev.returnValue = placement(); });
+// Can she stay in VS Code's window here (whatever the setting)? Where she can't, there's nothing to ask.
+ipcMain.on("can-stay", (ev) => { ev.returnValue = !!openHosts(); });
 
 ipcMain.on("set-ignore-mouse", (_ev, ignore) => {
     if (alive() && !offscreen) win.setIgnoreMouseEvents(!!ignore, { forward: true });
@@ -897,6 +899,11 @@ ipcMain.on("show-context-menu", () => {
         { label: "Talk to Euterpe", click: () => send("talk") },
         { label: "Back to the corner", click: backToCorner },
         { label: "Back to the panel", click: () => send("panel") },
+        // (euterpe.stayInWindow: the extension sets it, and says so)
+        ...(openHosts() ? [
+            { type: "separator" },
+            { label: "Stay in VS Code's window", type: "checkbox", checked: stay, click: () => alive() && win.webContents.send("stay", !stay) },
+        ] : []),
         { type: "separator" },
         { label: "End writing session", click: () => send("close") },
     ]);

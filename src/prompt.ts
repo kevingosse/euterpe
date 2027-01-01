@@ -6,6 +6,8 @@ import type { PerceptionReason } from "./perception";
 export interface PromptFill {
     /** mind/first-meeting.md until Euterpe and the writer have met (haveMet); else "". */
     firstMeeting: string;
+    /** She wakes in VS Code's panel, not already out of it: the first meeting says she can be dragged out (its {{IN_PANEL}} line). */
+    inPanel: boolean;
     /** The persona's Markdown. */
     persona: string;
     /** Euterpe's home: memory and working directory. */
@@ -30,7 +32,8 @@ export interface PromptFill {
 export function assemblePrompt(template: string, fill: PromptFill): string {
     // The first meeting's part first, so the blanks in it are filled too. Any other time, its line
     // goes, with the blank line after it.
-    const meeting = fill.firstMeeting.replace(/\r\n/g, "\n").trim();
+    const meeting = fill.firstMeeting.replace(/\r\n/g, "\n").trim()
+        .replace(/^.*\{\{IN_PANEL\}\}.*(?:\n|$)/gm, (line) => (fill.inPanel ? line.replace("{{IN_PANEL}}", "") : ""));
     // Replacement functions, so a `$&` or `$1` in a persona stays as written.
     return template
         .replace(/^\{\{FIRST_MEETING\}\}[ \t]*\r?\n(?:[ \t]*\r?\n)?/m, () => (meeting ? `${meeting}\n\n` : ""))

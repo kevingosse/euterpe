@@ -199,6 +199,7 @@ function showMenu(m) {
     m.items.forEach((it, i) => {
         if (it.type === "separator") { node.append(el("div", { class: "sep" })); return; }
         const row = el("div", { class: it.enabled ? "" : "dis", "data-role": "menu-item", "data-menu-label": it.label, ...(it.roleLabel ? { "data-vscode": "1", title: "Electron's own label for this menu role" } : {}) }, it.label);
+        if (it.type === "checkbox") { row.classList.add("check"); row.classList.toggle("on", !!it.checked); }
         row.addEventListener("click", (e) => { e.stopPropagation(); if (it.enabled) { closeMenu(i); } });
         node.append(row);
     });

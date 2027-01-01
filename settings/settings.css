@@ -527,6 +527,15 @@ input::placeholder { color: var(--vscode-input-placeholderForeground); }
     height: auto;
     image-rendering: pixelated;
 }
+/* where Euterpe goes, acted out at the top of its card (scenes.js) */
+.scene-slot {
+    display: block;
+    height: 152px;
+    margin: -12px -14px 9px;
+    overflow: hidden;
+    line-height: 0;
+}
+.scene { display: block; image-rendering: pixelated; }
 .stage-row {
     display: flex;
     flex-wrap: wrap;

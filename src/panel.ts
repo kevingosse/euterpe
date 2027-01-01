@@ -17,8 +17,6 @@ import { ArrivalAt, FromOverlay, FromPanel, HomeState, PanelMode, PanelRect, ToO
 export const PANEL_VIEW = "euterpe.panel";
 /** Where the writer put Clawd down in it last (globalState). */
 const SPOT = "euterpe.panelSpot";
-/** Let go out of the panel this long before her window could come: she stays in the panel. */
-const STALE_DROP_MS = 5_000;
 
 type Spot = { fx: number; fy: number };
 type Worn = { id: string; pack: object | null };
@@ -73,9 +71,8 @@ export class PanelHost implements vscode.WebviewViewProvider {
     private home: HomeState = { state: "asleep", problem: null };
     /** Where the page is on the screen, as it last said. */
     rect: PanelRect | null = null;
-    /** Picked up asleep: what the session that wakes her hears once it's there, and when it was last said. */
+    /** Picked up asleep: what the session that wakes her hears once it's there. */
     private carried: FromPanel[] = [];
-    private carriedAt = 0;
 
     constructor(private readonly state: vscode.Memento, private readonly hooks: HomeHooks) {}
 
@@ -127,7 +124,10 @@ export class PanelHost implements vscode.WebviewViewProvider {
     /** What the panel says of the session to come, or of what stands in the way of this one. */
     setHome(home: Partial<HomeState>): void {
         this.home = { ...this.home, ...home };
-        if (this.home.state === "asleep" && !this.bridge) { this.carried = []; }
+        if (this.home.state === "asleep" && !this.bridge && this.carried.length) {
+            this.carried = [];
+            this.post({ type: "put-down" });   // (no session came: no window will)
+        }
         this.post({ type: "home", home: this.home });
     }
 
@@ -138,14 +138,11 @@ export class PanelHost implements vscode.WebviewViewProvider {
         old?.lost();
         if (this.view && lookKey(bridge.look) !== this.worn) { this.render(bridge.look); }
         else if (this.ready) { bridge.opened(); }
-        // (she was carried out of the panel to wake her: her window takes her there. The last time
-        // she was picked up is the one that counts, and not if they let her go a while ago, waking
-        // took that long: she stays in the panel.)
+        // (she was carried out of the panel to wake her: her window takes her there, however long
+        // ago they let go: she's been straining against the panel's edge since. The last time she was
+        // picked up is the one that counts.)
         const carried = this.carried.splice(0);
-        const gesture = carried.slice(Math.max(0, carried.map((m) => m.type).lastIndexOf("carry")));
-        const stale = gesture[gesture.length - 1]?.type === "drop" && Date.now() - this.carriedAt > STALE_DROP_MS;
-        if (stale) { this.hooks.log("let go out of the panel a while ago: she wakes in it"); }
-        else { for (const m of gesture) { bridge.receive(m); } }
+        for (const m of carried.slice(Math.max(0, carried.map((m) => m.type).lastIndexOf("carry")))) { bridge.receive(m); }
         if (reveal) { await this.reveal(); }
     }
 
@@ -153,6 +150,7 @@ export class PanelHost implements vscode.WebviewViewProvider {
     detach(bridge: PanelBridge): void {
         if (this.bridge !== bridge) { return; }
         this.bridge = null;
+        this.post({ type: "put-down" });
         this.post({ type: "home", home: this.home });
         this.refreshLook();
     }
@@ -228,22 +226,18 @@ export class PanelHost implements vscode.WebviewViewProvider {
         // moment), should they carry her out of the panel.
         switch (msg.type) {
             case "carry":
-                if (this.carried.length || this.hooks.pickedUp()) { this.carry(msg); }
+                if (this.carried.length || this.hooks.pickedUp()) { this.carried.push(msg); }
                 return;
             case "out": {
                 const at = validAt(msg.at);
-                if (at && this.carried.length) { this.carry({ type: "out", at }); }
+                if (at && this.carried.length) { this.carried.push({ type: "out", at }); }
                 return;
             }
             case "in": case "drop":
-                if (this.carried.length) { this.carry(msg); }
+                if (this.carried.length) { this.carried.push(msg); }
+                else if (msg.type === "drop") { this.post({ type: "put-down" }); }   // (no session on the way)
                 return;
         }
-    }
-
-    private carry(msg: FromPanel): void {
-        this.carried.push(msg);
-        this.carriedAt = Date.now();
     }
 }
 
@@ -292,6 +286,11 @@ export class PanelBridge extends EventEmitter implements Presence {
     /** Carried over the panel from her window, or off it. */
     over(on: boolean): void {
         this.post({ type: "over", on });
+    }
+
+    /** Let go out of the panel, and no window comes for her: she stays in it. */
+    putDown(): void {
+        this.post({ type: "put-down" });
     }
 
     wear(mascot: Worn): void {

@@ -279,7 +279,9 @@
     }
     // The bubble writes itself out while Clawd's mouth moves. The untyped rest is kept as
     // invisible text, so the bubble has its final size from the first frame.
-    function showBubble(text, offers = [], error = false) {
+    function showBubble(text, offers = [], error = false, question = null) {
+        // (she's asking something: this waits for the answer)
+        if (asking && !question) { holdForAnswer({ text, offers, error }); return; }
         clearTimeout(hideTimer);
         bubble.classList.remove("waiting");
         stopTyping();
@@ -287,8 +289,8 @@
         bubble.classList.toggle("error", error);
         bubbleContent.innerHTML = MD.render(text);
         bubbleContent.classList.toggle("hidden", !text);
-        bubbleOffers.replaceChildren(...offers.map((o) => proposalView(o.id, true)));
-        bubbleOffers.classList.toggle("hidden", !offers.length);
+        bubbleOffers.replaceChildren(...offers.map((o) => proposalView(o.id, true)), ...(question ? [question] : []));
+        bubbleOffers.classList.toggle("hidden", !offers.length && !question);
         MD.wire(bubbleContent, MDX);
         bubbleContent.scrollTop = 0;
         bubbleText = text;
@@ -330,7 +332,7 @@
     // Hide once the bubble has finished typing plus its reading time, never mid-sentence.
     function scheduleHide(minSeconds = 0) {
         clearTimeout(hideTimer);
-        if (bubble.classList.contains("waiting")) return;   // (till she wakes)
+        if (asking || bubble.classList.contains("waiting")) return;   // (till they answer, till she wakes)
         const typingLeft = Math.max(0, typingEndsAt - Date.now()) / 1000;
         const delay = Math.max(minSeconds, typingLeft + readingTime(bubbleText));
         hideTimer = setTimeout(() => hideBubble(), delay * 1000);
@@ -346,12 +348,12 @@
     }
     bubble.addEventListener("click", (e) => {
         if (e.target.closest("a, .copy-btn, #bubble-offers") || window.getSelection().toString()) return;
-        typer ? stopTyping() : hideBubble();
+        typer ? stopTyping() : asking ? answered() : hideBubble();
     });
     bubble.addEventListener("mouseenter", () => clearTimeout(hideTimer));
     // brushing past it shouldn't cut a long message short: at least 5 s more, and never mid-typing
     bubble.addEventListener("mouseleave", () => {
-        if (bubble.classList.contains("hidden") || bubble.classList.contains("waiting")) return;
+        if (asking || bubble.classList.contains("hidden") || bubble.classList.contains("waiting")) return;
         clearTimeout(hideTimer);
         const typingLeft = Math.max(0, typingEndsAt - Date.now()) / 1000;
         hideTimer = setTimeout(() => hideBubble(), Math.max(5, typingLeft + 5) * 1000);
@@ -365,6 +367,89 @@
         }
         for (const o of offers) showProposal({ ...o, state: "offered" });
         if (!chatOpen()) showBubble(text, offers);
+    }
+
+    // ---------- where she goes, out of the panel ----------
+    // The first time she's out of it (the extension knows: "ask-place"), she asks, once she's put
+    // down: in VS Code's window, or anywhere (euterpe.stayInWindow)? What she says meanwhile waits
+    // for the answer, or till the question has been up long enough to be read. Without one, she goes
+    // where the setting says.
+    const PLACES = [
+        [true, "In VS Code's window", "I stay within the window, and get minimized with it"],
+        [false, "Anywhere, always on top", "I live on your desktop, you can drag me over any window"],
+    ];
+    const ASKED_MS = 30_000, LANDING_MS = 500;
+    let asking = null;   // { since: when the question came up (0: not yet), held: what waits for the answer, mood: hers before it }
+    let stays = null;    // euterpe.stayInWindow, as the extension last said
+    let askTimer = null;
+    function askPlace() {
+        if (PANEL || leaving || asking || !E.canStay()) return;
+        asking = { since: 0, held: null, mood: null };
+        askSoon();
+    }
+    function askSoon() {
+        setTimeout(() => {
+            if (!asking || leaving || dragging || chatOpen()) return;   // (once she's put down, once the chat closes)
+            if (asking.since && !bubble.classList.contains("hidden")) return;
+            const t = now();
+            if (!asking.since) {
+                asking.since = Date.now();
+                asking.mood = asleep ? "sleepy" : director.expressionAt(t);
+                director.setExpression("curious", t, { hold: true });
+            }
+            const text = "Where do you want me?";
+            director.talk(t, talkDuration(text));
+            showBubble(text, [], false, placeView());
+            if (asking.held) holdForAnswer(asking.held);
+        }, LANDING_MS);
+    }
+    function placeView() {
+        const div = document.createElement("div");
+        div.className = "question";
+        for (const [stay, name, what] of PLACES) {
+            const b = document.createElement("button");
+            b.className = "choice";
+            b.dataset.stay = String(stay);
+            b.innerHTML = "<strong></strong><span></span>";
+            b.firstChild.textContent = name;
+            b.lastChild.textContent = what;
+            b.addEventListener("click", () => answered({ stay }));
+            div.append(b);
+        }
+        const p = document.createElement("p"), a = document.createElement("button");
+        a.className = "to-settings";
+        a.textContent = "settings";
+        a.addEventListener("click", () => answered({ settings: true }));
+        p.append("You can change it later in the ", a, ".");
+        div.append(p);
+        return div;
+    }
+    function holdForAnswer(what) {
+        asking.held = what;
+        clearTimeout(askTimer);
+        if (!asking.since) return;
+        const wait = () => {
+            if (!asking) return;
+            if (bubble.matches(":hover")) { askTimer = setTimeout(wait, 3000); return; }   // (they're at it)
+            answered();
+        };
+        askTimer = setTimeout(wait, Math.max(0, asking.since + ASKED_MS - Date.now()));
+    }
+    // stay: the writer's answer; settings: they'd rather see the settings; neither: none.
+    function answered({ stay, settings = false } = {}) {
+        if (!asking) return;
+        const { held, mood } = asking, t = now();
+        dropQuestion();
+        send(typeof stay === "boolean" ? { type: "stay", stay } : { type: "place-asked", settings });
+        if (asleep) director.setExpression("sleepy", t, { hold: true });
+        else if (mood && mood !== "sleepy") director.setExpression(mood, t, { hold: mood === "reading" });
+        if (held && !chatOpen()) showBubble(held.text, held.offers, held.error);
+        else if (asleep && waitingFor) showWaiting();
+        else hideBubble();
+    }
+    function dropQuestion() {
+        clearTimeout(askTimer);
+        asking = null;
     }
 
     // ---------- chat log ----------
@@ -506,6 +591,7 @@
         const wasOpen = chatOpen();
         panel.classList.remove("hidden");
         hideBubble(true);
+        if (asking) asking.held = null;   // (it's in the chat)
         layout();
         scrollLog();
         E.setFocusable(true);
@@ -527,6 +613,7 @@
             E.blurWindow();   // the keyboard goes back to the editor
         }
         if (PANEL) layout();   // Clawd grows back
+        if (asking) askSoon();
         refreshIgnore(true);
     }
     let lastToggle = 0;
@@ -542,6 +629,7 @@
         switch (msg.type) {
             case "mind":
                 setThinking(false, true);
+                if (asking) asking.mood = null;   // (this one is hers now)
                 // a mood repeated in silence is the mind keeping its face steady, not a new feeling
                 director.setExpression(msg.expression || "neutral", t, { fresh: !!(msg.say || msg.action) });
                 if (msg.action) director.play(msg.action, t);
@@ -606,7 +694,7 @@
                 document.body.classList.toggle("drop-here", !!msg.on);
                 break;
             case "take-over":
-                takeOver(msg.at, !!msg.drag);
+                takeOver(msg.at, !!msg.drag, !!msg.pop);
                 break;
             case "drop":
                 if (dragging) endClawdDrag();
@@ -625,6 +713,15 @@
             case "host":
                 // VS Code's focus and euterpe.stayInWindow: main.js keeps the window in VS Code's
                 E.host?.({ focused: !!msg.focused, stay: msg.stay !== false });
+                // (set elsewhere while she was asking: that's the answer)
+                if (asking && stays !== null && stays !== (msg.stay !== false)) answered();
+                stays = msg.stay !== false;
+                break;
+            case "ask-place":
+                askPlace();
+                break;
+            case "put-down":
+                endStrain();
                 break;
         }
     }
@@ -664,6 +761,7 @@
         } else if (asleep) {
             asleep = false;
             waitingFor = null;
+            if (asking) asking.mood = null;
             // (in the panel, she wakes as its mode changes)
             if (!PANEL) {
                 director.play("stretch", t);
@@ -676,6 +774,7 @@
         else showWaiting();
     }
     function showWaiting() {
+        if (asking) return;
         if (asleep && waitingFor) {
             showBubble(`Waiting for ${waitingFor}…`);
             stopTyping();
@@ -730,6 +829,7 @@
             if (at && Number.isFinite(at.cx) && Number.isFinite(at.cy)) standAt(at.cx, at.cy);
         } else if (m === "away") {
             // in her window: the panel keeps the chat
+            endStrain();
             stageEl.style.visibility = "hidden";
             hideBubble(true);
             openChat(false);
@@ -769,6 +869,7 @@
         layout();
     }
     function fallAsleep() {
+        endStrain();
         setMode("asleep");
         setTimeout(() => E.quit(), 1300);
     }
@@ -788,7 +889,10 @@
     // window with the pointer until the panel says they let go ("drop"). Once the window's on
     // screen, the panel hears it and lets her go: an instant with both, never none.
     let taking = false;
-    function takeOver(at, drag) {
+    // pop: they let go before it was there, and she's been straining against the panel's edge since:
+    // out she pops, where they let go, and lands.
+    const POP_MS = 450;
+    function takeOver(at, drag, pop = false) {
         if (PANEL || leaving || (!at && drag)) return;
         hideBubble(true);
         stageEl.style.visibility = "";
@@ -798,6 +902,10 @@
             dropping = null;
             director.dragStart(now());
             director.popOut(now());   // (through the panel's edge at last)
+        } else if (pop) {
+            director.dragStart(now());
+            director.popOut(now());
+            setTimeout(() => { if (!dragging) director.dragEnd(now()); }, POP_MS);
         }
         taking = true;
         E.takeOver(at, drag);
@@ -816,6 +924,7 @@
         taking = false;
         if (dragging) { dragging = false; press = null; director.dragEnd(now()); }
         dropping = null;
+        dropQuestion();   // (asked again the next time she's out)
         stageEl.style.visibility = "hidden";
         hideBubble(true);
         E.standby();
@@ -930,6 +1039,7 @@
     function leave(instant = false) {
         if (leaving) return;
         leaving = true;
+        dropQuestion();
         if (instant) {
             document.body.style.visibility = "hidden";
             hideBubble(true);
@@ -1071,16 +1181,19 @@
         press = null;
         if (!dragging) return;
         dragging = false;
-        // shaken: as the director sees it (dizzy, see its drop)
-        const d = director.dragEnd(now()), shaken = !!d && d.shakes >= 3;
         if (PANEL && outside) {
-            // let go out of the panel: her window puts her down there (it says where, and how)
+            // let go out of the panel: her window puts her down there (it says where, and how). Till
+            // it has come, letting go changes nothing to what they see: she strains on.
             outside = false;
             const at = e && Number.isFinite(e.screenX) && carry ? outAt(e) : null;
             carry = null;
+            if (mode === "away") director.dragEnd(now());
+            else straining = true;
             send({ type: "drop", at });
             return;
         }
+        // shaken: as the director sees it (dizzy, see its drop)
+        const d = director.dragEnd(now()), shaken = !!d && d.shakes >= 3;
         if (PANEL) {
             const moved = !!carry && Math.hypot(feet.x - carry.x0, feet.y - carry.y0) >= MOVED;
             carry = null;
@@ -1090,6 +1203,15 @@
             dropping = { shaken };
             E.dragEnd();
         }
+    }
+    // Let go past the panel's edge before her window was up: she strains against it till the window
+    // has her, or none will come, or she's picked up again.
+    let straining = false;
+    function endStrain() {
+        if (!straining) return;
+        straining = false;
+        director.dragEnd(now());
+        E.saveSpot(spot);
     }
     // The mind hears where the writer put Clawd, and whether they shook him (handling.ts). Where
     // is main.js's to say in a window of his own ("dropped"); in a panel, it's the page's.
@@ -1103,6 +1225,7 @@
         if (into) send({ type: "into-panel", cx: into.cx, cy: into.cy });
         else if (dropping) carried(dropping.shaken, to || null);
         dropping = null;
+        if (asking && !into) askSoon();
     });
     // Clawd's body as fractions of the panel
     function inPanel() {
@@ -1166,6 +1289,7 @@
         if (Math.hypot(e.screenX - press.x, e.screenY - press.y) > 4) {
             dragging = true;
             dropping = null;
+            endStrain();
             if (PANEL) carryStart(e);
             else E.dragStart();
             director.dragStart(now());
@@ -1177,6 +1301,7 @@
         else {
             press = null;
             director.boop(now());
+            if (straining) return;   // (she's on her way out)
             if (PANEL && mode === "asleep") send({ type: "wake" });
             else toggleChat();
         }
@@ -1258,6 +1383,7 @@
         else if (cmd === "close") { if (!send({ type: "close" })) leave(); }
         else if (cmd === "panel") send({ type: "panel" });
     });
+    E.onStay?.((stay) => { if (asking) answered({ stay }); else send({ type: "stay", stay }); });
 
     // ---------- demo (npm run demo): a scripted tour, no VS Code needed ----------
     function demoReply() {

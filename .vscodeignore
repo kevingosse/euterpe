@@ -19,5 +19,6 @@
 !overlay/tether.js
 !overlay/renderer/**
 !settings/settings.js
+!settings/scenes.js
 !settings/settings.css
 !electron/**

@@ -211,7 +211,7 @@ const Menu = {
                 menus.set(id, { items: template, callback: opts.callback, window: opts.window });
                 toPage({
                     op: "menu", menu: id, win: opts.window?.id, at: cursor,
-                    items: template.map((i) => ({ label: i.label ?? ROLE_LABELS[i.role] ?? i.role, role: i.role, type: i.type || "normal", enabled: i.enabled !== false, roleLabel: !i.label && !!i.role })),
+                    items: template.map((i) => ({ label: i.label ?? ROLE_LABELS[i.role] ?? i.role, role: i.role, type: i.type || "normal", checked: !!i.checked, enabled: i.enabled !== false, roleLabel: !i.label && !!i.role })),
                 });
             },
         };

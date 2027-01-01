@@ -99,7 +99,7 @@ const LISTING_WAIT_MS = 300;
 type Answer<T> = { ok: true; value: T } | { ok: false; error: string };
 
 /** The window's sections, which a link can open it at (euterpe.openSettings "mascot"); "provider": the mind's provider, and its key or sign-in. */
-const SECTIONS = ["provider", "persona", "mascot", "mind", "reading", "setup"];
+const SECTIONS = ["provider", "persona", "mascot", "window", "mind", "reading", "setup"];
 /** The overlay's engine, in the order the overlay loads it. */
 const ENGINE = ["core.js", "glyphs.js", "rig.js", "body.js", "pack.js", "emotes.js", "acting.js", "director.js"];
 
@@ -582,6 +582,7 @@ export class SettingsPanel implements vscode.Disposable {
             ...ENGINE.map((f) => uri("overlay", "renderer", "clawd", f)),
             uri("overlay", "renderer", "markdown.js"),
             uri("overlay", "renderer", "accent.js"),
+            uri("settings", "scenes.js"),
             uri("settings", "settings.js"),
         ];
         return `<!DOCTYPE html>

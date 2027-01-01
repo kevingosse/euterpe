@@ -7,9 +7,13 @@ const Module = require("module");
 const path = require("path");
 
 const electron = require("./electron");
+// VS Code's window could be stayed in here, as on most computers, but the bench's is a page, and is
+// never the active one: Euterpe floats on the bench's desktop.
+const hostWindow = { open: () => ({ active: () => 0, state: () => null, above: () => true, putAbove() { }, ownHidden: () => false }), ownId: () => 0 };
 const load = Module._load;
 Module._load = function (request) {
     if (request === "electron") { return electron; }
+    if (request === "./host-window.js") { return hostWindow; }
     return load.apply(this, arguments);
 };
 

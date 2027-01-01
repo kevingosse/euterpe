@@ -2,7 +2,7 @@
 // out of it in a window of its own.
 "use strict";
 
-const { HELLO, startSession, moveOut, panelShows, chat } = require("./lib");
+const { HELLO, startSession, moveOut, carryOut, panelShows, chat } = require("./lib");
 
 /** Euterpe's window has it (taken over from the panel), and the panel shows the chat. */
 async function away(t) {
@@ -113,6 +113,100 @@ module.exports = {
                 await t.wait(800);
                 await t.screen("through", "Out", "Its window has come up: Euterpe pops out under the pointer, stretched thin, and springs back into shape.");
                 await t.panel.do("drop");
+            },
+        },
+        {
+            id: "panel-let-go",
+            title: "Let go before its window is up",
+            summary: "The writer lets go while Euterpe is still straining against the panel's edge (here, its window takes six seconds): nothing changes, and it pops out where they let go.",
+            world: { env: { BENCH_WINDOW_DELAY: "6000" } },
+            async run(t) {
+                await startSession(t);
+                await t.panel.do("drag", -180, -260, "hold");
+                await t.panel.do("carry-on", -300, 0);
+                await t.wait(1500);
+                if (t.away()) { throw new t.ScenarioError("its window came too soon for this scenario"); }
+                await t.screen("straining", "Let go, still straining", "The button is up, and Euterpe goes on as if it weren't: it strains toward where they let go.", { settle: 0 });
+                await away(t);
+                await t.wait(1200);
+                await t.screen("out", "Out", "Its window has come: Euterpe pops out where they let go, and lands.");
+            },
+        },
+        {
+            id: "panel-let-go-asleep",
+            title: "Let go at once, asleep",
+            summary: "The same between sessions, with a window slower than the session: Euterpe wakes straining, and still comes out.",
+            world: { env: { BENCH_WINDOW_DELAY: "9000" } },
+            async run(t) {
+                const first = t.mind.turn({ kind: "session_start" });
+                await t.panel.do("drag", -180, -260, "hold");
+                await t.panel.do("carry-on", -300, 0);
+                const turn = await first;
+                if (/they can drag you out of the panel/.test(t.mind.instructions || "")) { throw new t.ScenarioError("on its way out already, its hello needn't say it can be dragged out"); }
+                await t.wait(2500);
+                if (t.away()) { throw new t.ScenarioError("its window came too soon for this scenario"); }
+                await t.screen("straining", "Still straining", "The session has started, and its window hasn't come yet.", { settle: 0 });
+                await away(t);
+                const answered = t.session.response();
+                turn.reply(HELLO);
+                await answered;
+                await t.overlay.bubble();
+                await t.screen("out", "Out, and hello", "");
+            },
+        },
+        {
+            id: "panel-place",
+            title: "The first time out: where it goes",
+            summary: "The first time Euterpe is out of its panel, it asks where it goes: in VS Code's window, or anywhere. Its right-click menu, and the settings, change it later.",
+            world: { globalState: { "euterpe.placeAsked": false } },
+            async run(t) {
+                const stay = () => t.world.config.user["euterpe.stayInWindow"];
+                await startSession(t);
+                await carryOut(t);
+                await t.overlay.bubble();
+                await t.screen("question", "Where do you want me?", "Once it's put down: both places, each with what it means, and where to change it later. A click elsewhere in the bubble waves it away: Euterpe then stays in VS Code's window.");
+                await t.overlay.do("click", '#bubble .choice[data-stay="false"]');
+                await t.until(() => stay() === false, { what: "the setting" });
+                await t.wait(600);
+                await t.screen("answered", "Anywhere", "The bubble goes, and the setting is saved.");
+                await t.overlay.do("menu");
+                await t.screen("menu", "Its right-click menu", "Stay in VS Code's window: a check mark when it does.");
+                await t.overlay.do("pick", "Stay in VS Code's window");
+                await t.until(() => stay() === undefined, { what: "the default back" });
+                await t.overlay.do("menu");
+                await t.screen("menu-checked", "Back in VS Code's window", "The same menu, checked.");
+                await t.overlay.do("pick", null);
+                // asked once: not the next time it's out
+                await t.panel.do("click", "#bar-move");
+                await t.until(() => !t.away(), { what: "Euterpe back in the panel" });
+                await t.wait(600);
+                await moveOut(t);
+                await t.wait(1500);
+                if (await t.overlay.do("exists", "#bubble .question")) { throw new t.ScenarioError("it should ask only once"); }
+            },
+        },
+        {
+            id: "panel-place-asleep",
+            title: "The question, then hello",
+            summary: "Dragged out of its panel to wake it, the first time: the question comes first, and its hello waits for the answer (half a minute at most).",
+            world: { globalState: { "euterpe.placeAsked": false } },
+            async run(t) {
+                const first = t.mind.turn({ kind: "session_start" });
+                await t.panel.do("drag", -180, -260, "hold");
+                const turn = await first;
+                await away(t);
+                await t.panel.do("carry-on", -300, 0);
+                await t.wait(1200);
+                const answered = t.session.response();
+                turn.reply(HELLO);
+                await answered;
+                await t.overlay.bubble();
+                await t.screen("question", "The question first", "Its hello has come (the panel's chat shows it), and waits behind the question.");
+                await t.overlay.do("click", "#bubble .to-settings");
+                await t.overlay.bubble();
+                await t.webview.do("wait", "#window");
+                await t.wait(1200);
+                await t.screen("settings", "The settings, and hello", "The question's link opens the settings at the same choice; its hello comes now.");
             },
         },
         {

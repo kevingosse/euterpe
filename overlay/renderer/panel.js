@@ -37,6 +37,8 @@
         standby: none,
         panelRect: none,
         onOverPanel: none,
+        canStay: () => false,
+        onStay: none,
         onShown: none,
         resizeStart: none,
         resizeEnd: none,

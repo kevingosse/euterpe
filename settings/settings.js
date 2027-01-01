@@ -21,7 +21,7 @@
     }
 
     // ---------- what the writer sees ----------
-    const SECTIONS = [["persona", "Persona"], ["mascot", "Mascot"], ["mind", "Mind"], ["reading", "Reading along"], ["setup", "Setup"]];
+    const SECTIONS = [["persona", "Persona"], ["mascot", "Mascot"], ["window", "Window"], ["mind", "Mind"], ["reading", "Reading along"], ["setup", "Setup"]];
     const SIZES = [[1, "Tiny"], [2, "Small"], [3, "Standard"], [4, "Large"], [5, "Larger"], [6, "Largest"]];
     const EFFORTS = [
         ["low", "Low", "The snappiest replies, and the cheapest looks. Euterpe's default."],
@@ -100,6 +100,7 @@
             </div>`}
             ${personaSection()}
             ${mascotSection()}
+            ${windowSection()}
             ${mindSection()}
             ${readingSection()}
             ${setupSection()}
@@ -315,9 +316,6 @@
                         </div>
                         <p class="muted small">Euterpe's chat and this window wear it.</p>
                     </div>
-                    <div class="field">
-                        ${toggle("stayInWindow", "Stay in VS Code's window", "Out of the panel, it moves with VS Code's window, and other windows cover it as they cover VS Code. Off: always on top, anywhere on your screens.")}
-                    </div>
                     ${m ? h`<button class="link" data-run="modelSheet" data-arg="${m.id}">See its model sheet</button>` : ""}
                 </div>
             </div>
@@ -332,6 +330,28 @@
     }
 
     const currentMascot = () => state.mascots.find((x) => x.id === state.mascot) || state.mascots[0];
+
+    // ---------- window ----------
+    // (euterpe.stayInWindow; Euterpe asks the same the first time it's out of the panel: overlay/renderer/app.js, askPlace)
+    const PLACES = [
+        [true, "In VS Code's window", "It stays within the window, and gets minimized with it"],
+        [false, "Anywhere, always on top", "It lives on your desktop, you can drag it over any window"],
+    ];
+    // (each acted out above its name: scenes.js)
+    function windowSection() {
+        const cards = PLACES.map(([stay, name, desc]) => {
+            const on = state.values.stayInWindow === stay;
+            return h`<div class="card choice${on ? " is-current" : ""}">
+                <button class="card-main" data-set="stayInWindow" data-value="${String(stay)}" data-type="boolean" aria-pressed="${String(on)}" data-focus="stay:${String(stay)}">
+                    <span class="scene-slot" data-scene="${String(stay)}"></span>
+                    <span class="card-title">${name}</span>
+                    <span class="card-desc">${desc}</span>
+                </button>
+            </div>`;
+        });
+        return section("window", "Window", "Where Euterpe goes, out of its panel", "",
+            h`<div class="grid grid-choices" role="group" aria-labelledby="window-title">${cards}</div>`, ws("stayInWindow"));
+    }
 
     // ---------- mind ----------
     const claude = () => state.provider === "claude";
@@ -673,7 +693,7 @@
             goTo(t.dataset.goto);
         } else if (t.dataset.set) {
             if (t.getAttribute("aria-disabled") === "true") return;
-            const key = t.dataset.set, value = t.dataset.type === "number" ? +t.dataset.value : t.dataset.value;
+            const key = t.dataset.set, given = t.dataset.value, value = t.dataset.type === "number" ? +given : t.dataset.type === "boolean" ? given === "true" : given;
             if (isCurrent(key, value)) return;
             if (key === "mascot") cheer(value);
             if (key === "model" || key === "openaiModel" || key === "copilotModel" || key === "agyModel") state.liveModel = undefined;
@@ -782,13 +802,14 @@
         target.classList.add("flash");
     }
 
-    // The nav follows the reading position: the last section whose top is in the upper third.
+    // The nav follows the reading position: the last section whose top is near the page's (a short
+    // section that was gone to is the one it shows, not the next, which comes into sight with it).
     // (From the scroll position: in a webview's cross-origin frame, an observer's margins don't apply.)
     function spy() {
         let here = SECTIONS[0][0];
         for (const [id] of SECTIONS) {
             const el = document.getElementById(id);
-            if (el && el.getBoundingClientRect().top <= innerHeight / 3) here = id;
+            if (el && el.getBoundingClientRect().top <= Math.min(innerHeight / 3, 140)) here = id;
         }
         if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) here = SECTIONS[SECTIONS.length - 1][0];
         for (const a of app.querySelectorAll(".toc a")) a.classList.toggle("is-here", a.dataset.goto === here);
@@ -896,7 +917,11 @@
     // The big stage: the mascot Euterpe wears, at the size it will be, going through its moods.
     const stage = { puppet: null, id: null, next: null, beat: 0, at: 0 };
 
+    // Where Euterpe goes, out of its panel: both choices, acted out by the mascot it wears (scenes.js).
+    const scenes = new Map([[true, new window.Scenes.Scene(true, 23)], [false, new window.Scenes.Scene(false, 37)]]);
+
     function stashPuppets() {
+        for (const s of scenes.values()) s.canvas.remove();
         for (const p of gallery.values()) p.canvas.remove();
         if (stage.puppet) stage.puppet.canvas.remove();
     }
@@ -911,6 +936,7 @@
             if (!p) { p = new Puppet(2, seedN += 7, 10); gallery.set(id, p); }
             slot.appendChild(p.canvas);
         }
+        for (const slot of app.querySelectorAll(".scene-slot")) slot.appendChild(scenes.get(slot.dataset.scene === "true").canvas);
         observe();
         mood();
     }
@@ -1022,6 +1048,8 @@
             const b = bodyOf(sm);
             stage.puppet.draw(tt, b.problem ? fallbackBody() : b.body);
         }
+        const worn = byId(state.mascot), wb = worn && bodyOf(worn);
+        for (const s of scenes.values()) if (s.visible) s.draw(tt, wb && !wb.problem ? wb.body : fallbackBody(), reduced());
     }
     let clock = null;
     const wake = () => { if (clock) clock.wake(); else clock = C.ticker(FPS, drawPuppets, { hidden: false }); };
@@ -1030,7 +1058,7 @@
     let seenObserver = null;
     function observe() {
         if (seenObserver) seenObserver.disconnect();
-        const all = [...gallery.values(), ...(stage.puppet ? [stage.puppet] : [])];
+        const all = [...gallery.values(), ...(stage.puppet ? [stage.puppet] : []), ...scenes.values()];
         const of = new Map(all.map((p) => [p.canvas, p]));
         seenObserver = new IntersectionObserver((entries) => {
             for (const e of entries) { const p = of.get(e.target); if (p) p.visible = e.isIntersecting; }

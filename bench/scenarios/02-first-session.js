@@ -22,14 +22,15 @@ module.exports = {
                 (await t.modal({ text: CONSENT })).click("Allow");
                 const turn = await first;
                 if (!/## Your first session together/.test(t.mind.instructions || "")) { throw new t.ScenarioError("a first session's instructions should have the first meeting (mind/first-meeting.md)"); }
+                if (!/they can drag you out of the panel/.test(t.mind.instructions)) { throw new t.ScenarioError("waking in the panel, its hello should say it can be dragged out of it"); }
                 await t.wait(1500);
                 await t.screen("arriving", "Euterpe wakes", "It stretches awake in its panel. Its first turn reads its memory and the draft, so it reads for a while before it speaks.");
                 const answered = t.session.response();
-                turn.reply({ ...HELLO, say: "Hey you. A benchmark post that admits the benchmark lied? I'm hooked. I'll read along quietly; small catches go in my notes, and a click on me opens our chat." });
+                turn.reply({ ...HELLO, say: "Hey you. A benchmark post that admits the benchmark lied? I'm hooked. I'll read along quietly; small catches go in my notes, and a click on me opens our chat. Oh, and drag me out of here if you want me closer to your text." });
                 await answered;
                 if (t.read("~/.euterpe/.met") !== null) { throw new t.ScenarioError("the hello alone shouldn't count as having met the writer"); }
                 await t.panel.bubble();
-                await t.screen("hello", "Hello", "Euterpe's first words, in its bubble (written by the mind: the bench's stand-in here). The first time it meets a writer, its instructions ask it to break the ice: say what it does in a few words and ask what they're writing, take the lead when they talk to it, react once to what they write, then let them write (mind/first-meeting.md).");
+                await t.screen("hello", "Hello", "Euterpe's first words, in its bubble (written by the mind: the bench's stand-in here). The first time it meets a writer, its instructions ask it to break the ice: say what it does in a few words, and that it can be dragged out of its panel, and ask what they're writing, take the lead when they talk to it, react once to what they write, then let them write (mind/first-meeting.md).");
             },
         },
         {

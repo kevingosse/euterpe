@@ -142,9 +142,12 @@ export type ToOverlay =
     /**
      * A window waiting for Euterpe (spawned hidden: OverlayOptions.standby) takes her over from VS
      * Code's panel: it shows her with her feet where `at` says (null: where it is), following the
-     * pointer (drag) until "drop".
+     * pointer (drag) until "drop". `pop`: the writer let go before it was up, and she was straining
+     * to get out since: she pops out there, and lands.
      */
-    | { type: "take-over"; at: ArrivalAt | null; drag: boolean }
+    | { type: "take-over"; at: ArrivalAt | null; drag: boolean; pop?: boolean }
+    /** The first time she's out of the panel: once she's put down, she asks the writer where she goes, VS Code's window or anywhere (euterpe.stayInWindow). */
+    | { type: "ask-place" }
     /** The writer let go of her (the panel saw it, as it kept the pointer): she's put down where she is. */
     | { type: "drop" }
     /** She went back into the panel before they let go: hidden again, waiting. */
@@ -178,6 +181,10 @@ export type FromOverlay =
     | { type: "proposal"; id: string; decision: "accept" | "reject" | "show" }
     /** The writer asked for Euterpe in VS Code's panel (her window's menu). */
     | { type: "panel" }
+    /** The writer said where she goes (her question, or her window's menu): VS Code's window, or anywhere. */
+    | { type: "stay"; stay: boolean }
+    /** Her question went without an answer: waved away, left unanswered, or for the settings (`settings`: show them where it's set). */
+    | { type: "place-asked"; settings: boolean }
     /** A waiting window shows her (take-over): the panel can let go. */
     | { type: "taken" }
     /** Carried over VS Code's panel (true), or off it again. */
@@ -239,7 +246,9 @@ export type ToPanel = ToOverlay
     | { type: "mode"; mode: PanelMode; at?: { cx: number; cy: number } }
     | { type: "home"; home: HomeState }
     /** Carried over the panel from her window (true), or off it: she can be put down there. */
-    | { type: "over"; on: boolean };
+    | { type: "over"; on: boolean }
+    /** Let go out of the panel, and no window comes for her: she stops straining against its edge, and stays in it. */
+    | { type: "put-down" };
 
 /** The page in VS Code's panel -> extension: what a window says, and what its window would do for it. */
 export type FromPanel =

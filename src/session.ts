@@ -62,6 +62,12 @@ export interface SessionHooks {
     previewMascot?: (m: Mascot) => Promise<void>;
     /** Euterpe went into her window (away), or back into the panel. */
     onMoved?: (away: boolean) => void;
+    /** Out of the panel: is the writer yet to be asked where she goes, VS Code's window or anywhere (euterpe.stayInWindow)? */
+    askPlace?: () => boolean;
+    /** The writer said where (her question, or her window's menu): VS Code's window, or anywhere. */
+    onPlace?: (stay: boolean) => void;
+    /** Her question went without an answer (`settings`: the writer wants the settings, where it's set). */
+    onPlaceAsked?: (settings: boolean) => void;
     /** Sign in to the plan again (the mind's sign-in ended): true once signed in. */
     signIn?: (plan: Plan) => Promise<boolean>;
     /** The mind waits for the writer to sign in again (true), or goes on (false). */
@@ -111,6 +117,8 @@ export class WritingSession implements vscode.Disposable {
     private away = false;
     /** Where the writer's pointer is, carrying her out of the panel: past its edge, back in, or let go out there. */
     private carrying: "out" | "in" | "dropped" | null = null;
+    /** In the writer's hand as she wakes (that may be what wakes her): on her way out of the panel, most likely. */
+    private inHand = false;
     /** Where it left the panel, carrying her: for a window that comes up after they let go. */
     private outAt: ArrivalAt | null = null;
     private spareTimer: NodeJS.Timeout | null = null;
@@ -712,10 +720,11 @@ export class WritingSession implements vscode.Disposable {
             case "carried":
                 // (from where she is: the panel's page keeps her while she's away, out of reach)
                 if ((from === "window") !== this.away) { return; }
+                this.inHand = false;
                 if (this.handling.carried(msg.shaken === true, validWhereabouts(msg.to), Date.now())) { this.sensors?.wake("picked_up"); }
                 return;
             // carried out of the panel, and back
-            case "carry": this.carrying = null; this.spare(); return;
+            case "carry": this.pickedUp(); return;
             case "warm": if (from === "panel" && !this.away) { this.spare(); } return;
             case "out": this.carryOut(msg.at); return;
             case "in": this.carryIn(); return;
@@ -727,7 +736,19 @@ export class WritingSession implements vscode.Disposable {
             // her window's menu, the panel's button
             case "panel": case "callBack": this.callBack(); return;
             case "letOut": if (from === "panel") { void this.moveOut(); } return;
+            // where she goes, out of it
+            case "stay": if (typeof msg.stay === "boolean") { this.hooks.onPlace?.(msg.stay); } return;
+            case "place-asked": this.hooks.onPlaceAsked?.(msg.settings === true); return;
         }
+    }
+
+    /** Picked up in the panel. Again, while her window was still coming to where they let her go: it waits for where they take her now. */
+    private pickedUp(): void {
+        const coming = this.carrying === "dropped" && !this.away;
+        if (coming) { this.window?.control({ type: "standby" }); }
+        this.carrying = coming ? "in" : null;
+        this.inHand = true;
+        this.spare();
     }
 
     /**
@@ -771,14 +792,17 @@ export class WritingSession implements vscode.Disposable {
         this.keepSpare();
     }
 
-    /** Let go out of the panel: her window puts her down there (one still coming up opens there). */
+    /** Let go out of the panel: her window puts her down there (one still coming up opens there, and she strains against the panel's edge till it does). */
     private letGo(at: ArrivalAt | null): void {
         const w = this.window;
-        if (!w || this.carrying !== "out") { return; }
+        if (!w || this.carrying !== "out") {
+            if (!this.away) { this.carrying = null; this.panel?.putDown(); }
+            return;
+        }
         this.carrying = "dropped";
         this.hooks.log(`let go out of the panel${w.ready ? "" : ", before her window is up"}`);
         if (w.ready) { w.control({ type: "drop" }); }
-        else { w.control({ type: "take-over", at: at ?? this.outAt, drag: false }); }
+        else { w.control({ type: "take-over", at: at ?? this.outAt, drag: false, pop: true }); }
         this.outAt = null;
     }
 
@@ -818,6 +842,7 @@ export class WritingSession implements vscode.Disposable {
         if (away) { this.clearSpare(); } else { this.keepSpare(); }
         this.hooks.log(away ? "Euterpe is away in its window" : "Euterpe is back in the panel");
         this.hooks.onMoved?.(away);
+        if (away && this.hooks.askPlace?.()) { this.window?.send({ type: "ask-place" }); }
     }
 
     /** The window waits a while longer for her, hidden. */
@@ -827,7 +852,7 @@ export class WritingSession implements vscode.Disposable {
         this.spareTimer = setTimeout(() => {
             this.spareTimer = null;
             const w = this.window;
-            if (!w || this.away || this.carrying === "out") { return; }
+            if (!w || this.away || this.carrying === "out" || this.carrying === "dropped") { return; }   // (she's on her way to it)
             this.window = null;
             void w.shutdown(1_000, true);
         }, SPARE_WINDOW_MS);
@@ -847,6 +872,7 @@ export class WritingSession implements vscode.Disposable {
         if (this.ending || this.finished) { return; }
         const wasAway = this.away;
         if (wasAway) { this.moved(false); }
+        else if (this.carrying === "dropped") { this.carrying = null; this.panel?.putDown(); }
         if (why) { void vscode.window.showErrorMessage(`Euterpe's window couldn't start: ${why}`); }
         else if (wasAway) { void vscode.window.showWarningMessage(again ? "Euterpe's window keeps closing: it's back in the panel." : "Euterpe's window closed: it's back in the panel."); }
     }
@@ -879,7 +905,7 @@ export class WritingSession implements vscode.Disposable {
         const mindDir = this.locate("mind");
         const template = fs.readFileSync(path.join(mindDir, "system-prompt.md"), "utf8");
         return assemblePrompt(template, {
-            firstMeeting: this.runtime.firstMeeting ? fs.readFileSync(path.join(mindDir, "first-meeting.md"), "utf8") : "",
+            firstMeeting: this.runtime.firstMeeting ? fs.readFileSync(path.join(mindDir, "first-meeting.md"), "utf8") : "", inPanel: !this.away && !this.inHand,
             persona: persona.body, memoryDir: home, platform: platformName(), editor: vscode.env.appName, cadence: CADENCE.text,
             body: mascot.body, mascotGuide: path.join(this.extensionRoot, "docs", "mascots.md"),
             web: webSearch ? "search and fetch the web" : "fetch web pages (there's no search tool, but a search engine's results page is a web page too)",

@@ -334,6 +334,7 @@ async function pageAct(fw, where, menus, action, ...args) {
             await until(() => [...fw.document.querySelectorAll("#chat-pictures img")].some((i) => i.complete && i.naturalWidth), 8000, `the pasted image in ${where}`);
             return true;
         }
+        case "exists": { const e = fw.document.querySelector(args[0]); return !!e && !e.closest(".hidden"); }
         case "badge": { const b = fw.document.getElementById("notes-badge"); if (b.classList.contains("hidden")) { throw new Error("the notes badge isn't showing"); } b.click(); return true; }
         case "menu": {
             const at = body();

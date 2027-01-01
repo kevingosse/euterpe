@@ -159,6 +159,8 @@ const HOME_CHECK_MS = 60_000;
 const WAITING_NAMED_MS = 2_000;
 /** Euterpe's home has been shown once (it comes into sight at the first start, met or not). */
 const PANEL_SHOWN = "euterpe.panelShown";
+/** The writer has been asked where Euterpe goes out of its panel (or has set it: euterpe.stayInWindow). */
+const PLACE_ASKED = "euterpe.placeAsked";
 /** What the choosers and the settings window work with. */
 const host: SettingsHost = {
     get extensionRoot() { return root; },
@@ -255,6 +257,7 @@ export function activate(context: vscode.ExtensionContext): EuterpeApi {
         vscode.commands.registerCommand("euterpe.moveOutOfPanel", () => session?.moveOut()),
         vscode.workspace.onDidChangeConfiguration((e) => {
             if (!e.affectsConfiguration("euterpe")) { return; }
+            if (e.affectsConfiguration("euterpe.stayInWindow")) { void state.update(PLACE_ASKED, true); }
             panelHost.refreshLook();
             void checkHome();
         }),
@@ -424,6 +427,24 @@ function findClaude(): Promise<ClaudeInstall> {
     return result;
 }
 
+/** Out of the panel, Euterpe asks where it goes, VS Code's window or anywhere: once, and not a writer who has set it already. */
+function placeToAsk(): boolean {
+    if (state.get<boolean>(PLACE_ASKED)) { return false; }
+    const seen = vscode.workspace.getConfiguration("euterpe").inspect("stayInWindow");
+    return [seen?.globalValue, seen?.workspaceValue, seen?.workspaceFolderValue].every((v) => v === undefined);
+}
+
+/** The writer said where Euterpe goes (its question, its window's menu). */
+async function placeChosen(stay: boolean): Promise<void> {
+    await state.update(PLACE_ASKED, true);
+    try {
+        await updateSetting("stayInWindow", stay);
+    } catch (err) {
+        log(`couldn't save euterpe.stayInWindow: ${(err as Error).message}`);
+        void vscode.window.showErrorMessage((err as Error).message);
+    }
+}
+
 /** What the panel's page wears between sessions: what's set now (a session wears what it started with). */
 function homeLook(): Look {
     const cfg = vscode.workspace.getConfiguration("euterpe");
@@ -502,6 +523,12 @@ async function startSession(document?: vscode.TextDocument): Promise<void> {
             signIn: (plan) => signInTo(plan),
             onSignInWait: (waiting) => { if (session === s) { setStatus(waiting ? "signed-out" : "active"); } },
             onMoved: (away) => { if (session === s) { void vscode.commands.executeCommand("setContext", "euterpe.away", away); } },
+            askPlace: placeToAsk,
+            onPlace: (stay) => void placeChosen(stay),
+            onPlaceAsked: (settings) => {
+                void state.update(PLACE_ASKED, true);
+                if (settings) { SettingsPanel.show(host, "window"); }
+            },
         });
         session = s;
         setStatus("starting");

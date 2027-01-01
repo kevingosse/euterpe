@@ -214,6 +214,17 @@ test("a pack's lids go over an open eye in the mood's shape, and under a closed 
 
 // ---------- carried out of the panel ----------
 
+test("picked up again before she was put down, she's put down once", () => {
+    const d = new C.Director({ seed: 1 });
+    d.enter(-30);
+    d.dragStart(0);
+    d.squeeze({ x: -1, y: 0, edge: 20 }, 0.5);
+    d.dragStart(2);
+    assert.ok(!d.pose(2.5).wall, "no longer against the edge");
+    d.dragEnd(3);
+    assert.equal(d.dragAt(3.1), null);
+});
+
 test("carried past the panel's edge, she hits it and strains against it, none of her past it", () => {
     for (const [name, mascot] of [["Clawd", null], ["Piper", C.compileMascot(readPack("piper.json"), "piper")]] as const) {
         C.useMascot(mascot);
