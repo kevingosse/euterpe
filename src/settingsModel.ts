@@ -180,6 +180,8 @@ export interface SettingsState {
     runtime: RuntimeStatus;
     /** What the mind runs on, from the next session: the window wears its colours. */
     provider: Provider;
+    /** The writer picked it (none picked: the window shows no choice made, rather than the default). */
+    mindChosen: boolean;
     /** What the running session's mind runs on, during one. */
     liveProvider?: Provider;
     api: ApiView;

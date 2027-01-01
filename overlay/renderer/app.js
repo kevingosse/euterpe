@@ -72,7 +72,7 @@
     // panel shows the chat, and the way to call her back).
     const topEl = $("top"), homeEl = $("home"), barEl = $("bar");
     let mode = PANEL ? "asleep" : "here";
-    let home = { state: "asleep", problem: null };
+    let home = { state: "asleep", problem: null, minds: null };
 
     let ws = null, wsRetries = 0, wsEverOpen = false, leaving = false;
     let thinkingRow = null;
@@ -690,6 +690,13 @@
                 home = msg.home || home;
                 renderHome();
                 break;
+            case "ask-mind": {
+                const el = $("home-minds");
+                el.classList.remove("flash");
+                void el.offsetWidth;   // (again from the start)
+                el.classList.add("flash");
+                break;
+            }
             case "over":
                 document.body.classList.toggle("drop-here", !!msg.on);
                 break;
@@ -858,6 +865,8 @@
             $("home-fix").textContent = p.button || "";
             $("home-fix").classList.toggle("hidden", !p.button);
         }
+        renderMinds();
+        $("home-wake-row").classList.toggle("hidden", !!home.minds);
         const wake = $("home-wake");
         wake.disabled = home.state === "waking";
         wake.textContent = home.state === "waking" ? (waitingFor ? `Waiting for ${waitingFor}…` : "Waking…") : "Wake Euterpe";
@@ -867,6 +876,28 @@
         $("bar-move-label").textContent = mode === "away" ? "Call back" : "Let out";
         $("bar-move").title = mode === "away" ? "Call Euterpe back into the panel" : "Let Euterpe out of the panel (or drag it out)";
         layout();
+    }
+    // What Euterpe can think with, for a writer who hasn't picked yet. The rows stay where they are as
+    // what's ready comes in: nothing moves under the pointer.
+    const mindRows = new Map();
+    function renderMinds() {
+        $("home-minds").classList.toggle("hidden", !home.minds);
+        for (const m of home.minds || []) {
+            let row = mindRows.get(m.id);
+            if (!row) {
+                const part = (cls, text = "") => { const el = document.createElement("span"); el.className = cls; el.textContent = text; return el; };
+                row = document.createElement("button");
+                row.className = "mind";
+                row.dataset.mind = m.id;
+                row.append(part("mind-name", m.name), part("mind-ready"), part("mind-detail", m.detail));
+                row.addEventListener("click", () => send({ type: "mind", provider: m.id }));
+                mindRows.set(m.id, row);
+                $("home-minds").appendChild(row);
+            }
+            row.classList.toggle("is-ready", m.ready === true);
+            row.classList.toggle("is-looking", m.ready === null);
+            row.querySelector(".mind-ready").textContent = m.ready ? "Ready" : m.ready === null ? "…" : "";
+        }
     }
     function fallAsleep() {
         endStrain();

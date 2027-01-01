@@ -13,7 +13,7 @@
 export const PROVIDERS = ["claude", "openai", "copilot", "antigravity", "grok"] as const;
 export type Provider = typeof PROVIDERS[number];
 
-/** The setting's provider; anything else is GitHub Copilot, the default. */
+/** The setting's provider; anything else is GitHub Copilot, the default (a writer who set none is asked first: extension.ts, mindChosen). */
 export function providerFor(setting: unknown): Provider {
     return (PROVIDERS as readonly unknown[]).includes(setting) ? setting as Provider : "copilot";
 }
@@ -22,6 +22,15 @@ export function providerFor(setting: unknown): Provider {
 export function providerName(provider: Provider): string {
     return { claude: "Claude Code", openai: "OpenAI", copilot: "GitHub Copilot", antigravity: "Antigravity", grok: "Grok" }[provider];
 }
+
+/** What the panel offers a writer who hasn't picked what Euterpe thinks with yet, in the settings window's order. */
+export const MINDS: readonly { id: Provider; name: string; detail: string }[] = [
+    { id: "claude", name: "Claude", detail: "Through Claude Code" },
+    { id: "openai", name: "OpenAI & others", detail: "Through your ChatGPT plan, or any API" },
+    { id: "copilot", name: "GitHub Copilot", detail: "Through VS Code" },
+    { id: "antigravity", name: "Gemini", detail: "Through Antigravity" },
+    { id: "grok", name: "Grok", detail: "Through your SuperGrok or X Premium plan" },
+];
 
 export const OPENAI_BASE_URL = "https://api.openai.com/v1";
 /** xAI's service for Grok plans (grok.ts GROK_BASE_URL). */

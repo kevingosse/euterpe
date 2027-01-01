@@ -9,7 +9,7 @@
 <body>
     <!-- In VS Code's panel (app.js, setMode, renderHome): during a session, a strip with what the
          writer can do with it; under it, what stands in the way of a session, and, while Euterpe sleeps
-         there, the way to wake her. -->
+         there, what it thinks with, to pick at first, then the way to wake her. -->
     <div id="top">
         <div id="bar" class="hidden">
             <button id="bar-move" class="bar-btn">
@@ -30,6 +30,9 @@
             <div id="home-problem" class="hidden pixel-frame">
                 <p id="home-problem-text"></p>
                 <button id="home-fix" class="home-btn primary pixel-frame"></button>
+            </div>
+            <div id="home-minds" class="hidden" role="group" aria-labelledby="home-minds-title">
+                <p id="home-minds-title">What should Euterpe think with?</p>
             </div>
             <div id="home-wake-row">
                 <button id="home-wake" class="home-btn primary pixel-frame">Wake Euterpe</button>

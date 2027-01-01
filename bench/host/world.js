@@ -196,7 +196,8 @@ function buildWorld(dir, spec = {}) {
     const workspace = {};
     for (const [k, v] of Object.entries(spec.workspaceSettings || {})) { workspace[k.startsWith("euterpe.") ? k : `euterpe.${k}`] = fill(v); }
     // (Euterpe asked where it goes, the first time it was out of its panel, unless the scenario says otherwise)
-    const globalState = { "euterpe.placeAsked": true, ...(spec.globalState || {}) };
+    // (and, where no provider is set, on the default since before it asked; `asksMind`: a fresh install, it asks)
+    const globalState = { "euterpe.placeAsked": true, "euterpe.onDefaultMind": !spec.asksMind, ...(spec.globalState || {}) };
     const secrets = { ...(spec.secrets || {}) };
 
     // GitHub Copilot in VS Code: signed in, offering the bench's models, unless the scenario says

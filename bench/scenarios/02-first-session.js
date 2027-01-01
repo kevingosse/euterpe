@@ -1,22 +1,27 @@
-// Chapter 2: the very first session: on GitHub Copilot, before any document, and on Claude without Claude Code.
+// Chapter 2: the very first session: what Euterpe thinks with, before any document, and on Claude without Claude Code.
 "use strict";
 
-const { HELLO, wake } = require("./lib");
+const { HELLO, wake, panelShows } = require("./lib");
 
 const CONSENT = /wants to access the language models/;
 
 module.exports = {
     id: "first-session",
     title: "2. The first session",
-    intro: "A writer who just installed Euterpe starts a session for the first time: on GitHub Copilot, Euterpe's default mind; before opening any document; and on Claude, without Claude Code.",
+    intro: "A writer who just installed Euterpe starts a session for the first time: picking what it thinks with, with something ready or nothing; before opening any document; and on Claude, without Claude Code.",
     scenarios: [
         {
             id: "first-session",
             title: "The very first session",
-            summary: "The first Wake Euterpe, and Euterpe waking.",
+            summary: "The writer picks what Euterpe thinks with (Claude Code and GitHub Copilot are signed in already), wakes it, and Euterpe wakes.",
             // (a fresh install: VS Code asks before lending Copilot's models, at Euterpe's first request)
-            world: { copilot: { access: undefined } },
+            world: { asksMind: true, copilot: { access: undefined } },
             async run(t) {
+                await panelShows(t, (h) => h.minds?.claude === "Ready" && h.minds.copilot === "Ready" && Object.values(h.minds).filter((m) => !m).length === 3, "what's ready");
+                await t.screen("minds", "What should Euterpe think with?", "A fresh install: nothing is picked for the writer. What a session would start on right away is marked Ready (here, Claude Code and GitHub Copilot, both signed in).");
+                await t.panel.do("click", '[data-mind="copilot"]');
+                await panelShows(t, (h) => !h.minds && !h.problem && h.wake === "Wake Euterpe", "the way to wake her");
+                await t.screen("picked", "Picked", "GitHub Copilot is ready: all that's left is to wake Euterpe.");
                 const first = t.mind.turn({ kind: "session_start" });
                 await wake(t);
                 (await t.modal({ text: CONSENT })).click("Allow");
@@ -31,6 +36,48 @@ module.exports = {
                 if (t.read("~/.euterpe/.met") !== null) { throw new t.ScenarioError("the hello alone shouldn't count as having met the writer"); }
                 await t.panel.bubble();
                 await t.screen("hello", "Hello", "Euterpe's first words, in its bubble (written by the mind: the bench's stand-in here). The first time it meets a writer, its instructions ask it to break the ice: say what it does in a few words, and that it can be dragged out of its panel, and ask what they're writing, take the lead when they talk to it, react once to what they write, then let them write (mind/first-meeting.md).");
+            },
+        },
+        {
+            id: "nothing-ready",
+            title: "Nothing set up yet",
+            summary: "No Claude Code, not signed in to GitHub Copilot: the writer sees what Euterpe can think with, and none of it stands in the way.",
+            world: { asksMind: true, claude: null, copilot: null },
+            async run(t) {
+                await panelShows(t, (h) => h.minds && Object.values(h.minds).every((m) => !m), "that nothing is ready");
+                await t.screen("minds", "What should Euterpe think with?", "Nothing is ready, and nothing says that one of them is needed.");
+                t.run("euterpe.startSession");
+                await t.wait(1200);
+                const asking = await t.panel.home();
+                if (!asking.minds || asking.waking) { throw new t.ScenarioError("no session should start before the writer picked"); }
+                t.run("euterpe.openSettings");
+                await t.webview.do("wait", "#persona");
+                await t.wait(600);
+                await t.screen("settings", "The settings window, nothing picked", "No choice shows as made, and no warning about one.");
+                await t.webview.do("scroll", "#mind");
+                await t.screen("settings-model", "Its models", "They come with the choice.");
+                await t.panel.do("click", '[data-mind="openai"]');
+                await panelShows(t, (h) => !h.minds && /ChatGPT/.test(h.problem || ""), "what it takes");
+                await t.webview.do("wait", '[data-focus="preset:Ollama"]');
+                await t.wait(900);
+                await t.screen("openai", "OpenAI & others", "It takes one more choice: the settings open at the APIs, the ChatGPT plan first, which the panel offers to sign in to.");
+                await t.webview.do("click", '[data-set="provider"][data-value="copilot"]');
+                await panelShows(t, (h) => /Copilot/.test(h.problem || ""), "Copilot's sign-in");
+                await t.wait(500);
+                await t.screen("copilot", "GitHub Copilot", "Not signed in: said now that the writer picked it.");
+            },
+        },
+        {
+            id: "minds-slow",
+            title: "GitHub Copilot takes its time",
+            summary: "Right after the installation, Copilot can take minutes to answer: what's known shows meanwhile, and Copilot can be picked already.",
+            world: { asksMind: true, copilot: { access: undefined, starting: true } },
+            async run(t) {
+                await panelShows(t, (h) => h.minds?.claude === "Ready" && h.minds.copilot === "…", "Claude Code ready, and Copilot being looked at");
+                await t.screen("minds", "Copilot being looked at", "Its mark blinks until Copilot answers.");
+                await t.panel.do("click", '[data-mind="copilot"]');
+                await panelShows(t, (h) => !h.minds && h.wake === "Wake Euterpe", "the way to wake her", 3_000);
+                await t.screen("picked", "Picked before it answered", "The pick doesn't wait for Copilot.");
             },
         },
         {

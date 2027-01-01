@@ -2,6 +2,8 @@
 // The overlay (plain JS) mirrors EXPRESSIONS/ACTIONS in overlay/renderer/clawd/acting.js;
 // keep the two lists in sync.
 
+import type { Provider } from "./providers";
+
 /**
  * Where an edit Euterpe proposed stands (see proposals.ts): in a diff ("pending"), or, an edit it
  * offered unasked, waiting in the chat ("offered"); then how it ended.
@@ -231,11 +233,21 @@ export interface PanelRect { sx: number; sy: number; cx: number; cy: number; w: 
  */
 export type PanelMode = "asleep" | "here" | "away";
 
+/** Something Euterpe can think with, as the panel offers it: whether a session would start on it right away (null: being looked at). */
+export interface MindOffer {
+    id: Provider;
+    name: string;
+    detail: string;
+    ready: boolean | null;
+}
+
 /** What the panel says of the session to come: whether it's on its way, and what stands in the way (also during one: a sign-in that ended). */
 export interface HomeState {
     state: "asleep" | "waking";
     /** What's wrong, and the button that sees to it (extension.ts knows what it does). */
     problem: { text: string; button: string } | null;
+    /** The writer hasn't picked what Euterpe thinks with yet: what there is, to pick from (null: they have). */
+    minds: MindOffer[] | null;
 }
 
 /** Extension -> the page in VS Code's panel (overlay/renderer/panel.js): what a window hears, its menu's picks, the question before a window takes over, and how the panel shows Euterpe. */
@@ -245,6 +257,8 @@ export type ToPanel = ToOverlay
     /** Where she is now; back in the panel where the writer put her down over it (`at`, CSS pixels). */
     | { type: "mode"; mode: PanelMode; at?: { cx: number; cy: number } }
     | { type: "home"; home: HomeState }
+    /** The writer asked for her before picking what she thinks with: the choice calls for their attention. */
+    | { type: "ask-mind" }
     /** Carried over the panel from her window (true), or off it: she can be put down there. */
     | { type: "over"; on: boolean }
     /** Let go out of the panel, and no window comes for her: she stops straining against its edge, and stays in it. */
@@ -270,6 +284,8 @@ export type FromPanel =
     | { type: "wake" }
     | { type: "fix" }
     | { type: "settings" }
+    /** The writer picked what Euterpe thinks with (HomeState.minds). */
+    | { type: "mind"; provider: string }
     /** During a session, the strip at the panel's top: let her out into a window where she stands, or call her back from it. */
     | { type: "letOut" }
     | { type: "callBack" }

@@ -267,7 +267,7 @@ function createDriver(ctx) {
             do: (action, ...args) => act("panel", action, ...args),
             bubble: () => act("panel", "wait-bubble"),
             chat: (text) => act("panel", "wait-chat", text),
-            /** What the panel shows at its top: { mode, home, problem, fix, wake, waking, bar (its first button's label, during a session), over }. */
+            /** What the panel shows at its top: { mode, home, problem, fix, wake, waking, minds (what Euterpe can think with, while it asks: each one's mark), bar (its first button's label, during a session), over }. */
             home: () => act("panel", "home"),
         },
         webview: {

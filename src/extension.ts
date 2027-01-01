@@ -8,7 +8,8 @@ import {
 import * as grok from "./grok";
 import { agyEnv, agyFamilies, agyOffers, AgyStatus, findAgy } from "./agyCli";
 import { ClaudeInstall, ClaudeNotFound, resolveClaude } from "./claudeCli";
-import { accentColor, avatarScale, chosenContextSize, tryAccent, updateSetting } from "./config";
+import { buildMindEnv } from "./claudeMind";
+import { accentColor, avatarScale, chosenContextSize, providerSet, tryAccent, updateSetting } from "./config";
 import { COPILOT_VENDOR, copilotApi, copilotDefault, CopilotModel, copilotModelsOf, copilotPricesOf, LongContext } from "./copilot";
 import { AvatarRuntime } from "./avatarRuntime";
 import { bundledElectron, findElectron, sweepStorage, unpackElectron } from "./electronRuntime";
@@ -21,13 +22,14 @@ import { Look, PANEL_VIEW, PanelHost } from "./panel";
 import { choosePersonaCommand, importPersona, newPersona } from "./personaCommands";
 import { breaksTheIce, haveMet, markMet } from "./prompt";
 import { EditProposals } from "./proposals";
+import type { MindOffer } from "./protocol";
 import {
-    CHATGPT_SECRET, Endpoint, endpointFor, GROK_ENDPOINT, GROK_SECRET, Plan, PlanLogin, planName, planSecret, Provider, providerFor, providerName, secretName,
+    CHATGPT_SECRET, Endpoint, endpointFor, GROK_ENDPOINT, GROK_SECRET, MINDS, Plan, PlanLogin, planName, planSecret, Provider, providerFor, providerName, secretName,
 } from "./providers";
 import { contextFor, contextLabel, defaultContext } from "./reading";
 import { isWatchable } from "./sensors";
 import { SettingsHost, SettingsPanel } from "./settingsPanel";
-import { checkSetup } from "./setupCheck";
+import { authStatus, checkSetup } from "./setupCheck";
 import { memoryDir, MindRuntime, resolveConfigDir, SessionEvent, WritingSession } from "./session";
 import { readModelCache } from "./vscodeModels";
 
@@ -161,6 +163,8 @@ const WAITING_NAMED_MS = 2_000;
 const PANEL_SHOWN = "euterpe.panelShown";
 /** The writer has been asked where Euterpe goes out of its panel (or has set it: euterpe.stayInWindow). */
 const PLACE_ASKED = "euterpe.placeAsked";
+/** A writer who was already on the default mind before Euterpe asked what it thinks with: not asked. */
+const ON_DEFAULT_MIND = "euterpe.onDefaultMind";
 /** What the choosers and the settings window work with. */
 const host: SettingsHost = {
     get extensionRoot() { return root; },
@@ -171,6 +175,7 @@ const host: SettingsHost = {
     prepareRuntime: (again) => runtime.prepare(again),
     session: () => session,
     sessionRunning: () => session !== null,
+    mindChosen: () => mindChosen(),
     sessionState: () => (starting ? "starting" : session ? "active" : "none"),
     startSession: () => startSession(),
     restartSession: () => restartSession(),
@@ -238,11 +243,13 @@ export function activate(context: vscode.ExtensionContext): EuterpeApi {
         wake: () => void startSession(),
         fix: () => homeFix?.(),
         settings: () => SettingsPanel.show(host),
+        chooseMind: (provider) => void chooseMind(provider),
         // (picked up asleep: she wakes, and a window comes for her should she be carried out; not
-        // where waking takes a dialog)
+        // where waking takes a dialog, or a choice)
         pickedUp: () => {
             if (starting) { return true; }
             if (session || !vscode.workspace.isTrusted || vscode.env.remoteName) { return false; }
+            if (!mindChosen()) { panelHost.askMind(); return false; }
             void startSession();
             return true;
         },
@@ -271,7 +278,7 @@ export function activate(context: vscode.ExtensionContext): EuterpeApi {
         vscode.commands.registerCommand("euterpe.checkSetup", () => checkSetup({
             output, extensionRoot: root, storageDir: storage, bundledClaude: bundledClaude(), runtime: () => runtime.status(), apiKey,
             planLogin, planEnded, planModels: listPlanModels,
-            copilotModels: listCopilotModels, copilotAccess, antigravity: () => antigravity(true),
+            copilotModels: listCopilotModels, copilotAccess, antigravity: () => antigravity(true), mindChosen: mindChosen(),
         })),
         vscode.commands.registerCommand("euterpe.choosePersona", () => choosePersonaCommand(host)),
         vscode.commands.registerCommand("euterpe.newPersona", () => newPersona(host)),
@@ -279,7 +286,7 @@ export function activate(context: vscode.ExtensionContext): EuterpeApi {
         vscode.commands.registerCommand("euterpe.chooseMascot", () => chooseMascotCommand(host)),
         vscode.commands.registerCommand("euterpe.previewMascot", () => previewMascot(host)),
         vscode.commands.registerCommand("euterpe.importMascot", () => importMascot(host)),
-        vscode.commands.registerCommand("euterpe.chooseModel", () => chooseModelCommand(host)),
+        vscode.commands.registerCommand("euterpe.chooseModel", () => (mindChosen() ? chooseModelCommand(host) : panelHost.askMind())),
         vscode.commands.registerCommand("euterpe.setApiKey", () => setApiKeyCommand()),
         vscode.commands.registerCommand("euterpe.signIn", () => signInWithChatGpt()),
         vscode.commands.registerCommand("euterpe.signOut", () => signOutOfChatGpt()),
@@ -311,6 +318,10 @@ export function activate(context: vscode.ExtensionContext): EuterpeApi {
             trustTimer = setTimeout(() => void startAfterTrust(), 1_000);
         }),
     );
+    // (earlier versions asked nobody: a writer it has met here with none set is on the default)
+    if (state.get<boolean>(ON_DEFAULT_MIND) === undefined) {
+        void state.update(ON_DEFAULT_MIND, !!state.get<boolean>(PANEL_SHOWN) && haveMet(memoryDir()));
+    }
     setStatus("idle");
     // Her home comes into sight, her in it, asleep, at the first start; after that, its icon in the
     // activity bar is the way to it.
@@ -361,7 +372,53 @@ async function checkHome(): Promise<void> {
     if (n !== homeChecks) { return; }
     homeCheckedAt = Date.now();
     homeFix = found?.fix ?? null;
-    panelHost.setHome({ problem: found ? { text: found.text, button: found.button } : null });
+    const asks = !found && !session && !starting && !mindChosen();
+    panelHost.setHome({ problem: found ? { text: found.text, button: found.button } : null, minds: asks ? mindOffers() : null });
+    if (!asks) { return; }
+    // Each shows as ready once it's known to be: GitHub Copilot can take minutes to answer.
+    for (const { id } of MINDS) {
+        void mindReady(id).catch(() => false).then((ready) => {
+            if (n !== homeChecks) { return; }
+            readyMinds.set(id, ready);
+            panelHost.setHome({ minds: mindOffers() });
+        });
+    }
+}
+
+/** The writer picked what Euterpe thinks with. Until then she asks, in the panel, and nothing runs on the default. */
+function mindChosen(): boolean {
+    return providerSet() || !!state.get<boolean>(ON_DEFAULT_MIND);
+}
+
+/** What a session would start on right away, as last looked at. */
+const readyMinds = new Map<Provider, boolean>();
+const mindOffers = (): MindOffer[] => MINDS.map((m) => ({ ...m, ready: readyMinds.get(m.id) ?? null }));
+
+/** Whether a session would start on `provider` right away: what it takes is there, and signed in. */
+async function mindReady(provider: Provider): Promise<boolean> {
+    if (await mindProblem(provider)) { return false; }
+    if (provider === "claude") { return claudeSignedIn(); }
+    const cfg = vscode.workspace.getConfiguration("euterpe");
+    // (an API has no default model)
+    return provider !== "openai" || !!endpointFor(cfg.get<string>("openaiBaseUrl")).plan || !!cfg.get<string>("openaiModel")?.trim();
+}
+
+/** The writer picked what Euterpe thinks with, in the panel: what stands in its way shows next, or the way to wake her. */
+async function chooseMind(picked: string): Promise<void> {
+    const mind = MINDS.find((m) => m.id === picked);
+    if (!mind) { return; }
+    log(`what Euterpe thinks with: ${mind.id}, picked in the panel`);
+    homeChecks++;
+    panelHost.setHome({ minds: null });
+    try {
+        await updateSetting("provider", mind.id, true);
+    } catch (err) {
+        log(`couldn't save euterpe.provider: ${(err as Error).message}`);
+        void vscode.window.showErrorMessage((err as Error).message);
+    }
+    void checkHome();
+    // (ChatGPT's plan is only one of them: the settings have the others)
+    if (mind.id === "openai" && mindChosen() && !await mindReady("openai").catch(() => false)) { SettingsPanel.show(host, "provider"); }
 }
 
 type HomeProblem = { text: string; button: string; fix: (() => void) | null };
@@ -379,9 +436,13 @@ async function homeProblem(): Promise<HomeProblem | null> {
     }
     const avatar = runtime.status();
     if (avatar.kind === "problem") { return { text: avatar.message, button: "", fix: null }; }
+    return mindChosen() ? mindProblem(providerFor(vscode.workspace.getConfiguration("euterpe").get("provider"))) : null;
+}
+
+/** What stands in the way of a session on `provider`. */
+async function mindProblem(provider: Provider): Promise<HomeProblem | null> {
     const settings = { button: "Open Settings", fix: () => SettingsPanel.show(host, "provider") };
     const cfg = vscode.workspace.getConfiguration("euterpe");
-    const provider = providerFor(cfg.get("provider"));
     if (provider === "claude") {
         try {
             resolveConfigDir(cfg.get<string>("claudeConfigDir") || "");
@@ -425,6 +486,17 @@ function findClaude(): Promise<ClaudeInstall> {
     claudeFound = found;
     result.catch(() => { if (claudeFound === found) { claudeFound = undefined; } });
     return result;
+}
+
+/** Whether the Claude Code a session would run is signed in, for as long as it's taken as found. */
+let claudeAuth: { of: Promise<ClaudeInstall>; signedIn: Promise<boolean> } | undefined;
+function claudeSignedIn(): Promise<boolean> {
+    const of = findClaude();
+    if (claudeAuth?.of !== of) {
+        const env = buildMindEnv(process.env, resolveConfigDir(vscode.workspace.getConfiguration("euterpe").get<string>("claudeConfigDir") || ""));
+        claudeAuth = { of, signedIn: of.then(async (c) => (await authStatus(c.path, env))?.loggedIn === true) };
+    }
+    return claudeAuth.signedIn;
 }
 
 /** Out of the panel, Euterpe asks where it goes, VS Code's window or anywhere: once, and not a writer who has set it already. */
@@ -480,6 +552,10 @@ async function startSession(document?: vscode.TextDocument): Promise<void> {
     const doc = document ?? writingDocument();
     if (!vscode.workspace.isTrusted) {
         await askForTrust(doc);
+        return;
+    }
+    if (!mindChosen()) {
+        panelHost.askMind();
         return;
     }
     starting = true;

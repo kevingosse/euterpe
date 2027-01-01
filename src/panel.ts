@@ -41,6 +41,8 @@ export interface HomeHooks {
     /** The button of what stands in the way. */
     fix(): void;
     settings(): void;
+    /** The writer picked what Euterpe thinks with. */
+    chooseMind(provider: string): void;
     /**
      * Picked up asleep: that wakes her (the session that starts hears the rest of it: carried out of
      * the panel, she's in a window there). False when no session is on the way.
@@ -68,7 +70,7 @@ export class PanelHost implements vscode.WebviewViewProvider {
     private scale = 0;
     /** Likewise, its colour. */
     private accent = "";
-    private home: HomeState = { state: "asleep", problem: null };
+    private home: HomeState = { state: "asleep", problem: null, minds: null };
     /** Where the page is on the screen, as it last said. */
     rect: PanelRect | null = null;
     /** Picked up asleep: what the session that wakes her hears once it's there. */
@@ -129,6 +131,12 @@ export class PanelHost implements vscode.WebviewViewProvider {
             this.post({ type: "put-down" });   // (no session came: no window will)
         }
         this.post({ type: "home", home: this.home });
+    }
+
+    /** The writer asked for her before picking what she thinks with: the view in sight, the choice calling for them. */
+    askMind(): void {
+        this.post({ type: "ask-mind" });
+        void this.reveal();
     }
 
     /** A session comes in: the page wears its body and colours, and shows (`reveal`), without taking the keyboard. */
@@ -216,6 +224,7 @@ export class PanelHost implements vscode.WebviewViewProvider {
             case "wake": this.hooks.wake(); return;
             case "fix": this.hooks.fix(); return;
             case "settings": this.hooks.settings(); return;
+            case "mind": this.hooks.chooseMind(msg.provider); return;
             case "rect":
                 this.rect = validRect(msg.rect);
                 this.bridge?.receive({ type: "rect", rect: this.rect });

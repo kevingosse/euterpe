@@ -77,7 +77,7 @@ You can pick the model and effort level you want to use for Euterpe. Resist the 
 
 | Setting | Default | |
 |---|---|---|
-| `euterpe.provider` | `copilot` | What Euterpe's mind runs on: `claude` (through Claude Code), `openai` (your ChatGPT plan, OpenAI's API, or any OpenAI-compatible one with your key), `copilot` (the models your GitHub Copilot plan offers in VS Code), `antigravity` (Gemini, through the Antigravity CLI) or `grok` (the models your Grok plan offers). |
+| `euterpe.provider` | *(asked the first time)* | What Euterpe's mind runs on: `claude` (through Claude Code), `openai` (your ChatGPT plan, OpenAI's API, or any OpenAI-compatible one with your key), `copilot` (the models your GitHub Copilot plan offers in VS Code), `antigravity` (Gemini, through the Antigravity CLI) or `grok` (the models your Grok plan offers). |
 | `euterpe.model` | *(Sonnet)* | The Claude model Euterpe thinks with: `haiku` (the quickest and cheapest), `sonnet`, `opus` (more thoughtful, and pricier), `fable` (the most thoughtful, and by far the most expensive), each Claude Code's latest of its kind, or any model Claude Code knows (**Choose Model**, which also switches it mid-session). |
 | `euterpe.openaiModel` | *(your plan's Sol)* | The model on `openai`: one your ChatGPT plan offers, or one your API knows, by its id (**Choose Model** lists them). An API has no default: name one. |
 | `euterpe.openaiBaseUrl` | *(your ChatGPT plan)* | The OpenAI-compatible API, by its base URL: `https://api.openai.com/v1` (OpenAI's API), `https://openrouter.ai/api/v1`, `http://localhost:11434/v1` (Ollama)… Its key is set with **Euterpe: Set API Key**; the plan's sign-in with **Euterpe: Sign In with ChatGPT**. User settings only. |

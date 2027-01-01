@@ -37,6 +37,8 @@ export interface SetupContext {
     copilotAccess(id: string): Promise<boolean | undefined>;
     /** The Antigravity CLI and the models it offers, or what stands in the way. */
     antigravity(): Promise<AgyStatus>;
+    /** The writer picked what Euterpe thinks with. */
+    mindChosen: boolean;
 }
 
 interface Line { ok: boolean; text: string }
@@ -76,8 +78,10 @@ export async function checkSetup(ctx: SetupContext): Promise<void> {
             }
 
             const provider = providerFor(cfg.get("provider"));
-            waitingFor = provider === "openai" ? endpointNamed(cfg) : provider === "grok" ? "your Grok plan" : providerName(provider);
-            if (provider === "claude") {
+            waitingFor = !ctx.mindChosen ? null : provider === "openai" ? endpointNamed(cfg) : provider === "grok" ? "your Grok plan" : providerName(provider);
+            if (!ctx.mindChosen) {
+                add(false, "Choose what Euterpe thinks with, in its panel.");
+            } else if (provider === "claude") {
                 await checkClaude(cfg, ctx, add);
             } else if (provider === "copilot") {
                 await checkCopilot(cfg, ctx, add);
@@ -288,7 +292,7 @@ async function checkAgy(cfg: vscode.WorkspaceConfiguration, ctx: SetupContext, a
 }
 
 /** `claude auth status` (JSON): null if it couldn't say. */
-function authStatus(claudePath: string, env: NodeJS.ProcessEnv): Promise<{ loggedIn: boolean; summary: string } | null> {
+export function authStatus(claudePath: string, env: NodeJS.ProcessEnv): Promise<{ loggedIn: boolean; summary: string } | null> {
     return new Promise((resolve) => {
         // Exit code 1 only means "not logged in", which the JSON says too: read it either way.
         execFile(claudePath, ["auth", "status"], { timeout: 20_000, windowsHide: true, env }, (_err, stdout) => {

@@ -38,7 +38,7 @@
         ["claude", "Claude", "Claude, through Claude Code, on your Claude login: a subscription or an API key."],
         ["openai", "OpenAI & others", "Your ChatGPT plan, OpenAI's API, or any OpenAI-compatible one (OpenRouter, a local Ollama or LM Studio…)."],
         ["copilot", "GitHub Copilot", "Your GitHub Copilot plan: the models Copilot offers you in VS Code."],
-        ["antigravity", "Antigravity", "Gemini, through the Antigravity CLI, on your Antigravity sign-in."],
+        ["antigravity", "Gemini", "Gemini, through the Antigravity CLI, on your Antigravity sign-in."],
         ["grok", "Grok", "Your Grok plan (SuperGrok or X Premium): the models xAI offers you."],
     ];
     // One click to a provider (src/providers.ts PRESETS); any other OpenAI-compatible address works too.
@@ -76,7 +76,7 @@
         else state.values[key] = value;      // shown at once; the extension's state follows
         if (key === "persona") state.persona = value;
         if (key === "mascot") state.mascot = value;
-        if (key === "provider") state.provider = value;
+        if (key === "provider") { state.provider = value; state.mindChosen = true; }
         if (key === "openaiBaseUrl") listed = null;
         if (CLAUDE_PATHS.includes(key)) detected = null;
         render();
@@ -198,15 +198,16 @@
      * its key, the sign-in to a plan (ChatGPT's, Grok's), Copilot in VS Code, Claude Code or the Antigravity CLI (which have their own sign-ins).
      */
     function providerSwitch() {
-        const p = PROVIDERS.find(([v]) => v === state.provider) || PROVIDERS[0];
+        // (none picked yet: nothing of the default's, which nobody chose)
+        const p = (state.mindChosen && PROVIDERS.find(([v]) => v === state.provider)) || ["", "", "Choose what Euterpe thinks with."];
         const other = state.session === "active" && state.liveProvider && state.liveProvider !== state.provider;
         const liveName = other ? (PROVIDERS.find(([v]) => v === state.liveProvider) || PROVIDERS[0])[1] : "";
-        const access = state.provider === "openai" ? apiFields() : onGrok() ? accountField() : onCopilot() ? copilotField() : onAgy() ? agyField() : claudeField();
+        const access = !state.mindChosen ? "" : state.provider === "openai" ? apiFields() : onGrok() ? accountField() : onCopilot() ? copilotField() : onAgy() ? agyField() : claudeField();
         return h`<div id="provider" class="provider-block">
             <div class="provider" role="group" aria-labelledby="provider-label">
                 <span class="provider-label" id="provider-label">Mind</span>
                 <div class="segmented segmented-big">
-                    ${PROVIDERS.map(([v, name]) => h`<button data-set="provider" data-value="${v}" aria-pressed="${String(v === state.provider)}" data-focus="provider:${v}">${name}</button>`)}
+                    ${PROVIDERS.map(([v, name]) => h`<button data-set="provider" data-value="${v}" aria-pressed="${String(v === p[0])}" data-focus="provider:${v}">${name}</button>`)}
                 </div>
                 <p class="muted small provider-desc">${p[2]} ${ws("provider")}${other ? h` <strong>The current session is still on ${liveName}.</strong> <button class="link" data-run="restartSession">Restart it now</button>` : ""}</p>
             </div>
@@ -401,7 +402,7 @@
         return section("mind", "Mind", "How Euterpe thinks", "",
             h`<div class="field">
                 <div class="field-label">Model ${ws(modelKey())}</div>
-                ${addressToCome() ? h`<p class="muted small">Type the API's address first.</p>` : h`
+                ${!state.mindChosen ? h`<p class="muted small">Choose what Euterpe thinks with first.</p>` : addressToCome() ? h`<p class="muted small">Type the API's address first.</p>` : h`
                 ${state.modelProblem ? need(state.modelProblem) : ""}
                 ${models.length ? h`<div class="grid grid-choices">${models}</div>` : ""}
                 ${copilotProblem ? h`<p class="muted small">Copilot's models appear here once you're signed in.</p>` : ""}
@@ -540,6 +541,7 @@
 
     /** Already the choice. */
     function isCurrent(key, value) {
+        if (key === "provider") return state.mindChosen && value === state.provider;
         if (key === "persona") return value === state.persona;
         if (key === "mascot") return value === state.mascot;
         if (key === "model" || key === "openaiModel" || key === "copilotModel" || key === "agyModel" || key === "grokModel") return sameModel(value, currentModel());

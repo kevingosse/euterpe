@@ -19,7 +19,8 @@ export class UnknownSettingError extends Error {
  * (they would win over the writer's own), else in the writer's own settings, where a default
  * value is removed rather than written. Paths and the API's address are machine settings, which
  * only the writer's own settings hold. `keepDefault`: the default value is written too (the context
- * size, whose default follows the model: none set and 250K set differ).
+ * size, whose default follows the model: none set and 250K set differ; the provider, where none set
+ * means the writer hasn't picked one).
  */
 export async function updateSetting(key: string, value: unknown, keepDefault = false): Promise<void> {
     const cfg = vscode.workspace.getConfiguration("euterpe");
@@ -32,6 +33,12 @@ export async function updateSetting(key: string, value: unknown, keepDefault = f
     }
     const isDefault = value === undefined || (!keepDefault && JSON.stringify(value) === JSON.stringify(seen?.defaultValue));
     await cfg.update(key, isDefault ? undefined : value, vscode.ConfigurationTarget.Global);
+}
+
+/** Whether the writer, or this workspace, set euterpe.provider: none set isn't a choice of the default. */
+export function providerSet(): boolean {
+    const seen = vscode.workspace.getConfiguration("euterpe").inspect("provider");
+    return [seen?.workspaceFolderValue, seen?.workspaceValue, seen?.globalValue].some((v) => v !== undefined);
 }
 
 /** euterpe.avatarScale: how many screen pixels across each pixel of Euterpe's art takes (1 to 6). */

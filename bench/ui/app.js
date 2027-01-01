@@ -272,6 +272,7 @@ async function panelAct(action, ...args) {
             home: shown("home"), problem: shown("home-problem") ? d.getElementById("home-problem-text").textContent : null,
             fix: shown("home-problem") && shown("home-fix") ? d.getElementById("home-fix").textContent : null,
             wake: d.getElementById("home-wake")?.textContent ?? null, waking: !!d.getElementById("home-wake")?.disabled,
+            minds: shown("home-minds") ? Object.fromEntries([...d.querySelectorAll("#home-minds .mind")].map((b) => [b.dataset.mind, b.querySelector(".mind-ready").textContent])) : null,
             bar: shown("bar") ? d.getElementById("bar-move-label")?.textContent ?? "" : null,
             over: d.body.classList.contains("drop-here"),
         };

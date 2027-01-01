@@ -42,6 +42,8 @@ export interface SettingsHost extends MascotHost, PersonaHost, ModelHost {
     runtime(): RuntimeStatus;
     /** Unpack it again, after an unpacking that failed. */
     prepareRuntime(again?: boolean): void;
+    /** The writer picked what Euterpe thinks with. */
+    mindChosen(): boolean;
     /** The CLI inside the Claude Code VS Code extension, if it's installed. */
     bundledClaude(): string | null;
     /** The writer's key for an API (from VS Code's secret storage), if there's one. */
@@ -265,6 +267,9 @@ export class SettingsPanel implements vscode.Disposable {
         } else if (key === "contextSize") {
             // (a size is kept as set, the default's too; "default": none, and the model's default applies)
             await updateSetting(key, value === "default" ? undefined : value, true);
+        } else if (key === "provider") {
+            // (the default is a pick too)
+            await updateSetting(key, value, true);
         } else {
             await updateSetting(key, value);
         }
@@ -396,7 +401,7 @@ export class SettingsPanel implements vscode.Disposable {
         const keys = Object.keys(SETTINGS) as SettingKey[];
         const values = Object.fromEntries(keys.map((k) => [k, cfg.get(k)])) as Record<SettingKey, SettingValue>;
         const workspace = keys.filter((k) => cfg.inspect(k)?.workspaceValue !== undefined && !(MACHINE_SETTINGS as readonly string[]).includes(k));
-        const provider = providerFor(values.provider);
+        const provider = providerFor(values.provider), chosen = host.mindChosen();
         // (on Grok, xAI's service and the sign-in to it)
         const api = provider === "grok" ? await this.planView("", GROK_ENDPOINT) : await this.api(String(values.openaiBaseUrl ?? ""));
 
@@ -418,7 +423,9 @@ export class SettingsPanel implements vscode.Disposable {
         let copilot: SettingsState["copilot"];
         let antigravity: SettingsState["antigravity"];
         let pending = false;
-        if (provider === "antigravity") {
+        if (!chosen) {
+            // (nothing of the default's to list: the writer hasn't picked it)
+        } else if (provider === "antigravity") {
             const got = await this.listing(`agy:${values.agyPath ?? ""}`, () => host.antigravity());
             pending = !got;
             if (got?.ok) {
@@ -462,6 +469,7 @@ export class SettingsPanel implements vscode.Disposable {
             session: host.sessionState(),
             runtime: host.runtime(),
             provider,
+            mindChosen: chosen,
             liveProvider: active?.provider,
             api,
             ...(copilot ? { copilot } : {}),

@@ -145,6 +145,7 @@ html, body {
 .home-link:hover { color: var(--cream); }
 /* only what's in the way, during a session (the strip has the rest) */
 .mode-here #home-wake-row, .mode-here #home-settings, .mode-away #home-wake-row, .mode-away #home-settings { display: none; }
+#home-minds { align-self: stretch; }
 /* away: the chat for good; her notes went with her */
 .mode-away #chat-close, .mode-away #chat-hint { visibility: hidden; }
 .mode-away #notes-badge { display: none !important; }
@@ -574,6 +575,33 @@ blockquote { margin: 4px 0; padding-left: 8px; border-left: 3px solid var(--acce
     --frame: var(--warn);
     box-shadow: 0 -2px 0 0 var(--frame), 0 2px 0 0 var(--frame), -2px 0 0 0 var(--frame), 2px 0 0 0 var(--frame);
 }
+
+/* what Euterpe can think with, to pick from: those a session would start on right away stand out */
+.in-panel #home-minds { display: flex; flex-direction: column; gap: 6px; text-align: left; }
+.in-panel #home-minds-title { margin: 0 0 4px; font-weight: 600; text-align: center; }
+.in-panel .mind {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0 8px;
+    padding: 6px 10px 7px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--card);
+    color: var(--fg);
+    font: 400 var(--ui-size) / 1.35 var(--ui-font);
+    text-align: left;
+    cursor: pointer;
+}
+.in-panel .mind:hover { background: color-mix(in srgb, var(--vscode-foreground) 13%, transparent); }
+.in-panel .mind-name { font-weight: 600; }
+.in-panel .mind-detail { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+.in-panel .mind-ready { color: var(--muted); font-size: 12px; }
+.in-panel .mind.is-ready { border-color: var(--vscode-button-background); }
+.in-panel .mind.is-ready .mind-ready { align-self: center; padding: 0 6px; border-radius: 3px; background: var(--vscode-button-background); color: var(--vscode-button-foreground); font-size: 11px; line-height: 16px; }
+.in-panel .mind.is-looking .mind-ready { animation: looking 1.2s ease-in-out infinite alternate; }
+@keyframes looking { from { opacity: 0.25; } }
+.in-panel #home-minds.flash .mind { animation: mind-flash 0.9s ease-out; }
+@keyframes mind-flash { 0%, 50% { border-color: var(--vscode-focusBorder); background: color-mix(in srgb, var(--vscode-focusBorder) 35%, transparent); } }
 
 .in-panel .home-btn, .in-panel #chat-log .proposal-actions button, .in-panel #chat-panel .copy-btn {
     padding: 4px 8px;

@@ -1,8 +1,13 @@
 import * as assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-    CHATGPT_SECRET, endpointFor, GROK_BASE_URL, GROK_ENDPOINT, GROK_SECRET, OPENAI_BASE_URL, planName, planSecret, PRESETS, providerFor, providerName, PROVIDERS, secretName, signInExpired,
+    CHATGPT_SECRET, endpointFor, GROK_BASE_URL, GROK_ENDPOINT, GROK_SECRET, MINDS, OPENAI_BASE_URL, planName, planSecret, PRESETS, providerFor, providerName, PROVIDERS, secretName, signInExpired,
 } from "../providers";
+
+test("the panel offers every provider, in the settings' order", () => {
+    assert.deepEqual(MINDS.map((m) => m.id), [...PROVIDERS]);
+    for (const m of MINDS) { assert.ok(m.name && m.detail); }
+});
 
 test("the provider is GitHub Copilot unless the setting says claude, openai, antigravity or grok", () => {
     assert.equal(providerFor("openai"), "openai");
